@@ -14,7 +14,7 @@ on:
       - '.github/workflows/**'
 
 env:
-  DOTNET_VERSION: '10.0.x'
+  DOTNET_VERSION: '11.0.x'
 
 jobs:
   build-and-test:
@@ -100,6 +100,8 @@ jobs:
       - name: Pack
         if: ${{ matrix.os == 'ubuntu-latest' }}
         run: |
+          dotnet pack Abstractions/Esolang.Funge.Abstractions.csproj -o artifacts/
+          dotnet pack Fingerprints.File/Esolang.Funge.Fingerprints.File.csproj -o artifacts/
           dotnet pack Generator/Esolang.Funge.Generator.csproj -o artifacts/
           dotnet pack Parser/Esolang.Funge.Parser.csproj -o artifacts/
           dotnet pack Processor/Esolang.Funge.Processor.csproj -o artifacts/
