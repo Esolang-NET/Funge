@@ -13,8 +13,12 @@ on:
       - 'global.json'
       - '.github/workflows/**'
 
+permissions:
+  contents: read
+  packages: read
+
 env:
-  DOTNET_VERSION: '10.0.x'
+  DOTNET_VERSION: '11.0.x'
 
 jobs:
   build-and-test:
@@ -37,6 +41,20 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Add GitHub Packages NuGet source
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${GITHUB_TOKEN:-}" ]; then
+            dotnet nuget add source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+              --name github \
+              --username "${{ github.actor }}" \
+              --password "$GITHUB_TOKEN" \
+              --store-password-in-clear-text
+          fi
 
       - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
@@ -100,6 +118,8 @@ jobs:
       - name: Pack
         if: ${{ matrix.os == 'ubuntu-latest' }}
         run: |
+          dotnet pack Abstractions/Esolang.Funge.Abstractions.csproj -o artifacts/
+          dotnet pack Fingerprints.File/Esolang.Funge.Fingerprints.File.csproj -o artifacts/
           dotnet pack Generator/Esolang.Funge.Generator.csproj -o artifacts/
           dotnet pack Parser/Esolang.Funge.Parser.csproj -o artifacts/
           dotnet pack Processor/Esolang.Funge.Processor.csproj -o artifacts/

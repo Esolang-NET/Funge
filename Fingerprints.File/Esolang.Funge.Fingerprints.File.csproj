@@ -4,6 +4,7 @@
     <RootNamespace>Esolang.Funge</RootNamespace>
     <Description>FILE fingerprint (0x46494C45) for Funge-98: file I/O operations via IFingerprint.</Description>
     <PackageId>Esolang.Funge.Fingerprints.File</PackageId>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>esolang;funge;funge-98;befunge;fingerprints;file</PackageTags>
   </PropertyGroup>
 

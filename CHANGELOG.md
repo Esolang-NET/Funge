@@ -6,12 +6,20 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [2.0.4] - 2026-12-02
+
 ### Added
 
 - `Esolang.Funge.Abstractions`: new package providing fingerprint abstractions (`IFingerprint`, `NullFingerprint`) targeting `netstandard2.0`, `netstandard2.1`, and `net10.0` with AOT compatibility.
 - `Esolang.Funge.Fingerprints.File`: new package implementing the `FILE` fingerprint (`0x46494C45`) with instructions `C` (close), `D` (delete), `G` (get binary), `M` (move), `O` (open), `P` (put string), `R` (read), `S` (size), `W` (write byte), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
 - `Esolang.Funge.Generator`: new `[FingerprintsProvider]` attribute to register custom fingerprints; the generated runtime now dispatches fingerprint instructions through registered `IFingerprint` implementations.
 - `Esolang.Funge.Processor`: fingerprint load/unload (`(` `)`) now dispatches instructions through registered `IFingerprint` implementations; unrecognised fingerprints reflect as per spec.
+- `Esolang.Funge.Interpreter`: added `--fingerprint-null` and `--fingerprint-file` CLI options.
+
+### Changed
+
+- Upgraded the .NET SDK version to `11.0.0` in `global.json` and CI workflows.
+- Migrated NuGet.org release workflow to Trusted Publishing (OIDC) and Staged Publishing (`dotnet package stage push`).
 
 ## [2.0.0]- 2026-06-03
 
@@ -109,7 +117,8 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v2.0.4...HEAD
+[2.0.4]: https://github.com/Esolang-NET/Funge/compare/v2.0.0...v2.0.4
 [2.0.0]: https://github.com/Esolang-NET/Funge/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/Esolang-NET/Funge/tree/v1.1.1
 [1.1.0]: https://github.com/Esolang-NET/Funge/tree/v1.1.0
