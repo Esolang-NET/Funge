@@ -1,10 +1,10 @@
+using Microsoft.CodeAnalysis.CSharp;
 using System.Text;
 
 namespace Esolang.Funge.Generator;
 
 partial class MethodGenerator
 {
-    const string FungeRuntimeFileName = "FungeRuntime.g.cs";
 
     [Flags]
     enum RuntimeFacadeFeatures
@@ -24,10 +24,10 @@ partial class MethodGenerator
         FingerprintSupport = 1 << 11,
     }
 
-    static void EmitRuntimeIfNeeded(Microsoft.CodeAnalysis.SourceProductionContext ctx, RuntimeFacadeFeatures features)
+    static void EmitRuntimeIfNeeded(StringBuilder builder, RuntimeFacadeFeatures features, KnownFungeTypes fungeTypes, LanguageVersion languageVersion)
     {
         if (features == RuntimeFacadeFeatures.None) return;
-        ctx.AddSource(FungeRuntimeFileName, BuildRuntimeSource(features));
+        BuildRuntimeSource(builder, features, fungeTypes, languageVersion);
     }
 
     static string BuildRuntimeFacadeMethods(RuntimeFacadeFeatures features)
@@ -36,29 +36,31 @@ partial class MethodGenerator
         var fingerprintSupport = (features & RuntimeFacadeFeatures.FingerprintSupport) != 0;
         var loggingArgument = runWithLogging ? ", object? logger = null" : "";
         var withLoggingArgument = runWithLogging ? ", logger: logger" : "";
-        var fingerprintArgument = fingerprintSupport ? ", global::System.Collections.Generic.IEnumerable<global::Esolang.Funge.IFingerprint>? fingerprints = null" : "";
+        var fingerprintArgument = fingerprintSupport ? $$"""
+        , {{Names.IEnumerable}}<{{Names.IFingerprint}}>? fingerprints = null
+        """ : "";
         var withFingerprintArgument = fingerprintSupport ? ", fingerprints: fingerprints" : "";
         var sb = new StringBuilder();
         if ((features & RuntimeFacadeFeatures.RunSync) != 0)
             sb.Append($$"""
-                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                internal static int RunSync(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, TextWriter output, bool hasInput, bool hasOutput, CancellationToken ct = default, IEnumerable<string>? args = null, IEnumerable<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
+                [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                internal static int RunSync({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                     => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
         """);
         if ((features & RuntimeFacadeFeatures.RunString) != 0)
             sb.Append($$"""
-                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                internal static string RunString(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, bool hasInput, bool hasOutput, CancellationToken ct = default, IEnumerable<string>? args = null, IEnumerable<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
+                [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                internal static string RunString({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                 {
-                    using var output = new StringWriter();
+                    using var output = new {{Names.StringWriter}}();
                     RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
                     return output.ToString();
                 }
         """);
         if ((features & RuntimeFacadeFeatures.RunEnumerable) != 0)
             sb.Append($$"""
-                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                internal static IEnumerable<byte> RunEnumerable(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, bool hasInput, bool hasOutput, CancellationToken ct = default, IEnumerable<string>? args = null, IEnumerable<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
+                [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                internal static {{Names.IEnumerable}}<byte> RunEnumerable({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                 {
                     foreach (var b in RunCoreEnumerable(cells, minX, minY, minZ, maxX, maxY, maxZ, input, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}))
                         yield return b;
@@ -66,8 +68,8 @@ partial class MethodGenerator
         """);
         if ((features & RuntimeFacadeFeatures.RunAsyncEnumerable) != 0)
             sb.Append($$"""
-                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                internal static async IAsyncEnumerable<byte> RunAsyncEnumerable(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, bool hasInput, bool hasOutput, [EnumeratorCancellation] CancellationToken ct = default, IEnumerable<string>? args = null, IEnumerable<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
+                [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                internal static async {{Names.IAsyncEnumerable}}<byte> RunAsyncEnumerable({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, [{{Names.EnumeratorCancellation}}] {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                 {
                     await foreach (var b in RunCoreAsyncEnumerable(cells, minX, minY, minZ, maxX, maxY, maxZ, input, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}))
                         yield return b;
@@ -75,24 +77,24 @@ partial class MethodGenerator
         """);
         if ((features & RuntimeFacadeFeatures.RunTask) != 0)
             sb.Append($$"""
-                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                internal static Task RunTask(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, TextWriter output, bool hasInput, bool hasOutput, CancellationToken ct = default, IEnumerable<string>? args = null, IEnumerable<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
-                    => Task.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct);
+                [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                internal static {{Names.Task}} RunTask({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
+                    => {{Names.Task}}.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct);
         """);
         if ((features & RuntimeFacadeFeatures.RunTaskInt) != 0)
             sb.Append($$"""
-                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                internal static Task<int> RunTaskInt(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, TextWriter output, bool hasInput, bool hasOutput, CancellationToken ct = default, IEnumerable<string>? args = null, IEnumerable<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
-                    => Task.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct);
+                [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                internal static {{Names.Task}}<int> RunTaskInt({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
+                    => {{Names.Task}}.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct);
         """);
         if ((features & RuntimeFacadeFeatures.RunTaskString) != 0)
             sb.Append($$"""
-                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                internal static Task<string> RunTaskString(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, bool hasInput, bool hasOutput, CancellationToken ct = default, IEnumerable<string>? args = null, IEnumerable<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
+                [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                internal static {{Names.Task}}<string> RunTaskString({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                 {
-                    return Task.Run(() =>
+                    return {{Names.Task}}.Run(() =>
                     {
-                        using var output = new StringWriter();
+                        using var output = new {{Names.StringWriter}}();
                         RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
                         return output.ToString();
                     }, ct);
@@ -100,24 +102,24 @@ partial class MethodGenerator
         """);
         if ((features & RuntimeFacadeFeatures.RunValueTask) != 0)
             sb.Append($$"""
-                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                internal static ValueTask RunValueTask(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, TextWriter output, bool hasInput, bool hasOutput, CancellationToken ct = default, IEnumerable<string>? args = null, IEnumerable<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
-                    => new(Task.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct));
+                [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                internal static {{Names.ValueTask}} RunValueTask({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
+                    => new({{Names.Task}}.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct));
         """);
         if ((features & RuntimeFacadeFeatures.RunValueTaskInt) != 0)
             sb.Append($$"""
-                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                internal static ValueTask<int> RunValueTaskInt(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, TextWriter output, bool hasInput, bool hasOutput, CancellationToken ct = default, IEnumerable<string>? args = null, IEnumerable<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
-                    => new(Task.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct));
+                [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                internal static {{Names.ValueTask}}<int> RunValueTaskInt({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
+                    => new({{Names.Task}}.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct));
         """);
         if ((features & RuntimeFacadeFeatures.RunValueTaskString) != 0)
             sb.Append($$"""
-                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                internal static ValueTask<string> RunValueTaskString(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, bool hasInput, bool hasOutput, CancellationToken ct = default, IEnumerable<string>? args = null, IEnumerable<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
+                [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                internal static {{Names.ValueTask}}<string> RunValueTaskString({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                 {
-                    return new ValueTask<string>(Task.Run(() =>
+                    return new {{Names.ValueTask}}<string>({{Names.Task}}.Run(() =>
                     {
-                        using var output = new StringWriter();
+                        using var output = new {{Names.StringWriter}}();
                         RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
                         return output.ToString();
                     }, ct));
@@ -126,82 +128,111 @@ partial class MethodGenerator
         return sb.ToString();
     }
 
-    static string BuildRuntimeSource(RuntimeFacadeFeatures features)
+    static string BuildInterfaceList(params string?[] interfaceNames)
+    {
+        var names = interfaceNames.Where(static name => !string.IsNullOrWhiteSpace(name)).ToArray();
+        if (names.Length == 0)
+            return string.Empty;
+
+        var sb = new StringBuilder(" : ");
+        sb.Append(names[0]);
+        for (var i = 1; i < names.Length; i++)
+            sb.AppendLine(",").Append("                      ").Append(names[i]);
+        return sb.ToString();
+    }
+
+    static string BuildImplementedInterfaceSuffix(params string?[] interfaceNames)
+    {
+        var names = interfaceNames.Where(static name => !string.IsNullOrWhiteSpace(name)).ToArray();
+        if (names.Length == 0)
+            return string.Empty;
+
+        var sb = new StringBuilder();
+        for (var i = 0; i < names.Length; i++)
+            sb.AppendLine(",").Append("                      ").Append(names[i]);
+        return sb.ToString();
+    }
+
+    static void BuildRuntimeSource(StringBuilder sb, RuntimeFacadeFeatures features, KnownFungeTypes fungeTypes, LanguageVersion languageVersion)
     {
         var runWithLogging = (features & RuntimeFacadeFeatures.RunWithLogging) != 0;
         var fingerprintSupport = (features & RuntimeFacadeFeatures.FingerprintSupport) != 0;
+        // "internal" or "file"
+        var toplevelModifiers = languageVersion is <= LanguageVersion.Default or >= LanguageVersion.CSharp10 ? "file" : "internal";
         var loggingArgument = runWithLogging ? ", object? logger = null" : "";
         var withLoggingArgument = runWithLogging ? ", logger: logger" : "";
         var fingerprintArgument = fingerprintSupport
-            ? ", global::System.Collections.Generic.IEnumerable<global::Esolang.Funge.IFingerprint>? fingerprints = null"
+            ? $$"""
+            , {{Names.IEnumerable}}<{{Names.IFingerprint}}>? fingerprints = null
+            """
             : "";
         var withFingerprintArgument = fingerprintSupport ? ", fingerprints: fingerprints" : "";
-        var loggingCasts = runWithLogging ? """
-                    var __logger = logger as global::Microsoft.Extensions.Logging.ILogger;
+        var loggingCasts = runWithLogging ? $$"""
+                    var __logger = logger as {{Names.ILogger}};
         """ : "";
 
         var logInstructionCall = runWithLogging ? """
                         Log.LogInstruction(__logger, ip.Id, (char)cell, ip.Position.X, ip.Position.Y, ip.Position.Z);
         """ : "";
 
-        var logMessages = runWithLogging ? """
+        var logMessages = runWithLogging ? $$"""
                 private static class Log
                 {
-                    private static readonly global::System.Action<global::Microsoft.Extensions.Logging.ILogger, int, char, int, int, int, global::System.Exception?> _instructionExecuted =
-                        global::Microsoft.Extensions.Logging.LoggerMessage.Define<int, char, int, int, int>(
-                            global::Microsoft.Extensions.Logging.LogLevel.Trace,
-                            new global::Microsoft.Extensions.Logging.EventId(1, "InstructionExecuted"),
+                    private static readonly {{Names.Action}}<{{Names.ILogger}}, int, char, int, int, int, {{Names.Exception}}?> _instructionExecuted =
+                        {{Names.LoggerMessage}}.Define<int, char, int, int, int>(
+                            {{Names.LogLevel}}.Trace,
+                            new {{Names.EventId}}(1, "InstructionExecuted"),
                             "IP {Id}: '{Instruction}' at ({X}, {Y}, {Z})");
 
-                    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-                    public static void LogInstruction(global::Microsoft.Extensions.Logging.ILogger? logger, int id, char instruction, int x, int y, int z)
+                    [{{Names.MethodImpl}}({{Names.MethodImplOptions}}.AggressiveInlining)]
+                    public static void LogInstruction({{Names.ILogger}}? logger, int id, char instruction, int x, int y, int z)
                     {
-                        if (logger != null && logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Trace))
+                        if (logger != null && logger.IsEnabled({{Names.LogLevel}}.Trace))
                         {
                             _instructionExecuted(logger, id, instruction, x, y, z, null);
                         }
                     }
 
-                    private static readonly global::System.Action<global::Microsoft.Extensions.Logging.ILogger, int, string, global::System.Exception?> _fingerprintLoaded =
-                        global::Microsoft.Extensions.Logging.LoggerMessage.Define<int, string>(
-                            global::Microsoft.Extensions.Logging.LogLevel.Debug,
-                            new global::Microsoft.Extensions.Logging.EventId(2, "FingerprintLoaded"),
+                    private static readonly {{Names.Action}}<{{Names.ILogger}}, int, string, {{Names.Exception}}?> _fingerprintLoaded =
+                        {{Names.LoggerMessage}}.Define<int, string>(
+                            {{Names.LogLevel}}.Debug,
+                            new {{Names.EventId}}(2, "FingerprintLoaded"),
                             "IP {Id}: Fingerprint '{Fingerprint}' loaded");
 
-                    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-                    public static void LogFingerprintLoaded(global::Microsoft.Extensions.Logging.ILogger? logger, int id, string fingerprint)
+                    [{{Names.MethodImpl}}({{Names.MethodImplOptions}}.AggressiveInlining)]
+                    public static void LogFingerprintLoaded({{Names.ILogger}}? logger, int id, string fingerprint)
                     {
-                        if (logger != null && logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Debug))
+                        if (logger != null && logger.IsEnabled({{Names.LogLevel}}.Debug))
                         {
                             _fingerprintLoaded(logger, id, fingerprint, null);
                         }
                     }
 
-                    private static readonly global::System.Action<global::Microsoft.Extensions.Logging.ILogger, int, string, global::System.Exception?> _fingerprintUnloaded =
-                        global::Microsoft.Extensions.Logging.LoggerMessage.Define<int, string>(
-                            global::Microsoft.Extensions.Logging.LogLevel.Debug,
-                            new global::Microsoft.Extensions.Logging.EventId(3, "FingerprintUnloaded"),
+                    private static readonly {{Names.Action}}<{{Names.ILogger}}, int, string, {{Names.Exception}}?> _fingerprintUnloaded =
+                        {{Names.LoggerMessage}}.Define<int, string>(
+                            {{Names.LogLevel}}.Debug,
+                            new {{Names.EventId}}(3, "FingerprintUnloaded"),
                             "IP {Id}: Fingerprint '{Fingerprint}' unloaded");
 
-                    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-                    public static void LogFingerprintUnloaded(global::Microsoft.Extensions.Logging.ILogger? logger, int id, string fingerprint)
+                    [{{Names.MethodImpl}}({{Names.MethodImplOptions}}.AggressiveInlining)]
+                    public static void LogFingerprintUnloaded({{Names.ILogger}}? logger, int id, string fingerprint)
                     {
-                        if (logger != null && logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Debug))
+                        if (logger != null && logger.IsEnabled({{Names.LogLevel}}.Debug))
                         {
                             _fingerprintUnloaded(logger, id, fingerprint, null);
                         }
                     }
 
-                    private static readonly global::System.Action<global::Microsoft.Extensions.Logging.ILogger, int, int, global::System.Exception?> _sysInfoRequested =
-                        global::Microsoft.Extensions.Logging.LoggerMessage.Define<int, int>(
-                            global::Microsoft.Extensions.Logging.LogLevel.Debug,
-                            new global::Microsoft.Extensions.Logging.EventId(4, "SysInfoRequested"),
+                    private static readonly {{Names.Action}}<{{Names.ILogger}}, int, int, {{Names.Exception}}?> _sysInfoRequested =
+                        {{Names.LoggerMessage}}.Define<int, int>(
+                            {{Names.LogLevel}}.Debug,
+                            new {{Names.EventId}}(4, "SysInfoRequested"),
                             "IP {Id}: System information requested (Argument: {Value})");
 
-                    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-                    public static void LogSysInfoRequested(global::Microsoft.Extensions.Logging.ILogger? logger, int id, int value)
+                    [{{Names.MethodImpl}}({{Names.MethodImplOptions}}.AggressiveInlining)]
+                    public static void LogSysInfoRequested({{Names.ILogger}}? logger, int id, int value)
                     {
-                        if (logger != null && logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Debug))
+                        if (logger != null && logger.IsEnabled({{Names.LogLevel}}.Debug))
                         {
                             _sysInfoRequested(logger, id, value, null);
                         }
@@ -209,10 +240,43 @@ partial class MethodGenerator
                 }
         """ : "";
 
+        var runtimeExecutionContextInterfaces = BuildInterfaceList(
+            Names.IFungeExecutionContext,
+            fungeTypes.IFungeInstructionPointerContext is not null ? "global::Esolang.Funge.IFungeInstructionPointerContext" : null,
+            fungeTypes.IFungeStackContext is not null ? "global::Esolang.Funge.IFungeStackContext" : null,
+            fungeTypes.IFungeVectorContext is not null ? "global::Esolang.Funge.IFungeVectorContext" : null,
+            fungeTypes.IFungeSpaceContext is not null ? "global::Esolang.Funge.IFungeSpaceContext" : null,
+            fungeTypes.IFungeStorageOffsetContext is not null ? "global::Esolang.Funge.IFungeStorageOffsetContext" : null,
+            fungeTypes.IFungeRandomContext is not null ? "global::Esolang.Funge.IFungeRandomContext" : null,
+            fungeTypes.IFungePositionContext is not null ? "global::Esolang.Funge.IFungePositionContext" : null,
+            fungeTypes.IFungeSemanticsContext is not null ? "global::Esolang.Funge.IFungeSemanticsContext" : null);
+        var runtimeInputContextSuffix = BuildImplementedInterfaceSuffix(
+            fungeTypes.IFungeInputContext is not null ? "global::Esolang.Funge.IFungeInputContext" : null);
+        var runtimeOutputContextSuffix = BuildImplementedInterfaceSuffix(
+            fungeTypes.IFungeOutputContext is not null ? "global::Esolang.Funge.IFungeOutputContext" : null);
+        var runtimeIoContextSuffix = BuildImplementedInterfaceSuffix(
+            fungeTypes.IFungeInputContext is not null ? "global::Esolang.Funge.IFungeInputContext" : null,
+            fungeTypes.IFungeOutputContext is not null ? "global::Esolang.Funge.IFungeOutputContext" : null);
+        var lifecycleHelpers = fingerprintSupport && fungeTypes.IFungeInstructionPointerLifecycle is not null ? $$"""
+                    void NotifyInstructionPointerCloned(int parentInstructionPointerId, int childInstructionPointerId)
+                    {
+                        foreach (var __fingerprint in __fingerprintMap.Values)
+                            if (__fingerprint is {{Names.IFungeInstructionPointerLifecycle}} __lifecycle)
+                                __lifecycle.OnInstructionPointerCloned(parentInstructionPointerId, childInstructionPointerId);
+                    }
+
+                    void NotifyInstructionPointerTerminated(int instructionPointerId)
+                    {
+                        foreach (var __fingerprint in __fingerprintMap.Values)
+                            if (__fingerprint is {{Names.IFungeInstructionPointerLifecycle}} __lifecycle)
+                                __lifecycle.OnInstructionPointerTerminated(instructionPointerId);
+                    }
+        """ : "";
+
         // Pre-compute fingerprint case bodies to avoid nesting $$"""...""" templates
         var fingerprintLoadCaseBody = (fingerprintSupport, runWithLogging) switch
         {
-            (true, true) => """
+            (true, true) => $$"""
                                          int __n = ip.StackStack.Pop();
                                          int __handprint = 0;
                                          for (int i = 0; i < __n; i++)
@@ -224,16 +288,16 @@ partial class MethodGenerator
                                          }
                                          foreach (var __kvp in __fp.Instructions)
                                          {
-                                             Stack<global::Esolang.Funge.FingerprintInstruction>? __semStack;
+                                             {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>? __semStack;
                                              if (!ip.Semantics.TryGetValue(__kvp.Key, out __semStack))
-                                                 ip.Semantics[__kvp.Key] = __semStack = new Stack<global::Esolang.Funge.FingerprintInstruction>();
+                                                 ip.Semantics[__kvp.Key] = __semStack = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>();
                                              __semStack.Push(__kvp.Value);
                                          }
                                          Log.LogFingerprintLoaded(__logger, ip.Id, $"0x{__handprint:X8}");
                                          ip.StackStack.Push(__handprint);
                                          ip.StackStack.Push(1);
                                      """,
-            (true, false) => """
+            (true, false) => $$"""
                                          int __n = ip.StackStack.Pop();
                                          int __handprint = 0;
                                          for (int i = 0; i < __n; i++)
@@ -245,9 +309,9 @@ partial class MethodGenerator
                                          }
                                          foreach (var __kvp in __fp.Instructions)
                                          {
-                                             Stack<global::Esolang.Funge.FingerprintInstruction>? __semStack;
+                                             {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>? __semStack;
                                              if (!ip.Semantics.TryGetValue(__kvp.Key, out __semStack))
-                                                 ip.Semantics[__kvp.Key] = __semStack = new Stack<global::Esolang.Funge.FingerprintInstruction>();
+                                                 ip.Semantics[__kvp.Key] = __semStack = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>();
                                              __semStack.Push(__kvp.Value);
                                          }
                                          ip.StackStack.Push(__handprint);
@@ -337,71 +401,244 @@ partial class MethodGenerator
         };
 
         var fingerprintAZDispatch = fingerprintSupport
-            ? """
-                                 if (cell >= 'A' && cell <= 'Z')
-                                 {
-                                     var __letter = (char)cell;
-                                     Stack<global::Esolang.Funge.FingerprintInstruction>? __semStack;
-                                     if (ip.Semantics.TryGetValue(__letter, out __semStack) && __semStack.Count > 0)
-                                         __semStack.Peek()(new RuntimeFungeExecutionContext(ip));
-                                     else
-                                         ip.Delta = (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z);
-                                 }
-              """
+            ? $$"""
+                                     if (cell >= 'A' && cell <= 'Z')
+                                     {
+                                         var __letter = (char)cell;
+                                         {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>? __semStack;
+                                         if (ip.Semantics.TryGetValue(__letter, out __semStack) && __semStack.Count > 0) {
+                                            var __ctx = CreateRuntimeFungeExecutionContext(ip, input, hasInput, hasOutput, writeOutputChar, GetCell, SetCell, rng);
+                                            var task = __semStack.Peek()(__ctx);
+                                            if (!task.IsCompleted) {
+                                                task.AsTask().Wait();
+                                            }
+                                            if (__ctx.SuppressAdvanceRequested)
+                                                suppressAdvance = true;
+
+                                         } else
+                                             ip.Delta = (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z);
+                                     }
+               """
             : "                                 if (cell >= 'A' && cell <= 'Z') ip.Delta = (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z);";
 
-        var runtimeExecutionContext = fingerprintSupport ? """
-                private sealed class RuntimeFungeExecutionContext : global::Esolang.Funge.IFungeExecutionContext
+        var runtimeRandomSource = $$"""
+                private sealed class RuntimeRandomSource
+                {
+                    private readonly object _sync = new object();
+                    private {{Names.Random}} _random = new {{Names.Random}}();
+
+                    internal uint NextUInt32(uint exclusiveUpperBound)
+                    {
+                        if (exclusiveUpperBound == 0)
+                            throw new {{Names.ArgumentOutOfRangeException}}(nameof(exclusiveUpperBound));
+
+                        lock (_sync)
+                        {
+                            uint limit = uint.MaxValue - uint.MaxValue % exclusiveUpperBound;
+                            while (true)
+                            {
+                                var candidate = NextRawUInt32();
+                                if (candidate < limit)
+                                    return candidate % exclusiveUpperBound;
+                            }
+                        }
+                    }
+
+                    internal float NextSingle()
+                    {
+                        lock (_sync)
+                            return (float)_random.NextDouble();
+                    }
+
+                    internal void Reseed(uint seed)
+                    {
+                        lock (_sync)
+                            _random = new {{Names.Random}}(unchecked((int)seed));
+                    }
+
+                    internal void Reseed()
+                    {
+                        lock (_sync)
+                            _random = new {{Names.Random}}();
+                    }
+
+                    uint NextRawUInt32()
+                    {
+                        var bytes = new byte[4];
+                        _random.NextBytes(bytes);
+                        return {{Names.BitConverter}}.ToUInt32(bytes, 0);
+                    }
+                }
+        """;
+
+        var runtimeExecutionContext = fingerprintSupport ? $$"""
+                private static RuntimeFungeExecutionContext CreateRuntimeFungeExecutionContext(RuntimeIp ip, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.Action}}<int> writeOutputChar, {{Names.Func}}<int, int, int, int> getCell, {{Names.Action}}<int, int, int, int> setCell, RuntimeRandomSource rng)
+                {
+                    if (hasInput && hasOutput)
+                        return new RuntimeFungeIoExecutionContext(ip, input, writeOutputChar, getCell, setCell, rng);
+                    if (hasInput)
+                        return new RuntimeFungeInputExecutionContext(ip, input, getCell, setCell, rng);
+                    if (hasOutput)
+                        return new RuntimeFungeOutputExecutionContext(ip, writeOutputChar, getCell, setCell, rng);
+                    return new RuntimeFungeExecutionContext(ip, getCell, setCell, rng);
+                }
+
+                private class RuntimeFungeExecutionContext{{runtimeExecutionContextInterfaces}}
                 {
                     readonly RuntimeIp _ip;
-                    internal RuntimeFungeExecutionContext(RuntimeIp ip) => _ip = ip;
+                    readonly {{Names.Func}}<int, int, int, int> _getCell;
+                    readonly {{Names.Action}}<int, int, int, int> _setCell;
+                    readonly RuntimeRandomSource _random;
+                    internal RuntimeFungeExecutionContext(RuntimeIp ip, {{Names.Func}}<int, int, int, int> getCell, {{Names.Action}}<int, int, int, int> setCell, RuntimeRandomSource rng)
+                    {
+                        _ip = ip;
+                        _getCell = getCell;
+                        _setCell = setCell;
+                        _random = rng;
+                    }
                     public void Push(int value) => _ip.StackStack.Push(value);
                     public int Pop() => _ip.StackStack.Pop();
                     public int Peek() => _ip.StackStack.TOSS.Count > 0 ? _ip.StackStack.TOSS.Peek() : 0;
+                    public int InstructionPointerId => _ip.Id;
+                    public int StackDepth => _ip.StackStack.TOSS.Count;
+                    public (int X, int Y, int Z) PopVector()
+                    {
+                        int z = _ip.StackStack.Pop(), y = _ip.StackStack.Pop(), x = _ip.StackStack.Pop();
+                        return (x, y, z);
+                    }
+                    public void PushVector(int x, int y, int z)
+                    {
+                        _ip.StackStack.Push(x);
+                        _ip.StackStack.Push(y);
+                        _ip.StackStack.Push(z);
+                    }
+                    public int Dimensions => 3;
+                    public (int X, int Y, int Z) StorageOffset => (_ip.Offset.X, _ip.Offset.Y, _ip.Offset.Z);
+                    public int GetCell(int x, int y, int z) => _getCell(x, y, z);
+                    public void SetCell(int x, int y, int z, int value) => _setCell(x, y, z, value);
+                    public uint NextUInt32(uint exclusiveUpperBound) => _random.NextUInt32(exclusiveUpperBound);
+                    public float NextSingle() => _random.NextSingle();
+                    public void Reseed(uint seed) => _random.Reseed(seed);
+                    public void Reseed() => _random.Reseed();
+                    public (int X, int Y, int Z) Position { get => _ip.Position; set => _ip.Position = value; }
+                    public (int X, int Y, int Z) Delta { get => _ip.Delta; set => _ip.Delta = value; }
+                    internal bool SuppressAdvanceRequested { get; private set; }
+                    public void SuppressAdvance() => SuppressAdvanceRequested = true;
+                    public void PushSemantic(char letter, {{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}> instruction)
+                    {
+                        {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>? semStack;
+                        if (!_ip.Semantics.TryGetValue(letter, out semStack))
+                            _ip.Semantics[letter] = semStack = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>();
+                        semStack.Push(instruction);
+                    }
+                    public {{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>? PopSemantic(char letter)
+                        => _ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0 ? semStack.Pop() : null;
+                    public {{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>? PeekSemantic(char letter)
+                        => _ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0 ? semStack.Peek() : null;
                     public void Reflect() => _ip.Delta = (-_ip.Delta.X, -_ip.Delta.Y, -_ip.Delta.Z);
+                }
+
+                private sealed class RuntimeFungeInputExecutionContext : RuntimeFungeExecutionContext{{runtimeInputContextSuffix}}
+                {
+                    readonly {{Names.TextReader}} _input;
+                    internal RuntimeFungeInputExecutionContext(RuntimeIp ip, {{Names.TextReader}} input, {{Names.Func}}<int, int, int, int> getCell, {{Names.Action}}<int, int, int, int> setCell, RuntimeRandomSource rng) : base(ip, getCell, setCell, rng) => _input = input;
+                    public {{Names.Task}}<string?> ReadLineAsync() => {{Names.Task}}.FromResult(_input.ReadLine());
+                    public {{Names.Task}}<char> ReadCharAsync() => {{Names.Task}}.FromResult((char)_input.Read());
+                    public {{Names.Task}}<int> ReadIntAsync()
+                    {
+                        var line = _input.ReadLine();
+                        if (line is null)
+                            return {{Names.Task}}.FromResult<int?>(null).ContinueWith(t => t.Result ?? 0);
+                        if (int.TryParse(line, out var value))
+                            return {{Names.Task}}.FromResult(value);
+                        return {{Names.Task}}.FromResult<int?>(null).ContinueWith(t => t.Result ?? 0);
+                    }
+                }
+
+                private sealed class RuntimeFungeOutputExecutionContext : RuntimeFungeExecutionContext{{runtimeOutputContextSuffix}}
+                {
+                    readonly {{Names.Action}}<int> _writeOutputChar;
+                    internal RuntimeFungeOutputExecutionContext(RuntimeIp ip, {{Names.Action}}<int> writeOutputChar, {{Names.Func}}<int, int, int, int> getCell, {{Names.Action}}<int, int, int, int> setCell, RuntimeRandomSource rng) : base(ip, getCell, setCell, rng) => _writeOutputChar = writeOutputChar;
+                    public {{Names.Task}} WriteStringAsync(string value)
+                    {
+                        for (int i = 0; i < value.Length; i++)
+                            _writeOutputChar(value[i]);
+                        return {{Names.Task}}.CompletedTask;
+                    }
+                    public {{Names.Task}} WriteLineAsync(string value) => WriteStringAsync(value + {{Names.Environment}}.NewLine);
+                    public {{Names.Task}} WriteCharAsync(char value)
+                    {
+                        _writeOutputChar(value);
+                        return {{Names.Task}}.CompletedTask;
+                    }
+                    public {{Names.Task}} WriteIntAsync(int value) => WriteStringAsync(value.ToString());
+                }
+
+                private sealed class RuntimeFungeIoExecutionContext : RuntimeFungeExecutionContext{{runtimeIoContextSuffix}}
+                {
+                    readonly {{Names.TextReader}} _input;
+                    readonly {{Names.Action}}<int> _writeOutputChar;
+                    internal RuntimeFungeIoExecutionContext(RuntimeIp ip, {{Names.TextReader}} input, {{Names.Action}}<int> writeOutputChar, {{Names.Func}}<int, int, int, int> getCell, {{Names.Action}}<int, int, int, int> setCell, RuntimeRandomSource rng) : base(ip, getCell, setCell, rng)
+                    {
+                        _input = input;
+                        _writeOutputChar = writeOutputChar;
+                    }
+
+                    public {{Names.Task}}<string?> ReadLineAsync() => {{Names.Task}}.FromResult(_input.ReadLine());
+                    public {{Names.Task}}<char> ReadCharAsync() => {{Names.Task}}.FromResult((char)_input.Read());
+                    public {{Names.Task}}<int> ReadIntAsync()
+                    {
+                        var line = _input.ReadLine();
+                        if (line is null)
+                            return {{Names.Task}}.FromResult<int?>(null).ContinueWith(t => t.Result ?? 0);
+                        if (int.TryParse(line, out var value))
+                            return {{Names.Task}}.FromResult(value);
+                        return {{Names.Task}}.FromResult<int?>(null).ContinueWith(t => t.Result ?? 0);
+                    }
+
+                    public {{Names.Task}} WriteStringAsync(string value)
+                    {
+                        for (int i = 0; i < value.Length; i++)
+                            _writeOutputChar(value[i]);
+                        return {{Names.Task}}.CompletedTask;
+                    }
+                    public {{Names.Task}} WriteLineAsync(string value) => WriteStringAsync(value + {{Names.Environment}}.NewLine);
+                    public {{Names.Task}} WriteCharAsync(char value)
+                    {
+                        _writeOutputChar(value);
+                        return {{Names.Task}}.CompletedTask;
+                    }
+                    public {{Names.Task}} WriteIntAsync(int value) => WriteStringAsync(value.ToString());
                 }
         """ : "";
 
-        return $$"""
-        // <auto-generated/>
-        #nullable enable
-        #pragma warning disable CS1591
-        using System;
-        using System.Collections;
-        using System.Collections.Generic;
-        using System.Diagnostics;
-        using System.IO;
-        using System.Linq;
-        using System.Runtime.CompilerServices;
-        using System.Runtime.InteropServices;
-        using System.Threading;
-        using System.Threading.Tasks;
-
+        sb.AppendLine($$"""
         namespace Esolang.Funge.__Generated
         {
-            [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-            internal static class FungeRuntime
+            [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+            {{toplevelModifiers}} static class FungeRuntime
             {
         {{BuildRuntimeFacadeMethods(features)}}
         {{logMessages}}
+        {{runtimeRandomSource}}
                 private sealed class RuntimeStackStack
                 {
-                    private readonly LinkedList<Stack<int>> _stacks = new LinkedList<Stack<int>>();
-                    internal RuntimeStackStack() => _stacks.AddFirst(new Stack<int>());
-                    internal RuntimeStackStack(LinkedList<Stack<int>> stacks)
+                    private readonly {{Names.LinkedList}}<{{Names.Stack}}<int>> _stacks = new {{Names.LinkedList}}<{{Names.Stack}}<int>>();
+                    internal RuntimeStackStack() => _stacks.AddFirst(new {{Names.Stack}}<int>());
+                    internal RuntimeStackStack({{Names.LinkedList}}<{{Names.Stack}}<int>> stacks)
                     {
                         foreach (var stack in stacks)
-                            _stacks.AddLast(new Stack<int>(stack.Reverse()));
+                            _stacks.AddLast(new {{Names.Stack}}<int>(stack.Reverse()));
                     }
-                    internal Stack<int> TOSS => _stacks.First!.Value;
-                    internal Stack<int> SOSS => _stacks.First!.Next!.Value;
+                    internal {{Names.Stack}}<int> TOSS => _stacks.First!.Value;
+                    internal {{Names.Stack}}<int> SOSS => _stacks.First!.Next!.Value;
                     internal bool HasSOSS => _stacks.Count >= 2;
                     internal int StackCount => _stacks.Count;
-                    internal IEnumerable<Stack<int>> AllStacks => _stacks;
+                    internal {{Names.IEnumerable}}<{{Names.Stack}}<int>> AllStacks => _stacks;
                     internal void Push(int value) => TOSS.Push(value);
                     internal int Pop() => TOSS.Count > 0 ? TOSS.Pop() : 0;
                     internal void ClearToss() => TOSS.Clear();
-                    internal void PushNewStack() => _stacks.AddFirst(new Stack<int>());
+                    internal void PushNewStack() => _stacks.AddFirst(new {{Names.Stack}}<int>());
                     internal void PopCurrentStack()
                     {
                         if (_stacks.Count > 1)
@@ -420,58 +657,62 @@ partial class MethodGenerator
                     internal RuntimeStackStack StackStack;
                     internal bool StringMode;
                     internal bool IsStopped;
-        {{(fingerprintSupport ? "            internal Dictionary<char, Stack<global::Esolang.Funge.FingerprintInstruction>> Semantics = new Dictionary<char, Stack<global::Esolang.Funge.FingerprintInstruction>>();" : "")}}
+        {{(fingerprintSupport ? $$"""
+                    internal {{Names.Dictionary}}<char, {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>> Semantics = new {{Names.Dictionary}}<char, {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>>();
+        """
+        : "")}}
                     internal RuntimeIp CreateChild(int newId)
                     {
                         var child = new RuntimeIp(newId) { Position = Position, Delta = (-Delta.X, -Delta.Y, -Delta.Z), Offset = Offset, StackStack = StackStack.Clone(), StringMode = StringMode };
-        {{(fingerprintSupport ? """
+        {{(fingerprintSupport ? $$"""
                         foreach (var __kvp in Semantics)
-                            child.Semantics[__kvp.Key] = new Stack<global::Esolang.Funge.FingerprintInstruction>(__kvp.Value);
+                            child.Semantics[__kvp.Key] = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>(__kvp.Value.Reverse());
         """ : "")}}                        return child;
                     }
                 }
 
-                private static int RunCore(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, TextWriter output, bool hasInput, bool hasOutput, CancellationToken ct, IEnumerable<string>? args, IEnumerable<string>? envs{{loggingArgument}}{{fingerprintArgument}})
+                private static int RunCore({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct, {{Names.IEnumerable}}<string>? args, {{Names.IEnumerable}}<string>? envs{{loggingArgument}}{{fingerprintArgument}})
                 {
                     return Execute(cells, minX, minY, minZ, maxX, maxY, maxZ, input, hasInput, hasOutput, (v) => output.Write(v.ToString()), (c) => output.Write((char)c), ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
                 }
 
-                private static IEnumerable<byte> RunCoreEnumerable(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, bool hasInput, bool hasOutput, CancellationToken ct, IEnumerable<string>? args, IEnumerable<string>? envs{{loggingArgument}}{{fingerprintArgument}})
+                private static {{Names.IEnumerable}}<byte> RunCoreEnumerable({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct, {{Names.IEnumerable}}<string>? args, {{Names.IEnumerable}}<string>? envs{{loggingArgument}}{{fingerprintArgument}})
                 {
-                    var output = new System.Collections.Generic.List<byte>();
-                    Execute(cells, minX, minY, minZ, maxX, maxY, maxZ, input, hasInput, hasOutput, (v) => { foreach(var b in System.Text.Encoding.ASCII.GetBytes(v.ToString())) output.Add(b); }, (c) => output.Add((byte)c), ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
+                    var output = new {{Names.List}}<byte>();
+                    Execute(cells, minX, minY, minZ, maxX, maxY, maxZ, input, hasInput, hasOutput, (v) => { foreach(var b in {{Names.Encoding}}.ASCII.GetBytes(v.ToString())) output.Add(b); }, (c) => output.Add((byte)c), ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
                     return output;
                 }
 
-                private static async IAsyncEnumerable<byte> RunCoreAsyncEnumerable(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, bool hasInput, bool hasOutput, [EnumeratorCancellation] CancellationToken ct, IEnumerable<string>? args, IEnumerable<string>? envs{{loggingArgument}}{{fingerprintArgument}})
+                private static async {{Names.IAsyncEnumerable}}<byte> RunCoreAsyncEnumerable({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, [{{Names.EnumeratorCancellation}}] {{Names.CancellationToken}} ct, {{Names.IEnumerable}}<string>? args, {{Names.IEnumerable}}<string>? envs{{loggingArgument}}{{fingerprintArgument}})
                 {
-                    var buffer = new System.Collections.Concurrent.ConcurrentQueue<byte>();
-                    var tcs = new TaskCompletionSource<int>();
-                    await Task.Run(() => {
+                    var buffer = new {{Names.ConcurrentQueue}}<byte>();
+                    var tcs = new {{Names.TaskCompletionSource}}<int>();
+                    await {{Names.Task}}.Run(() => {
                         try {
-                            Execute(cells, minX, minY, minZ, maxX, maxY, maxZ, input, hasInput, hasOutput, (v) => { foreach(var b in System.Text.Encoding.ASCII.GetBytes(v.ToString())) buffer.Enqueue(b); }, (c) => buffer.Enqueue((byte)c), ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
+                            Execute(cells, minX, minY, minZ, maxX, maxY, maxZ, input, hasInput, hasOutput, (v) => { foreach(var b in {{Names.Encoding}}.ASCII.GetBytes(v.ToString())) buffer.Enqueue(b); }, (c) => buffer.Enqueue((byte)c), ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
                             tcs.SetResult(0);
-                        } catch (Exception ex) { tcs.SetException(ex); }
+                        } catch ({{Names.Exception}} ex) { tcs.SetException(ex); }
                     }, ct);
                     while (!tcs.Task.IsCompleted || !buffer.IsEmpty)
                     {
                         while (buffer.TryDequeue(out var b)) yield return b;
                         if (tcs.Task.IsCompleted) break;
-                        await Task.Delay(10, ct);
+                        await {{Names.Task}}.Delay(10, ct);
                     }
                     await tcs.Task;
                 }
 
-                private static int Execute(Dictionary<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, TextReader input, bool hasInput, bool hasOutput, Action<int> writeOutputInt, Action<int> writeOutputChar, CancellationToken ct, IEnumerable<string>? args, IEnumerable<string>? envs{{loggingArgument}}{{fingerprintArgument}})
+                private static int Execute({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.Action}}<int> writeOutputInt, {{Names.Action}}<int> writeOutputChar, {{Names.CancellationToken}} ct, {{Names.IEnumerable}}<string>? args, {{Names.IEnumerable}}<string>? envs{{loggingArgument}}{{fingerprintArgument}})
                 {
         {{loggingCasts}}
-        {{(fingerprintSupport ? """
-                    var __fingerprintMap = new Dictionary<int, global::Esolang.Funge.IFingerprint>();
+        {{(fingerprintSupport ? $$"""
+                    var __fingerprintMap = new {{Names.Dictionary}}<int, {{Names.IFingerprint}}>();
                     if (fingerprints != null)
                         foreach (var __fp0 in fingerprints)
                             __fingerprintMap[__fp0.Handprint] = __fp0;
         """ : "")}}
-                    var rng = new Random();
+        {{lifecycleHelpers}}
+                    var rng = new RuntimeRandomSource();
 
                     int exitCode = 0;
 
@@ -510,7 +751,7 @@ partial class MethodGenerator
 
                     bool TryPopZeroTerminatedString(RuntimeStackStack stack, out string result)
                     {
-                        var chars = new List<char>();
+                        var chars = new {{Names.List}}<char>();
                         while (true)
                         {
                             var value = stack.Pop();
@@ -522,13 +763,13 @@ partial class MethodGenerator
 
                     void PushSysInfo(RuntimeIp ip, int ipCount, int c)
                     {
-                        var items = new List<int>();
+                        var items = new {{Names.List}}<int>();
                         items.Add(0x01 | 0x02 | 0x04 | 0x08); // Flags: t, i, o, = supported
                         items.Add(4); // Cell size
                         items.Add(unchecked((int)0x46756E67u)); // handprint "Fung"
                         items.Add(9800); // version
                         items.Add(1); // paradigm
-                        items.Add(Path.DirectorySeparatorChar);
+                        items.Add({{Names.Path}}.DirectorySeparatorChar);
                         items.Add(3); // dims
                         items.Add(ip.Id);
                         items.Add(0); // team
@@ -537,13 +778,13 @@ partial class MethodGenerator
                         items.Add(ip.Offset.X); items.Add(ip.Offset.Y); items.Add(ip.Offset.Z);
                         items.Add(minX); items.Add(minY); items.Add(minZ);
                         items.Add(maxX - minX); items.Add(maxY - minY); items.Add(maxZ - minZ);
-                        var now = DateTime.Now;
+                        var now = {{Names.DateTime}}.Now;
                         items.Add(((now.Year - 1900) * 256 * 256) + (now.Month * 256) + now.Day);
                         items.Add((now.Hour * 256 * 256) + (now.Minute * 256) + now.Second);
                         items.Add(ip.StackStack.StackCount);
                         foreach (var stack in ip.StackStack.AllStacks) items.Add(stack.Count);
 
-                        var resolvedArgs = args ?? Environment.GetCommandLineArgs();
+                        var resolvedArgs = args ?? {{Names.Environment}}.GetCommandLineArgs();
                         foreach (var arg in resolvedArgs)
                         {
                             foreach (var ch in arg) items.Add(ch);
@@ -551,8 +792,8 @@ partial class MethodGenerator
                         }
                         items.Add(0);
 
-                        var resolvedEnvs = envs ?? Environment.GetEnvironmentVariables()
-                            .Cast<DictionaryEntry>()
+                        var resolvedEnvs = envs ?? {{Names.Environment}}.GetEnvironmentVariables()
+                            .Cast<{{Names.DictionaryEntry}}>()
                             .Select(entry => $"{entry.Key}={entry.Value}");
                         foreach (var env in resolvedEnvs)
                         {
@@ -575,7 +816,7 @@ partial class MethodGenerator
                     {
                         size = (0, 0, 0);
                         byte[] bytes;
-                        try { bytes = File.ReadAllBytes(fileName); } catch { return false; }
+                        try { bytes = {{Names.File}}.ReadAllBytes(fileName); } catch { return false; }
                         int x = 0, y = 0, z = 0, maxX = 0, maxY = 0, maxZ = 0;
                         bool wroteAny = false;
                         foreach (var raw in bytes)
@@ -599,8 +840,8 @@ partial class MethodGenerator
 
                     bool TryOutputFile((int X, int Y, int Z) leastPoint, (int X, int Y, int Z) size, string fileName, bool linearText)
                     {
-                        int sx = Math.Max(0, size.X), sy = Math.Max(0, size.Y), sz = Math.Max(0, size.Z);
-                        var rows = new List<string>();
+                        int sx = {{Names.Math}}.Max(0, size.X), sy = {{Names.Math}}.Max(0, size.Y), sz = {{Names.Math}}.Max(0, size.Z);
+                        var rows = new {{Names.List}}<string>();
                         for (int z = 0; z <= sz; z++)
                         {
                             for (int y = 0; y <= sy; y++)
@@ -620,7 +861,7 @@ partial class MethodGenerator
                         var text = string.Join("\n", rows);
                         var bytes = text.Select(ch => (byte)(ch & 0xFF)).ToArray();
                         try {
-                            File.WriteAllBytes(fileName, bytes);
+                            {{Names.File}}.WriteAllBytes(fileName, bytes);
                             return true;
                         } catch {
                             return false;
@@ -631,11 +872,11 @@ partial class MethodGenerator
                     {
                         try
                         {
-                            var psi = new ProcessStartInfo {
+                            var psi = new {{Names.ProcessStartInfo}} {
                                 UseShellExecute = false,
                                 CreateNoWindow = true
                             };
-                            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                            if ({{Names.RuntimeInformation}}.IsOSPlatform({{Names.OSPlatform}}.Windows))
                             {
                                 psi.FileName = "cmd.exe";
         #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER || NET5_0_OR_GREATER
@@ -655,7 +896,7 @@ partial class MethodGenerator
                                 psi.Arguments = "-c \"" + command.Replace("\"", "\\\"") + "\"";
         #endif
                             }
-                            using var process = Process.Start(psi);
+                            using var process = {{Names.Process}}.Start(psi);
                             if (process == null) return -1;
                             process.WaitForExit();
                             return process.ExitCode;
@@ -664,8 +905,8 @@ partial class MethodGenerator
                         }
                     }
 
-                    var ips = new LinkedList<RuntimeIp>();
-                    void ExecuteInstruction(RuntimeIp ip, LinkedListNode<RuntimeIp> ipNode, ref bool suppressAdvance, int? overrideCell)
+                    var ips = new {{Names.LinkedList}}<RuntimeIp>();
+                    void ExecuteInstruction(RuntimeIp ip, {{Names.LinkedListNode}}<RuntimeIp> ipNode, ref bool suppressAdvance, int? overrideCell)
                     {
                         int cell = overrideCell ?? GetCell(ip.Position.X, ip.Position.Y, ip.Position.Z);
         {{logInstructionCall}}
@@ -805,7 +1046,7 @@ partial class MethodGenerator
                                 ip.Delta = (0, 0, 1);
                                 break;
                             case '?':
-                                switch (rng.Next(6))
+                                switch (rng.NextUInt32(6))
                                 {
                                     case 0:
                                         ip.Delta = (1, 0, 0);
@@ -877,7 +1118,7 @@ partial class MethodGenerator
                                 {
                                     int s = ip.StackStack.Pop();
                                     var step = s >= 0 ? ip.Delta : (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z);
-                                    int count = Math.Abs(s);
+                                    int count = {{Names.Math}}.Abs(s);
                                     for (int i = 0; i < count; i++)
                                         ip.Position = Advance(ip.Position, step);
                                     suppressAdvance = true;
@@ -922,18 +1163,18 @@ partial class MethodGenerator
                                 }
                             case '.':
                                 if (!hasOutput)
-                                    throw new InvalidOperationException("Output '.' without an output interface");
+                                    throw new {{Names.InvalidOperationException}}("Output '.' without an output interface");
                                 writeOutputInt(ip.StackStack.Pop());
                                 writeOutputChar(' ');
                                 break;
                             case ',':
                                 if (!hasOutput)
-                                    throw new InvalidOperationException("Output ',' without an output interface");
+                                    throw new {{Names.InvalidOperationException}}("Output ',' without an output interface");
                                 writeOutputChar(ip.StackStack.Pop());
                                 break;
                             case '&':
                                 if (!hasInput)
-                                    throw new InvalidOperationException("Input '&' without an input interface");
+                                    throw new {{Names.InvalidOperationException}}("Input '&' without an input interface");
                                 var line = input.ReadLine();
                                 if (line == null)
                                     ip.Delta = (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z);
@@ -945,7 +1186,7 @@ partial class MethodGenerator
                                 break;
                             case '~':
                                 if (!hasInput) 
-                                    throw new InvalidOperationException("Input '~' without an input interface");
+                                    throw new {{Names.InvalidOperationException}}("Input '~' without an input interface");
                                 int ch = input.Read();
                                 if (ch < 0)
                                     ip.Delta = (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z);
@@ -1027,13 +1268,16 @@ partial class MethodGenerator
                             case 't':
                                 {
                                     var child = ip.CreateChild(ips.Count);
+        {{(fingerprintSupport && fungeTypes.IFungeInstructionPointerLifecycle is not null ? """
+                                    NotifyInstructionPointerCloned(ip.Id, child.Id);
+        """ : "")}}
                                     ips.AddAfter(ipNode, child);
                                     break;
                                 }
                             case '{':
                                 {
                                     int n = ip.StackStack.Pop();
-                                    var items = new List<int>();
+                                    var items = new {{Names.List}}<int>();
                                     if (n > 0)
                                         for (int i = 0; i < n; i++)
                                             items.Add(ip.StackStack.Pop());
@@ -1058,8 +1302,8 @@ partial class MethodGenerator
                                 {
                                     int n = ip.StackStack.Pop();
                                     if (!ip.StackStack.HasSOSS) { ip.Delta = (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z); break; }
-                                    var items = new List<int>();
-                                    for (int i = 0; i < Math.Max(0, n); i++) items.Add(ip.StackStack.Pop());
+                                    var items = new {{Names.List}}<int>();
+                                    for (int i = 0; i < {{Names.Math}}.Max(0, n); i++) items.Add(ip.StackStack.Pop());
                                     ip.StackStack.PopCurrentStack();
                                     int oz = ip.StackStack.Pop(), oy = ip.StackStack.Pop(), ox = ip.StackStack.Pop();
                                     ip.Offset = (ox, oy, oz);
@@ -1114,21 +1358,39 @@ partial class MethodGenerator
                     }
 
                     ips.AddFirst(new RuntimeIp(0));
-                    while (ips.Count > 0 && !quit)
+                    try
                     {
-                        ct.ThrowIfCancellationRequested();
-                        var node = ips.First;
-                        while (node != null && !quit)
+                        while (ips.Count > 0 && !quit)
                         {
-                            var nextNode = node.Next;
-                            var ip = node.Value;
-                            bool suppressAdvance = false;
-                            ExecuteInstruction(ip, node, ref suppressAdvance, null);
-                            if (ip.IsStopped || quit)
-                                ips.Remove(node);
-                            else if (!suppressAdvance)
-                                ip.Position = Advance(ip.Position, ip.Delta);
-                            node = nextNode;
+                            ct.ThrowIfCancellationRequested();
+                            var node = ips.First;
+                            while (node != null && !quit)
+                            {
+                                var nextNode = node.Next;
+                                var ip = node.Value;
+                                bool suppressAdvance = false;
+                                ExecuteInstruction(ip, node, ref suppressAdvance, null);
+                                if (ip.IsStopped || quit)
+                                {
+        {{(fingerprintSupport && fungeTypes.IFungeInstructionPointerLifecycle is not null ? """
+                                    NotifyInstructionPointerTerminated(ip.Id);
+        """ : "")}}
+                                    ips.Remove(node);
+                                }
+                                else if (!suppressAdvance)
+                                    ip.Position = Advance(ip.Position, ip.Delta);
+                                node = nextNode;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        while (ips.Count > 0)
+                        {
+        {{(fingerprintSupport && fungeTypes.IFungeInstructionPointerLifecycle is not null ? """
+                            NotifyInstructionPointerTerminated(ips.First!.Value.Id);
+        """ : "")}}
+                            ips.RemoveFirst();
                         }
                     }
                     return exitCode;
@@ -1136,6 +1398,6 @@ partial class MethodGenerator
         {{runtimeExecutionContext}}
             }
         }
-        """;
+        """);
     }
 }

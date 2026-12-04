@@ -31,7 +31,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
         #nullable enable
         #pragma warning disable CS0219
         #pragma warning disable CS1998
-
+        using System.Linq;
         """;
 
     readonly record struct FungeExecutionBinding(
@@ -105,17 +105,19 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
         var compilation = context.CompilationProvider;
         var knownTypes = compilation.Select(static (c, _) => new KnownTypes(c));
+        var knownFungeTypes = compilation.Select(static (c, _) => new KnownFungeTypes(c));
 
         var inputs = generatedTargets
             .Combine(additionalFiles)
             .Combine(languageVersion)
             .Combine(projectDirectory)
             .Combine(compilation)
-            .Combine(knownTypes);
+            .Combine(knownTypes)
+            .Combine(knownFungeTypes);
 
         context.RegisterSourceOutput(inputs, static (ctx, input) =>
         {
-            var (((((sources, files), langVersion), projDir), compilation), types) = input;
+            var ((((((sources, files), langVersion), projDir), compilation), types), fungeTypes) = input;
 
             if (sources.IsDefaultOrEmpty)
                 return;
@@ -126,6 +128,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
             foreach (var syntaxCtx in sources)
             {
+                ctx.CancellationToken.ThrowIfCancellationRequested();
                 var method = (MethodDeclarationSyntax)syntaxCtx.TargetNode;
                 var symbol = (IMethodSymbol)syntaxCtx.TargetSymbol;
 
@@ -210,8 +213,9 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     continue;
                 }
 
+                ctx.CancellationToken.ThrowIfCancellationRequested();
                 // Bind the method signature
-                var binding = BindExecutionSignature(symbol, method, types, fingerprintsProviderName, symbol, ctx);
+                var binding = BindExecutionSignature(symbol, compilation, types, fungeTypes, fingerprintsProviderName, symbol, ctx);
                 if (!binding.IsValid)
                 {
                     var error = binding.FungeError ?? binding.Binding.Error!;
@@ -251,6 +255,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {
                     foreach (var (filePath, fileText) in files)
                     {
+                        ctx.CancellationToken.ThrowIfCancellationRequested();
                         if (filePath is null || fileText is null) continue;
                         var normalizedSource = NormalizePath(sourcePath!);
                         var normalizedFile = NormalizePath(filePath);
@@ -280,10 +285,12 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 }
 
                 // Parse the Funge space
-                var space = FungeParser.Parse(sourceText!);
+                ctx.CancellationToken.ThrowIfCancellationRequested();
+                var space = FungeParser.Parse(sourceText!, ctx.CancellationToken);
+                ctx.CancellationToken.ThrowIfCancellationRequested();
 
                 // Scan for I/O usage
-                var (usesOutput, usesInput) = ScanFungeIo(space);
+                var (usesOutput, usesInput) = ScanFungeIo(space, ctx.CancellationToken);
 
                 if (usesOutput && !binding.Binding.HasExplicitOutput)
                     ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.RequiredOutputInterface,
@@ -298,7 +305,8 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                         method.Identifier.GetLocation(), symbol.Name));
 
                 var displayPath = !string.IsNullOrWhiteSpace(inlineSource) ? "<inline>" : sourcePath!;
-                var emitted = EmitMethod(symbol, method, space, binding, projDir, displayPath);
+                ctx.CancellationToken.ThrowIfCancellationRequested();
+                var emitted = EmitMethod(symbol, space, binding, projDir, displayPath, ctx.CancellationToken);
                 methodSb.AppendLine(emitted);
                 emittedCount++;
                 runtimeFeatures |= GetRuntimeFacadeFeatures(binding.Binding.ReturnKind);
@@ -307,11 +315,11 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 if (binding.FingerprintsExpression is not null)
                     runtimeFeatures |= RuntimeFacadeFeatures.FingerprintSupport;
             }
+            ctx.CancellationToken.ThrowIfCancellationRequested();
+            EmitRuntimeIfNeeded(methodSb, runtimeFeatures, fungeTypes, langVersion);
 
             if (emittedCount > 0)
                 ctx.AddSource(GeneratedMethodsFileName, methodSb.ToString());
-
-            EmitRuntimeIfNeeded(ctx, runtimeFeatures);
         });
     }
 
@@ -336,11 +344,12 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
     static FungeExecutionBinding BindExecutionSignature(
         IMethodSymbol method,
-        MethodDeclarationSyntax syntax,
+        Compilation compilation,
         KnownTypes types,
+        KnownFungeTypes fungeTypes,
         string? fingerprintsProviderName = null,
         IMethodSymbol? contextSymbol = null,
-        Microsoft.CodeAnalysis.SourceProductionContext? ctx = null)
+        SourceProductionContext? ctx = null)
     {
         var binding = MethodSignatureBinder.Bind(method, types);
         if (!binding.IsValid)
@@ -394,7 +403,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
         string? fingerprintsExpr = null;
         if (!string.IsNullOrWhiteSpace(fingerprintsProviderName) && contextSymbol is not null)
         {
-            fingerprintsExpr = ResolveFingerprintsProvider(fingerprintsProviderName!, contextSymbol, method.IsStatic);
+            fingerprintsExpr = ResolveFingerprintsProvider(fingerprintsProviderName!, contextSymbol, method.IsStatic, compilation, types, fungeTypes);
             if (fingerprintsExpr is null && ctx.HasValue)
             {
                 ctx.Value.ReportDiagnostic(Diagnostic.Create(
@@ -413,21 +422,31 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
     /// <c>IEnumerable&lt;IFingerprint&gt;</c> from the containing type.
     /// Returns <c>null</c> if the member is not found or not valid.
     /// </summary>
-    static string? ResolveFingerprintsProvider(string memberName, IMethodSymbol contextSymbol, bool isStatic)
+    static string? ResolveFingerprintsProvider(
+        string memberName,
+        IMethodSymbol contextSymbol,
+        bool isStatic,
+        Compilation compilation,
+        KnownTypes types,
+        KnownFungeTypes fungeTypes)
     {
+        if (types.IEnumerableT is null || fungeTypes.IFingerprint is null)
+            return null;
+
+        var expectedType = types.IEnumerableT.Construct(fungeTypes.IFingerprint);
         var containingType = contextSymbol.ContainingType;
         var members = containingType.GetMembers(memberName);
         foreach (var member in members)
         {
             switch (member)
             {
-                case IMethodSymbol m when m.Parameters.IsEmpty:
+                case IMethodSymbol m when m.Parameters.IsEmpty && IsValidFingerprintsProviderType(m.ReturnType, compilation, expectedType):
                     {
                         var qualifier = m.IsStatic ? GetFullyQualifiedTypeName(containingType) : (isStatic ? null : "this");
                         if (qualifier is null && !m.IsStatic) return null; // instance member in static context
                         return qualifier is not null ? $"{qualifier}.{memberName}()" : $"{memberName}()";
                     }
-                case IPropertySymbol p:
+                case IPropertySymbol p when !p.IsIndexer && IsValidFingerprintsProviderType(p.Type, compilation, expectedType):
                     {
                         var qualifier = p.IsStatic ? GetFullyQualifiedTypeName(containingType) : (isStatic ? null : "this");
                         if (qualifier is null && !p.IsStatic) return null;
@@ -436,6 +455,9 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
             }
         }
         return null;
+
+        static bool IsValidFingerprintsProviderType(ITypeSymbol type, Compilation compilation, INamedTypeSymbol expectedType)
+            => compilation.ClassifyConversion(type, expectedType) is { Exists: true, IsImplicit: true };
     }
 
     static string GetFullyQualifiedTypeName(INamedTypeSymbol type)
@@ -452,11 +474,11 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
     static string EmitMethod(
         IMethodSymbol symbol,
-        MethodDeclarationSyntax syntax,
         FungeSpace space,
         FungeExecutionBinding binding,
         string? projDir,
-        string sourcePath)
+        string sourcePath,
+        CancellationToken cancellationToken)
     {
         var ns = symbol.ContainingType.ContainingNamespace?.IsGlobalNamespace == false
             ? symbol.ContainingType.ContainingNamespace.ToDisplayString() : null;
@@ -481,7 +503,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
             var prefix = (binding.Binding.IsAsyncEnumerable
                 && binding.Binding.CancellationTokenName is not null
                 && string.Equals(p.Name, binding.Binding.CancellationTokenName, StringComparison.Ordinal))
-                ? "[global::System.Runtime.CompilerServices.EnumeratorCancellation] "
+                ? $"[{Names.EnumeratorCancellation}] "
                 : string.Empty;
             return prefix + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + " " + p.Name;
         }));
@@ -498,7 +520,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
             .Append(symbol.Name).Append('(').Append(paramList).AppendLine(")");
         sb.AppendLine("    {");
 
-        EmitBody(sb, space, binding, symbol.IsStatic);
+        EmitBody(sb, space, binding, symbol.IsStatic, cancellationToken);
 
         sb.AppendLine("    }");
         sb.AppendLine("}");
@@ -506,24 +528,24 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
         return sb.ToString();
     }
 
-    static void EmitBody(StringBuilder sb, FungeSpace space, FungeExecutionBinding fungeBinding, bool isStatic)
+    static void EmitBody(StringBuilder sb, FungeSpace space, FungeExecutionBinding fungeBinding, bool isStatic, CancellationToken cancellationToken)
     {
         var binding = fungeBinding.Binding;
         var inputExpr = binding.InputKind switch
         {
-            MethodInputKind.None => "global::System.IO.TextReader.Null",
-            MethodInputKind.String => $"new global::System.IO.StringReader({binding.InputExpression} ?? string.Empty)",
+            MethodInputKind.None => $"{Names.TextReader}.Null",
+            MethodInputKind.String => $"new {Names.StringReader}({binding.InputExpression} ?? string.Empty)",
             MethodInputKind.TextReader => binding.InputExpression,
-            MethodInputKind.PipeReader => $"new global::System.IO.StreamReader({binding.InputExpression}.AsStream())",
-            _ => "global::System.IO.TextReader.Null",
+            MethodInputKind.PipeReader => $"new {Names.StreamReader}({binding.InputExpression}.AsStream())",
+            _ => $"{Names.TextReader}.Null",
         };
         var cancellationTokenExpr = binding.CancellationTokenName is null
-            ? "global::System.Threading.CancellationToken.None"
+            ? $"{Names.CancellationToken}.None"
             : binding.CancellationTokenName;
         var argsExpr = fungeBinding.ArgsExpression ?? "null";
         var envsExpr = fungeBinding.EnvsExpression ?? "null";
 
-        EmitSpaceData(sb, space);
+        EmitSpaceData(sb, space, cancellationToken);
 
         var loggerExpr = "";
         if (binding.LoggerExpression is not null)
@@ -543,8 +565,8 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     if (binding.OutputKind == MethodOutputKind.PipeWriter)
                     {
                         sb.AppendLine($"""
-                using var __fungeOutput = new global::System.IO.StreamWriter({binding.OutputExpression}.AsStream(), global::System.Text.Encoding.UTF8, 1024, leaveOpen: true);
-                global::Esolang.Funge.__Generated.FungeRuntime.RunSync(
+                using var __fungeOutput = new {Names.StreamWriter}({binding.OutputExpression}.AsStream(), {Names.Encoding}.UTF8, 1024, leaveOpen: true);
+                {Names.FungeRuntime}.RunSync(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, __fungeOutput, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                     }
@@ -552,9 +574,9 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     {
                         var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
                             ? binding.OutputExpression
-                            : "global::System.IO.TextWriter.Null";
+                            : $"{Names.TextWriter}.Null";
                         sb.AppendLine($"""
-                global::Esolang.Funge.__Generated.FungeRuntime.RunSync(
+                {Names.FungeRuntime}.RunSync(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                     }
@@ -565,8 +587,8 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 if (binding.OutputKind == MethodOutputKind.PipeWriter)
                 {
                     sb.AppendLine($"""
-                using var __fungeOutput = new global::System.IO.StreamWriter({binding.OutputExpression}.AsStream(), global::System.Text.Encoding.UTF8, 1024, leaveOpen: true);
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunSync(
+                using var __fungeOutput = new {Names.StreamWriter}({binding.OutputExpression}.AsStream(), {Names.Encoding}.UTF8, 1024, leaveOpen: true);
+                return {Names.FungeRuntime}.RunSync(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, __fungeOutput, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                 }
@@ -574,9 +596,9 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {
                     var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
                         ? binding.OutputExpression
-                        : "global::System.IO.TextWriter.Null";
+                        : $"{Names.TextWriter}.Null";
                     sb.AppendLine($"""
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunSync(
+                return {Names.FungeRuntime}.RunSync(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                 }
@@ -585,7 +607,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
             case MethodReturnKind.String:
             case MethodReturnKind.NullableString:
                 sb.AppendLine($"""
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunString(
+                return {Names.FungeRuntime}.RunString(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                 break;
@@ -595,8 +617,8 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     if (binding.OutputKind == MethodOutputKind.PipeWriter)
                     {
                         sb.AppendLine($"""
-                using var __fungeOutput = new global::System.IO.StreamWriter({binding.OutputExpression}.AsStream(), global::System.Text.Encoding.UTF8, 1024, leaveOpen: true);
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunTask(
+                using var __fungeOutput = new {Names.StreamWriter}({binding.OutputExpression}.AsStream(), {Names.Encoding}.UTF8, 1024, leaveOpen: true);
+                return {Names.FungeRuntime}.RunTask(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, __fungeOutput, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                     }
@@ -604,9 +626,9 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     {
                         var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
                             ? binding.OutputExpression
-                            : "global::System.IO.TextWriter.Null";
+                            : $"{Names.TextWriter}.Null";
                         sb.AppendLine($"""
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunTask(
+                return {Names.FungeRuntime}.RunTask(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                     }
@@ -619,10 +641,10 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     sb.AppendLine($$"""
                 return __RunTaskIntWithPipeWriter();
 
-                async global::System.Threading.Tasks.Task<int> __RunTaskIntWithPipeWriter()
+                async {{Names.Task}}<int> __RunTaskIntWithPipeWriter()
                 {
-                    using var __fungeOutput = new global::System.IO.StreamWriter({{binding.OutputExpression}}.AsStream(), global::System.Text.Encoding.UTF8, 1024, leaveOpen: true);
-                    return await global::Esolang.Funge.__Generated.FungeRuntime.RunTaskInt(
+                    using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
+                    return await {{Names.FungeRuntime}}.RunTaskInt(
                         __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}});
                 }
         """);
@@ -631,9 +653,9 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {
                     var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
                         ? binding.OutputExpression
-                        : "global::System.IO.TextWriter.Null";
+                        : $"{Names.TextWriter}.Null";
                     sb.AppendLine($"""
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunTaskInt(
+                return {Names.FungeRuntime}.RunTaskInt(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                 }
@@ -642,7 +664,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
             case MethodReturnKind.TaskString:
             case MethodReturnKind.TaskNullableString:
                 sb.AppendLine($"""
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunTaskString(
+                return {Names.FungeRuntime}.RunTaskString(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                 break;
@@ -652,8 +674,8 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     if (binding.OutputKind == MethodOutputKind.PipeWriter)
                     {
                         sb.AppendLine($"""
-                using var __fungeOutput = new global::System.IO.StreamWriter({binding.OutputExpression}.AsStream(), global::System.Text.Encoding.UTF8, 1024, leaveOpen: true);
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunValueTask(
+                using var __fungeOutput = new {Names.StreamWriter}({binding.OutputExpression}.AsStream(), {Names.Encoding}.UTF8, 1024, leaveOpen: true);
+                return {Names.FungeRuntime}.RunValueTask(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, __fungeOutput, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                     }
@@ -661,9 +683,9 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     {
                         var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
                             ? binding.OutputExpression
-                            : "global::System.IO.TextWriter.Null";
+                            : $"{Names.TextWriter}.Null";
                         sb.AppendLine($"""
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunValueTask(
+                return {Names.FungeRuntime}.RunValueTask(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                     }
@@ -676,10 +698,10 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     sb.AppendLine($$"""
                 return __RunValueTaskIntWithPipeWriter();
         
-                async global::System.Threading.Tasks.ValueTask<int> __RunValueTaskIntWithPipeWriter()
+                async {{Names.ValueTask}}<int> __RunValueTaskIntWithPipeWriter()
                 {
-                    using var __fungeOutput = new global::System.IO.StreamWriter({{binding.OutputExpression}}.AsStream(), global::System.Text.Encoding.UTF8, 1024, leaveOpen: true);
-                    return await global::Esolang.Funge.__Generated.FungeRuntime.RunValueTaskInt(
+                    using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
+                    return await {{Names.FungeRuntime}}.RunValueTaskInt(
                         __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}});
                 }
         """);
@@ -688,9 +710,9 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {
                     var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
                         ? binding.OutputExpression
-                        : "global::System.IO.TextWriter.Null";
+                        : $"{Names.TextWriter}.Null";
                     sb.AppendLine($"""
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunValueTaskInt(
+                return {Names.FungeRuntime}.RunValueTaskInt(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                 }
@@ -699,14 +721,14 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
             case MethodReturnKind.ValueTaskString:
             case MethodReturnKind.ValueTaskNullableString:
                 sb.AppendLine($"""
-                return global::Esolang.Funge.__Generated.FungeRuntime.RunValueTaskString(
+                return {Names.FungeRuntime}.RunValueTaskString(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                 break;
 
             case MethodReturnKind.IEnumerableByte:
                 sb.AppendLine($"""
-                foreach (var __b in global::Esolang.Funge.__Generated.FungeRuntime.RunEnumerable(
+                foreach (var __b in {Names.FungeRuntime}.RunEnumerable(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr}))
                     yield return __b;
         """);
@@ -714,7 +736,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
             case MethodReturnKind.IAsyncEnumerableByte:
                 sb.AppendLine($"""
-                await foreach (var __b in global::Esolang.Funge.__Generated.FungeRuntime.RunAsyncEnumerable(
+                await foreach (var __b in {Names.FungeRuntime}.RunAsyncEnumerable(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr}))
                     yield return __b;
         """);
@@ -722,14 +744,18 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
         }
     }
 
-    static void EmitSpaceData(StringBuilder sb, FungeSpace space)
+    static void EmitSpaceData(StringBuilder sb, FungeSpace space, CancellationToken cancellationToken)
     {
         sb.AppendLine($"""
                 int __minX = {space.MinX}, __minY = {space.MinY}, __minZ = {space.MinZ}, __maxX = {space.MaxX}, __maxY = {space.MaxY}, __maxZ = {space.MaxZ};
-                var __cells = new global::System.Collections.Generic.Dictionary<(int, int, int), int>();
+                var __cells = new {Names.Dictionary}<(int, int, int), int>();
         """);
         for (var z = space.MinZ; z <= space.MaxZ; z++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             for (var y = space.MinY; y <= space.MaxY; y++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 for (var x = space.MinX; x <= space.MaxX; x++)
                 {
                     var val = space[new FungeVector(x, y, z)];
@@ -738,17 +764,23 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 __cells[({x}, {y}, {z})] = {val};
         """);
                 }
+            }
+        }
     }
 
     // -----------------------------------------------------------------------
     // I/O scan
     // -----------------------------------------------------------------------
 
-    static (bool usesOutput, bool usesInput) ScanFungeIo(FungeSpace space)
+    static (bool usesOutput, bool usesInput) ScanFungeIo(FungeSpace space, CancellationToken cancellationToken)
     {
         bool usesOutput = false, usesInput = false;
         for (var z = space.MinZ; z <= space.MaxZ; z++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             for (var y = space.MinY; y <= space.MaxY; y++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 for (var x = space.MinX; x <= space.MaxX; x++)
                 {
                     var c = space[new FungeVector(x, y, z)];
@@ -756,6 +788,8 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     if (c is '&' or '~') usesInput = true;
                     if (usesOutput && usesInput) return (true, true);
                 }
+            }
+        }
         return (usesOutput, usesInput);
     }
 
@@ -776,10 +810,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
     static bool IsLanguageVersionAtLeastCSharp8(LanguageVersion v) => v switch
     {
-        LanguageVersion.Default => true,
-        LanguageVersion.Latest => true,
-        LanguageVersion.Preview => true,
-        LanguageVersion.LatestMajor => true,
+        LanguageVersion.Default or LanguageVersion.Latest or LanguageVersion.Preview or LanguageVersion.LatestMajor => true,
         _ => v >= LanguageVersion.CSharp8,
     };
 

@@ -1,11 +1,12 @@
 using Esolang.Funge.Parser;
+using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Processor;
 
 /// <summary>
 /// Represents the execution state of a single Instruction Pointer (IP) in Funge-98.
 /// </summary>
-public sealed class InstructionPointer
+sealed partial class InstructionPointer
 {
     /// <summary>Gets the unique identifier for this IP.</summary>
     public int Id { get; }
@@ -27,6 +28,11 @@ public sealed class InstructionPointer
 
     /// <summary>Gets or sets whether this IP has been stopped (by <c>@</c>).</summary>
     public bool IsStopped { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the current instruction requested suppressing the post-tick advance.
+    /// </summary>
+    public bool SuppressAdvanceRequested { get; set; }
 
     /// <summary>
     /// Gets the per-letter fingerprint instruction stacks for this IP.

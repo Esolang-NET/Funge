@@ -1,21 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
-    <AssemblyName>Funge.Processor.Tests</AssemblyName>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <AssemblyName>Esolang.Funge.Processor.Tests</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
-    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
-    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
-    <PackageReference Include="MSTest.TestAdapter" />
-    <PackageReference Include="MSTest.TestFramework" />
-  </ItemGroup>
-
-  <ItemGroup>
+    <ProjectReference Include="..\Fingerprints.Arry\Esolang.Funge.Fingerprints.Arry.csproj" />
+    <ProjectReference Include="..\Fingerprints.Imth\Esolang.Funge.Fingerprints.Imth.csproj" />
+    <ProjectReference Include="..\Fingerprints.Fixp\Esolang.Funge.Fingerprints.Fixp.csproj" />
+    <ProjectReference Include="..\Fingerprints.Indv\Esolang.Funge.Fingerprints.Indv.csproj" />
+    <ProjectReference Include="..\Fingerprints.Long\Esolang.Funge.Fingerprints.Long.csproj" />
+    <ProjectReference Include="..\Fingerprints.Rand\Esolang.Funge.Fingerprints.Rand.csproj" />
+    <ProjectReference Include="..\Fingerprints.Fing\Esolang.Funge.Fingerprints.Fing.csproj" />
+    <ProjectReference Include="..\Fingerprints.Subr\Esolang.Funge.Fingerprints.Subr.csproj" />
+    <ProjectReference Include="..\Fingerprints.Turt\Esolang.Funge.Fingerprints.Turt.csproj" />
     <ProjectReference Include="..\Parser\Esolang.Funge.Parser.csproj" />
     <ProjectReference Include="..\Processor\Esolang.Funge.Processor.csproj" />
     <ProjectReference Include="..\Abstractions\Esolang.Funge.Abstractions.csproj" />
+    <ProjectReference Include="..\Fingerprints.Base\Esolang.Funge.Fingerprints.Base.csproj" />
   </ItemGroup>
+
 </Project>

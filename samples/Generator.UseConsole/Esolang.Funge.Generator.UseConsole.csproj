@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsPublishable>false</IsPublishable>
@@ -20,7 +20,7 @@
       <!-- Keep local development aligned with the packed analyzer layout: the generator is referenced once,
           while its non-analyzer dependencies are provided from the same build output folder. -->
       <Analyzer Include="..\..\Generator\bin\$(Configuration)\netstandard2.0\*.dll" 
-                Exclude="..\..\Generator\bin\$(Configuration)\netstandard2.0\Esolang.Brainfuck.Generator.dll" />
+                Exclude="..\..\Generator\bin\$(Configuration)\netstandard2.0\Esolang.Funge.Generator.dll" />
     </ItemGroup>
   </Target>
 

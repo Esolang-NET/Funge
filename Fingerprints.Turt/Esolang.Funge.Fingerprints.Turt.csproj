@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;netstandard2.1;net10.0;net11.0</TargetFrameworks>
+    <RootNamespace>Esolang.Funge.Fingerprints.Turt</RootNamespace>
+    <Description>TURT fingerprint (0x54555254) for Funge-98: simple turtle graphics library A B C D E F H I L N P Q R T U with SVG output.</Description>
+    <PackageId>Esolang.Funge.Fingerprints.Turt</PackageId>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>esolang;funge;funge-98;befunge;fingerprints;turt;turtle;svg;graphics</PackageTags>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))">
+    <IsAotCompatible>true</IsAotCompatible>
+    <StripSymbols>false</StripSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../CHANGELOG.md" Pack="true" PackagePath="\" />
+    <None Include="../LICENSE" Pack="true" PackagePath="\" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Abstractions/Esolang.Funge.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

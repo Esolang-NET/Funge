@@ -1,28 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks Condition="'$(OS)' == 'Windows_NT'">net48;net8.0;net9.0;net10.0</TargetFrameworks>
-    <TargetFrameworks Condition="'$(OS)' != 'Windows_NT'">net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(OS)' == 'Windows_NT'">net48;net10.0;net11.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(OS)' != 'Windows_NT'">net10.0;net11.0</TargetFrameworks>
     <AssemblyName>Esolang.Funge.Generator.Tests</AssemblyName>
+    <NoWarn>$(NoWarn);RS1035</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
-    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
-    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="MSTest.TestAdapter" />
-    <PackageReference Include="MSTest.TestFramework" />
-    <PackageReference Include="System.IO.Pipelines" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Basic.Reference.Assemblies.Net110" />
     <PackageReference Include="Basic.Reference.Assemblies.Net100" />
-    <PackageReference Include="Basic.Reference.Assemblies.Net90" />
-    <PackageReference Include="Basic.Reference.Assemblies.Net80" />
     <PackageReference Include="Basic.Reference.Assemblies.Net472" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
-    <PackageReference Include="System.Threading.Tasks.Extensions" />
+    <PackageReference Include="System.IO.Pipelines" />
     <PackageReference Include="System.Linq.AsyncEnumerable" />
   </ItemGroup>
 
@@ -30,10 +23,6 @@
     <ProjectReference Include="..\Generator\Esolang.Funge.Generator.csproj" />
     <ProjectReference Include="..\Parser\Esolang.Funge.Parser.csproj" />
     <ProjectReference Include="..\Abstractions\Esolang.Funge.Abstractions.csproj" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' != 'net48'">
-    <AssemblyAttribute Include="System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage" />
   </ItemGroup>
 
 </Project>

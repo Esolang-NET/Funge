@@ -1,18 +1,68 @@
-namespace Esolang.Funge.Fingerprints.File.Tests;
+using System.Text;
+using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
-/// <summary>Simple in-memory execution context for testing fingerprint instructions.</summary>
-sealed class TestContext : IFungeExecutionContext
+namespace Esolang.Funge.Fingerprints.File;
+
+sealed class TestContext : IFungeExecutionContext, IFungeInstructionPointerContext, IFungeVectorContext, IFungeSpaceContext, IFungeStorageOffsetContext
 {
     readonly Stack<int> _stack = new();
+    readonly Dictionary<(int X, int Y, int Z), int> _cells = [];
 
     public bool Reflected { get; set; }
+    public int InstructionPointerId { get; set; }
+    public (int X, int Y, int Z) StorageOffset { get; set; }
+    public int Dimensions => 3;
 
     public void Push(int value) => _stack.Push(value);
     public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
     public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
     public void Reflect() => Reflected = true;
 
-    /// <summary>Push a null-terminated string (0gnirts) onto the stack so Pop0gnirts can read it.</summary>
+    public void PushString(string value)
+    {
+        Push(0);
+        for (var i = 0; i < value.Length; i++)
+            Push(value[i]);
+    }
+
+    public string PopString()
+    {
+        var sb = new StringBuilder();
+        int c;
+        while ((c = Pop()) != 0)
+            sb.Insert(0, (char)c);
+        return sb.ToString();
+    }
+
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop();
+        var y = Pop();
+        var x = Pop();
+        return (x, y, z);
+    }
+
+    public void PushVector(int x, int y, int z)
+    {
+        Push(x);
+        Push(y);
+        Push(z);
+    }
+
+    public int GetCell(int x, int y, int z) => _cells.TryGetValue((x, y, z), out var value) ? value : ' ';
+
+    public void SetCell(int x, int y, int z, int value) => _cells[(x, y, z)] = value;
+}
+
+sealed class CoreOnlyContext : IFungeExecutionContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+
     public void PushString(string value)
     {
         Push(0);
@@ -21,273 +71,252 @@ sealed class TestContext : IFungeExecutionContext
     }
 }
 
-[TestClass]
 public class FileFingerprintTests
 {
-    static FingerprintInstruction Instruction(FileFingerprint fp, char ch)
+    static async Task<FingerprintInstruction> Instruction(FileFingerprint fp, char ch)
     {
-        Assert.IsTrue(fp.Instructions.TryGetValue(ch, out var instr));
+        await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
+        Assert.NotNull(instr);
         return instr;
     }
 
-    // -----------------------------------------------------------------------
-    // Handprint
-    // -----------------------------------------------------------------------
+    [Test]
+    public async Task Handprint_IsFileMagic()
+        => await Assert.That(new FileFingerprint().Handprint).IsEqualTo(0x46494C45);
 
-    [TestMethod]
-    public void Handprint_IsFileMagic()
-        => Assert.AreEqual(0x46494C45, new FileFingerprint().Handprint);
-
-    // -----------------------------------------------------------------------
-    // O / C — Open and Close
-    // -----------------------------------------------------------------------
-
-    [TestMethod]
-    public void OpenClose_ReadMode_PushesAndReleasesHandle()
+    [Test]
+    public async Task Open_Close_And_Tell_Work()
     {
         var path = Path.GetTempFileName();
         try
         {
             using var fp = new FileFingerprint();
-            var ctx = new TestContext();
-
-            // O: push flags=0 (read), push filename 0gnirts
+            var ctx = new TestContext { StorageOffset = (10, 20, 30) };
+            ctx.PushVector(2, 0, 0);
+            ctx.Push(1);
             ctx.PushString(path);
-            ctx.Push(0); // flags: read
-            Instruction(fp, 'O')(ctx);
 
-            Assert.IsFalse(ctx.Reflected);
+            await (await Instruction(fp, 'O'))(ctx);
+
+            await Assert.That(ctx.Reflected).IsFalse();
             var handle = ctx.Pop();
-            Assert.IsGreaterThan(0, handle);
+            await Assert.That(handle).IsGreaterThan(0);
 
-            // C: push handle
             ctx.Push(handle);
-            Instruction(fp, 'C')(ctx);
-            Assert.IsFalse(ctx.Reflected);
+            await (await Instruction(fp, 'L'))(ctx);
+            await Assert.That(ctx.Pop()).IsEqualTo(0);
+            await Assert.That(ctx.Pop()).IsEqualTo(handle);
+
+            ctx.Push(handle);
+            await (await Instruction(fp, 'C'))(ctx);
+            await Assert.That(ctx.Reflected).IsFalse();
         }
         finally
         {
-            System.IO.File.Delete(path);
+            if (System.IO.File.Exists(path))
+                System.IO.File.Delete(path);
         }
     }
 
-    [TestMethod]
-    public void Open_NonExistentFile_Reflects()
-    {
-        using var fp = new FileFingerprint();
-        var ctx = new TestContext();
-        ctx.PushString("__this_file_does_not_exist__.b98");
-        ctx.Push(0); // flags: read
-        Instruction(fp, 'O')(ctx);
-        Assert.IsTrue(ctx.Reflected);
-    }
-
-    // -----------------------------------------------------------------------
-    // W / R — Write and Read byte
-    // -----------------------------------------------------------------------
-
-    [TestMethod]
-    public void WriteRead_Byte_RoundTrips()
+    [Test]
+    public async Task Put_And_Get_String_FollowSpecStackContract()
     {
         var path = Path.GetTempFileName();
         try
         {
-            using var fp = new FileFingerprint();
-
-            // Open for write
-            var wCtx = new TestContext();
-            wCtx.PushString(path);
-            wCtx.Push(1); // flags: write
-            Instruction(fp, 'O')(wCtx);
-            var wHandle = wCtx.Pop();
-
-            // W: push byte first, then handle (handle is popped first)
-            wCtx.Push(0x41); // 'A'
-            wCtx.Push(wHandle);
-            Instruction(fp, 'W')(wCtx);
-            Assert.IsFalse(wCtx.Reflected);
-
-            // Close
-            wCtx.Push(wHandle);
-            Instruction(fp, 'C')(wCtx);
-
-            // Open for read
-            var rCtx = new TestContext();
-            rCtx.PushString(path);
-            rCtx.Push(0); // flags: read
-            Instruction(fp, 'O')(rCtx);
-            var rHandle = rCtx.Pop();
-
-            // R: push handle
-            rCtx.Push(rHandle);
-            Instruction(fp, 'R')(rCtx);
-            Assert.IsFalse(rCtx.Reflected);
-            Assert.AreEqual(0x41, rCtx.Pop());
-
-            // R again → EOF → reflect
-            rCtx.Push(rHandle);
-            Instruction(fp, 'R')(rCtx);
-            Assert.IsTrue(rCtx.Reflected);
-        }
-        finally
-        {
-            System.IO.File.Delete(path);
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // P / G — Put and Get string
-    // -----------------------------------------------------------------------
-
-    [TestMethod]
-    public void PutGet_String_RoundTrips()
-    {
-        var path = Path.GetTempFileName();
-        try
-        {
-            using var fp = new FileFingerprint();
-
-            // Open for write and put "Hello"
-            var wCtx = new TestContext();
-            wCtx.PushString(path);
-            wCtx.Push(1);
-            Instruction(fp, 'O')(wCtx);
-            var wHandle = wCtx.Pop();
-
-            // P: push 0gnirts first, then handle (handle is popped first)
-            wCtx.PushString("Hello");
-            wCtx.Push(wHandle);
-            Instruction(fp, 'P')(wCtx);
-            Assert.IsFalse(wCtx.Reflected);
-            wCtx.Push(wHandle);
-            Instruction(fp, 'C')(wCtx);
-
-            // Open for read and get string
-            var rCtx = new TestContext();
-            rCtx.PushString(path);
-            rCtx.Push(0);
-            Instruction(fp, 'O')(rCtx);
-            var rHandle = rCtx.Pop();
-
-            rCtx.Push(rHandle);
-            Instruction(fp, 'G')(rCtx);
-            Assert.IsFalse(rCtx.Reflected);
-
-            // Read back the 0gnirts
-            var sb = new System.Text.StringBuilder();
-            int c;
-            while ((c = rCtx.Pop()) != 0)
-                sb.Insert(0, (char)c);
-            Assert.AreEqual("Hello", sb.ToString());
-        }
-        finally
-        {
-            System.IO.File.Delete(path);
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // S — File size
-    // -----------------------------------------------------------------------
-
-    [TestMethod]
-    public void FileSize_ReturnsCorrectSize()
-    {
-        var path = Path.GetTempFileName();
-        try
-        {
-            System.IO.File.WriteAllText(path, "ABCDE");
             using var fp = new FileFingerprint();
             var ctx = new TestContext();
+            ctx.PushVector(0, 0, 0);
+            ctx.Push(4);
             ctx.PushString(path);
-            Instruction(fp, 'S')(ctx);
-            Assert.IsFalse(ctx.Reflected);
-            Assert.AreEqual(5, ctx.Pop());
+            await (await Instruction(fp, 'O'))(ctx);
+            var handle = ctx.Pop();
+
+            ctx.Push(handle);
+            ctx.PushString("foo\nbar\nbaz");
+            await (await Instruction(fp, 'P'))(ctx);
+            await Assert.That(ctx.Pop()).IsEqualTo(handle);
+
+            ctx.Push(handle);
+            ctx.Push(0);
+            ctx.Push(0);
+            await (await Instruction(fp, 'S'))(ctx);
+            await Assert.That(ctx.Pop()).IsEqualTo(handle);
+
+            ctx.Push(handle);
+            await (await Instruction(fp, 'G'))(ctx);
+            var length = ctx.Pop();
+            await Assert.That(ctx.PopString()).IsEqualTo("foo\n");
+            await Assert.That(length).IsEqualTo(4);
+            await Assert.That(ctx.Pop()).IsEqualTo(handle);
         }
         finally
         {
-            System.IO.File.Delete(path);
+            if (System.IO.File.Exists(path))
+                System.IO.File.Delete(path);
         }
     }
 
-    [TestMethod]
-    public void FileSize_NonExistentFile_Reflects()
+    [Test]
+    public async Task Read_And_Write_Bytes_UseConfiguredBuffer()
     {
-        using var fp = new FileFingerprint();
-        var ctx = new TestContext();
-        ctx.PushString("__no_such_file__");
-        Instruction(fp, 'S')(ctx);
-        Assert.IsTrue(ctx.Reflected);
+        var path = Path.GetTempFileName();
+        try
+        {
+            System.IO.File.WriteAllBytes(path, Encoding.ASCII.GetBytes("bar\nbaz"));
+            using var fp = new FileFingerprint();
+            var readCtx = new TestContext { StorageOffset = (10, 20, 30) };
+            readCtx.PushVector(2, 0, 0);
+            readCtx.Push(0);
+            readCtx.PushString(path);
+            await (await Instruction(fp, 'O'))(readCtx);
+            var readHandle = readCtx.Pop();
+
+            readCtx.Push(readHandle);
+            readCtx.Push(7);
+            await (await Instruction(fp, 'R'))(readCtx);
+            await Assert.That(readCtx.Pop()).IsEqualTo(readHandle);
+            await Assert.That(readCtx.GetCell(12, 20, 30)).IsEqualTo('b');
+            await Assert.That(readCtx.GetCell(13, 20, 30)).IsEqualTo('a');
+            await Assert.That(readCtx.GetCell(18, 20, 30)).IsEqualTo('z');
+            readCtx.Push(readHandle);
+            await (await Instruction(fp, 'C'))(readCtx);
+
+            var writePath = path + ".copy";
+            var writeCtx = new TestContext { StorageOffset = (10, 20, 30) };
+            for (var i = 0; i < 7; i++)
+                writeCtx.SetCell(12 + i, 20, 30, readCtx.GetCell(12 + i, 20, 30));
+            writeCtx.PushVector(2, 0, 0);
+            writeCtx.Push(4);
+            writeCtx.PushString(writePath);
+            await (await Instruction(fp, 'O'))(writeCtx);
+            var writeHandle = writeCtx.Pop();
+
+            writeCtx.Push(writeHandle);
+            writeCtx.Push(7);
+            await (await Instruction(fp, 'W'))(writeCtx);
+            await Assert.That(writeCtx.Pop()).IsEqualTo(writeHandle);
+            writeCtx.Push(writeHandle);
+            await (await Instruction(fp, 'C'))(writeCtx);
+            await Assert.That(System.IO.File.ReadAllText(writePath)).IsEqualTo("bar\nbaz");
+            System.IO.File.Delete(writePath);
+        }
+        finally
+        {
+            if (System.IO.File.Exists(path))
+                System.IO.File.Delete(path);
+        }
     }
 
-    // -----------------------------------------------------------------------
-    // D — Delete
-    // -----------------------------------------------------------------------
+    [Test]
+    public async Task Seek_MovesFilePointer()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            System.IO.File.WriteAllText(path, "abcdef");
+            using var fp = new FileFingerprint();
+            var ctx = new TestContext();
+            ctx.PushVector(0, 0, 0);
+            ctx.Push(3);
+            ctx.PushString(path);
+            await (await Instruction(fp, 'O'))(ctx);
+            var handle = ctx.Pop();
 
-    [TestMethod]
-    public void Delete_ExistingFile_RemovesIt()
+            ctx.Push(handle);
+            ctx.Push(0);
+            ctx.Push(2);
+            await (await Instruction(fp, 'S'))(ctx);
+            await Assert.That(ctx.Pop()).IsEqualTo(handle);
+
+            ctx.Push(handle);
+            await (await Instruction(fp, 'L'))(ctx);
+            await Assert.That(ctx.Pop()).IsEqualTo(2);
+        }
+        finally
+        {
+            if (System.IO.File.Exists(path))
+                System.IO.File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task Delete_RemovesExistingFile()
     {
         var path = Path.GetTempFileName();
         using var fp = new FileFingerprint();
         var ctx = new TestContext();
         ctx.PushString(path);
-        Instruction(fp, 'D')(ctx);
-        Assert.IsFalse(ctx.Reflected);
-        Assert.IsFalse(System.IO.File.Exists(path));
+
+        await (await Instruction(fp, 'D'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(System.IO.File.Exists(path)).IsFalse();
     }
 
-    // -----------------------------------------------------------------------
-    // M — Move / Rename
-    // -----------------------------------------------------------------------
-
-    [TestMethod]
-    public void Move_ExistingFile_RenamesIt()
+    [Test]
+    public async Task MissingBufferCapability_Reflects()
     {
-        var src = Path.GetTempFileName();
-        var dest = src + ".moved";
-        try
-        {
-            using var fp = new FileFingerprint();
-            var ctx = new TestContext();
-            // M: pop dest, pop src
-            ctx.PushString(src);
-            ctx.PushString(dest);
-            Instruction(fp, 'M')(ctx);
-            Assert.IsFalse(ctx.Reflected);
-            Assert.IsFalse(System.IO.File.Exists(src));
-            Assert.IsTrue(System.IO.File.Exists(dest));
-        }
-        finally
-        {
-            if (System.IO.File.Exists(dest)) System.IO.File.Delete(dest);
-        }
+        using var fp = new FileFingerprint();
+        var ctx = new CoreOnlyContext();
+        ctx.Push(1);
+        ctx.PushString("file.tmp");
+
+        await (await Instruction(fp, 'O'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
     }
 
-    // -----------------------------------------------------------------------
-    // Dispose
-    // -----------------------------------------------------------------------
-
-    [TestMethod]
-    public void Dispose_ClosesAllOpenHandles()
+    [Test]
+    public async Task Handles_AreScopedPerInstructionPointer_AndCopiedOnClone()
     {
         var path = Path.GetTempFileName();
         try
         {
-            var fp = new FileFingerprint();
-            var ctx = new TestContext();
-            ctx.PushString(path);
-            ctx.Push(1);
-            Instruction(fp, 'O')(ctx);
-            _ = ctx.Pop(); // discard handle
+            System.IO.File.WriteAllText(path, "abcdef");
+            using var fp = new FileFingerprint();
+            var parent = new TestContext { InstructionPointerId = 1 };
+            parent.PushVector(0, 0, 0);
+            parent.Push(3);
+            parent.PushString(path);
+            await (await Instruction(fp, 'O'))(parent);
+            var handle = parent.Pop();
 
-            fp.Dispose();
+            parent.Push(handle);
+            parent.Push(0);
+            parent.Push(2);
+            await (await Instruction(fp, 'S'))(parent);
+            await Assert.That(parent.Pop()).IsEqualTo(handle);
 
-            // File should be writable again after dispose
-            System.IO.File.WriteAllText(path, "ok");
+            fp.OnInstructionPointerCloned(1, 2);
+            var child = new TestContext { InstructionPointerId = 2 };
+            child.Push(handle);
+            await (await Instruction(fp, 'L'))(child);
+            await Assert.That(child.Pop()).IsEqualTo(2);
+            await Assert.That(child.Pop()).IsEqualTo(handle);
+
+            child.Push(handle);
+            parent.Push(handle);
+            parent.Push(0);
+            parent.Push(1);
+            await (await Instruction(fp, 'S'))(parent);
+            await Assert.That(parent.Pop()).IsEqualTo(handle);
+
+            child.Push(handle);
+            await (await Instruction(fp, 'L'))(child);
+            await Assert.That(child.Pop()).IsEqualTo(2);
+            await Assert.That(child.Pop()).IsEqualTo(handle);
+
+            fp.OnInstructionPointerTerminated(1);
+            child.Push(handle);
+            await (await Instruction(fp, 'L'))(child);
+            await Assert.That(child.Pop()).IsEqualTo(2);
+            await Assert.That(child.Pop()).IsEqualTo(handle);
         }
         finally
         {
-            System.IO.File.Delete(path);
+            if (System.IO.File.Exists(path))
+                System.IO.File.Delete(path);
         }
     }
 }

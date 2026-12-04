@@ -41,7 +41,9 @@ jobs:
           matched=false
           while IFS= read -r file; do
             case "$file" in
-              Interpreter/*|Processor/*|Parser/*|Fingerprints.File/*|Abstractions/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml)
+              *.Tests/*)
+                ;;
+              Interpreter/*|Processor/*|Parser/*|Fingerprints/*|Fingerprints.*/*|Abstractions/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml)
                 echo "Matched: $file"
                 matched=true
                 break

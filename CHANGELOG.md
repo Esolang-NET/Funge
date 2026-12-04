@@ -6,6 +6,58 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-04
+
+### Added
+
+- Added `.NET 11` (`net11.0`) target framework support across libraries, tests, and `dotnet-funge` CLI tool, and upgraded C# language version to C# 15 (`LangVersion=15`).
+- `Esolang.Funge.Fingerprints`: new meta-package bundling all 35 built-in Funge-98 fingerprint packages with `StandardFingerprints.CreateAll()`, `StandardFingerprints.CreateSandboxSafe()`, and disposable `FingerprintCollection`.
+- `Esolang.Funge.Fingerprints.Arry`: new package implementing the `ARRY` fingerprint (`0x41525259`) with instructions `A`–`G`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Base`: new package implementing the `BASE` fingerprint (`0x42415345`) with instructions `B`, `H`, `I`, `N`, and `O`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Bool`: new package implementing the `BOOL` fingerprint (`0x424F4F4C`) with instructions `A`, `N`, `O`, and `X`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Date`: new package implementing the `DATE` fingerprint (`0x44415445`) with instructions `A`, `C`, `D`, `J`, `T`, `W`, and `Y`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Fing`: new package implementing the `FING` fingerprint (`0x46494E47`) with instructions `X` (swap semantics), `Y` (drop semantic), and `Z` (copy semantic), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Modu`: new package implementing the `MODU` fingerprint (`0x4D4F4455`) with instructions `M`, `R`, and `U`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Roma`: new package implementing the `ROMA` fingerprint (`0x524F4D41`) with instructions `C`, `D`, `I`, `L`, `M`, `V`, and `X`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Sock`: new package implementing the `SOCK` fingerprint (`0x534F434B`) with TCP/IP socket instructions `A`, `B`, `C`, `I`, `K`, `L`, `O`, `R`, `S`, and `W`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Strn`: new package implementing the `STRN` fingerprint (`0x5354524E`) with instructions `A`, `C`, `D`, `F`, `G`, `I`, `L`, `M`, `N`, `P`, `R`, `S`, and `V`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Subr`: new package implementing the `SUBR` fingerprint (`0x53554252`) with subroutine instructions `A` (absolute mode), `C` (call), `J` (jump), `O` (relative mode), and `R` (return), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Time`: new package implementing the `TIME` fingerprint (`0x54494D45`) with instructions `D`, `F`, `G`, `H`, `L`, `M`, `O`, `S`, `W`, and `Y`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Turt`: new package implementing the `TURT` fingerprint (`0x54555254`) with turtle graphics instructions `A`, `B`, `C`, `D`, `E`, `F`, `H`, `I`, `L`, `N`, `P`, `Q`, `R`, `T`, and `U` and SVG export, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Abstractions` / `Esolang.Funge.Processor` / `Esolang.Funge.Generator`: added `IFungeSemanticsContext` and wired both `IFungePositionContext` (with `SuppressAdvance()`) and `IFungeSemanticsContext` across Processor and Generator runtimes.
+- `Esolang.Funge.Fingerprints.ThreeDsp`: new package implementing the `3DSP` fingerprint (`0x33445350`) with instructions `A` (add), `B` (subtract), `C` (cross product), `D` (dot product), `L` (length), `M` (component multiply), `N` (normalize), `P` (copy matrix), `R` (rotation matrix), `S` (scale matrix), `T` (translation matrix), `U` (duplicate), `V` (perspective), `X` (transform vector), `Y` (multiply matrices), `Z` (scale), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Cpli`: new package implementing the `CPLI` fingerprint (`0x43504C49`) with instructions `A` (add), `D` (divide), `M` (multiply), `O` (output), `S` (subtract), `V` (magnitude), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Dirf`: new package implementing the `DIRF` fingerprint (`0x44495246`) with instructions `C` (change directory), `M` (make directory), `R` (remove directory), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Evar`: new package implementing the `EVAR` fingerprint (`0x45564152`) with instructions `G` (get variable), `N` (count variables), `P` (put variable), `V` (get variable by index), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Fpdp`: new package implementing the `FPDP` fingerprint (`0x46504450`) with instructions `A` (add), `B` (sin), `C` (cos), `D` (divide), `E` (asin), `F` (from int), `G` (atan), `H` (acos), `I` (truncate), `K` (ln), `L` (log10), `M` (multiply), `N` (negate), `P` (print), `Q` (sqrt), `S` (subtract), `T` (tan), `V` (abs), `X` (exp), `Y` (pow), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Fprt`: new package implementing the `FPRT` fingerprint (`0x46505254`) with instructions `D` (format double), `F` (format float), `I` (format integer), `L` (format long), `S` (format string), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Fpsp`: new package implementing the `FPSP` fingerprint (`0x46505350`) with instructions `A` (add), `B` (sin), `C` (cos), `D` (divide), `E` (asin), `F` (from int), `G` (atan), `H` (acos), `I` (truncate), `K` (ln), `L` (log10), `M` (multiply), `N` (negate), `P` (print), `Q` (sqrt), `S` (subtract), `T` (tan), `V` (abs), `X` (exp), `Y` (pow), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Hrti`: new package implementing the `HRTI` fingerprint (`0x48525449`) with instructions `E` (erase mark), `G` (granularity), `M` (mark), `S` (second microseconds), `T` (time since mark), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Ical`: new package implementing the `ICAL` fingerprint (`0x4943414C`) with instructions `A` (unary and), `F` (forget), `I` (mingle), `N` (next), `O` (unary or), `R` (resume), `S` (select), `X` (unary xor), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Jstr`: new package implementing the `JSTR` fingerprint (`0x4A535452`) with instructions `G` (get string), `P` (put string), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Orth`: new package implementing the `ORTH` fingerprint (`0x4F525448`) with instructions `A` (bitwise and), `E` (bitwise xor), `G` (get cell), `O` (bitwise or), `P` (put cell), `S` (write string), `V` (set delta x), `W` (set delta y), `X` (set position x), `Y` (set position y), `Z` (skip if zero), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Refc`: new package implementing the `REFC` fingerprint (`0x52454643`) with instructions `D` (dereference), `R` (remember), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Sets`: new package implementing the `SETS` fingerprint (`0x53455453`) with instructions `A` (add element), `C` (count), `D` (duplicate), `G` (get from space), `I` (intersect), `M` (member), `P` (print), `R` (remove element), `S` (subtract), `U` (union), `W` (write to space), `X` (exchange), `Z` (discard), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Term`: new package implementing the `TERM` fingerprint (`0x5445524D`) with instructions `C` (clear screen), `D` (cursor down), `G` (goto position), `H` (home), `L` (clear to end of line), `S` (clear to end of screen), `U` (cursor up), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Toys`: new package implementing the `TOYS` fingerprint (`0x544F5953`) with instructions `A`–`Z` (26 instructions: replicate, butterfly, copy ascending, decrement, sum, fill from stack, get to stack, shift, increment, shift column, copy descending, peek left, move ascending, negate, shift row, product, set previous, peek right, fill space, set direction, random direction, move descending, wait, increment X, increment Y, increment Z), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Fixp`: new package implementing the `FIXP` fingerprint (`0x46495850`) with instructions `A`, `B`, `C`, `D`, `I`, `J`, `N`, `O`, `P`, `Q`, `R`, `S`, `T`, `U`, `V`, and `X`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Frth`: new package implementing the `FRTH` fingerprint (`0x46525448`) with instructions `D`, `L`, `O`, `P`, and `R`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Imth`: new package implementing the `IMTH` fingerprint (`0x494D5448`) with instructions `A`, `B`, `C`, `D`, `E`, `F`, `G`, `H`, `I`, `L`, `N`, `R`, `S`, `T`, `U`, `X`, and `Z`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Indv`: new package implementing the `INDV` fingerprint (`0x494E4456`) with instructions `G`, `P`, `V`, and `W`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Long`: new package implementing the `LONG` fingerprint (`0x4C4F4E47`) with instructions `A`, `B`, `D`, `E`, `L`, `M`, `N`, `O`, `P`, `R`, `S`, and `Z`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Rand`: new package implementing the `RAND` fingerprint (`0x52414E44`) with instructions `I`, `M`, `R`, `S`, and `T`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Fingerprints.Stck`: new package implementing the `STCK` fingerprint (`0x5354434B`) with instructions `B`, `C`, `D`, `G`, `K`, `N`, `P`, `R`, `S`, `T`, `U`, `W`, and `Z`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Interpreter`: expanded built-in fingerprint CLI switches (`--fingerprint-*`) to cover the newly added fingerprint set.
+
+### Changed
+
+- **Breaking**: Dropped EOL `.NET 8` (`net8.0`) and `.NET 9` (`net9.0`) target frameworks across packages and tests; updated `dotnet-funge` CLI tool to target `net11.0`.
+- Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `3.0.0`.
+- `Esolang.Funge.Interpreter`: included `osx-x64` in `ToolPackageRuntimeIdentifiers` to match the published Native AOT tool packages.
+- `Esolang.Funge.Processor`: removed unused `System.IO.Pipelines` package reference.
+- `Esolang.Funge.Parser`: `FungeParser.Parse(...)` and `FungeParser.ParseFile(...)` now accept an optional `CancellationToken` (default-enabled) and perform cooperative cancellation during parsing; `Esolang.Funge.Generator` and `Esolang.Funge.Interpreter` now propagate cancellation tokens into parser calls.
+- `Esolang.Funge.Abstractions` / `Esolang.Funge.Processor` / `Esolang.Funge.Generator`: fingerprint execution now uses async instruction delegates (`Func<IFungeExecutionContext, ValueTask>`) and capability-aware execution contexts (including input/output and instruction-pointer lifecycle/context interfaces) for richer extension interoperability.
+
 ## [2.0.5] - 2026-12-03
 
 ### Added
@@ -32,7 +84,7 @@ The format is based on Keep a Changelog.
 - Upgraded the .NET SDK version to `11.0.0` in `global.json` and CI workflows.
 - Migrated NuGet.org release workflow to Trusted Publishing (OIDC) and Staged Publishing (`dotnet package stage push`).
 
-## [2.0.0]- 2026-06-03
+## [2.0.0] - 2026-06-03
 
 ### Added
 
@@ -128,7 +180,8 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v2.0.4...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v2.0.5...HEAD
+[2.0.5]: https://github.com/Esolang-NET/Funge/compare/v2.0.4...v2.0.5
 [2.0.4]: https://github.com/Esolang-NET/Funge/compare/v2.0.0...v2.0.4
 [2.0.0]: https://github.com/Esolang-NET/Funge/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/Esolang-NET/Funge/tree/v1.1.1

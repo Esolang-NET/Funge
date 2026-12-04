@@ -1,25 +1,29 @@
 <Project>
   <ItemGroup>
-    <PackageReference Update="Basic.Reference.Assemblies.Net100" Version="1.8.5" />
-    <PackageReference Update="Basic.Reference.Assemblies.Net90" Version="1.8.5" />
-    <PackageReference Update="Basic.Reference.Assemblies.Net80" Version="1.8.5" />
-    <PackageReference Update="Basic.Reference.Assemblies.Net472" Version="1.8.5" />
-    <PackageReference Update="Esolang.Generator.Abstractions" Version="2.0.4" />
-    <PackageReference Update="Esolang.Interpreter.Abstractions" Version="2.0.4" />
-    <PackageReference Update="Esolang.Processor.Abstractions" Version="2.0.4" />
+    <PackageReference Update="Basic.Reference.Assemblies.Net110" Version="1.8.15" />
+    <PackageReference Update="Basic.Reference.Assemblies.Net100" Version="1.8.15" />
+    <PackageReference Update="Basic.Reference.Assemblies.Net472" Version="1.8.15" />
+    <PackageReference Update="Esolang.Generator.Abstractions" Version="3.0.0" />
+    <PackageReference Update="Esolang.Interpreter.Abstractions" Version="3.0.0" />
+    <PackageReference Update="Esolang.Processor.Abstractions" Version="3.0.0" />
+    <PackageReference Update="IndexRange" Version="1.1.1" />
     <PackageReference Update="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" />
-    <PackageReference Update="Microsoft.Extensions.Logging" Version="9.0.0" />
-    <PackageReference Update="Microsoft.NET.Test.Sdk" Version="18.4.0" />
-    <PackageReference Update="Microsoft.Testing.Extensions.CodeCoverage" Version="18.6.2" />
-    <PackageReference Update="Microsoft.Testing.Extensions.TrxReport" Version="2.2.3" />
-    <PackageReference Update="Microsoft.Testing.Platform.MSBuild" Version="2.2.3" />
-    <PackageReference Update="MSTest.TestAdapter" Version="4.2.1" />
-    <PackageReference Update="MSTest.TestFramework" Version="4.2.1" />
+    <PackageReference Update="Microsoft.Extensions.Logging" Version="10.0.6" />
     <PackageReference Update="PolySharp" Version="1.16.0" />
-    <PackageReference Update="System.CommandLine" Version="2.0.6" />
-    <PackageReference Update="System.Linq.AsyncEnumerable" Version="10.0.6" />
-    <PackageReference Update="System.IO.Pipelines" Version="10.0.6" />
+    <PackageReference Update="System.CommandLine" Version="2.0.7" />
+    <PackageReference Update="System.Linq.AsyncEnumerable" Version="10.0.7" />
+    <PackageReference Update="System.IO.Pipelines" Version="10.0.7" />
     <PackageReference Update="System.Threading.Tasks.Extensions" Version="4.6.3" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(IsPackable)' != 'false' and '$(PackageReadmeFile)' == '' and Exists('$(MSBuildProjectDirectory)/README.md')">
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <_AutoIncludePackageReadme>true</_AutoIncludePackageReadme>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_AutoIncludePackageReadme)' == 'true'">
+    <None Remove="README.md" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <Target Name="TestResultCleaning" AfterTargets="Clean" Condition="'$(IsTestProject)' == 'true'">

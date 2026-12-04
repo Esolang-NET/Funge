@@ -105,7 +105,9 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - name: Add GitHub Packages NuGet source
         env:
@@ -140,11 +142,12 @@ jobs:
       - name: Pack Libraries
         run: |
           dotnet pack Interpreter/Esolang.Funge.Interpreter.csproj -c Release -o artifacts/meta --no-build -p:ToolPackageRuntimeIdentifiers="" -p:ContinuousIntegrationBuild=true
-          dotnet pack Abstractions/Esolang.Funge.Abstractions.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
-          dotnet pack Fingerprints.File/Esolang.Funge.Fingerprints.File.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
-          dotnet pack Generator/Esolang.Funge.Generator.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
-          dotnet pack Parser/Esolang.Funge.Parser.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
-          dotnet pack Processor/Esolang.Funge.Processor.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
+          while IFS= read -r project; do
+            dotnet pack "$project" -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
+          done < <(find . -type f -name "*.csproj" \
+            ! -name "*.Tests.csproj" \
+            ! -path "./Interpreter/*" \
+            ! -path "./samples/*" | sort)
 
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4

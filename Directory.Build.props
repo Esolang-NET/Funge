@@ -2,10 +2,10 @@
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>14</LangVersion>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.5.0</FileVersion>
-    <Version>2.0.5</Version>
+    <LangVersion>15</LangVersion>
+    <AssemblyVersion>3.0.0.0</AssemblyVersion>
+    <FileVersion>3.0.0.0</FileVersion>
+    <Version>3.0.0</Version>
     <PackageProjectUrl>https://github.com/Esolang-NET/Funge/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Esolang-NET/Funge.git</RepositoryUrl>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -19,7 +19,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)'!='DEBUG'">
+  <PropertyGroup Condition="'$(Configuration)'=='Release'">
     <Deterministic>true</Deterministic>
     <DeterministicSourceRoot>/_/</DeterministicSourceRoot>
     <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))</RepoRoot>
@@ -37,14 +37,38 @@
     <None Include="$(MSBuildThisFileDirectory)icon.png" Pack="true" PackagePath="\" Visible="false" Link="icon.png" />
   </ItemGroup>
 
+  <!-- #region test project settings -->
   <PropertyGroup Condition="$([System.String]::Copy('$(MSBuildProjectName)').EndsWith('.Tests')) == 'True'">
     <TestResultsFolderPath>$(MSBuildProjectDirectory)\TestResults</TestResultsFolderPath>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <IsPublishable>false</IsPublishable>
-    <NoWarn>$(NoWarn);RS1035;CS1591</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;IDE1006</NoWarn>
     <OutputType>Exe</OutputType>
-    <EnableMSTestRunner>true</EnableMSTestRunner>
-    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
   </PropertyGroup>
+
+  <ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectName)').EndsWith('.Tests')) == 'True'">
+    <ProjectCapability Include="TestContainer" />
+
+    <PackageReference Include="TUnit" Version="1.54.0" />
+    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.8.0" />
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.2.3" />
+
+    <AssemblyAttribute Include="System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage" />
+  </ItemGroup>
+
+  <!-- #region net462 or later specific settings -->
+  <PropertyGroup Condition="$([System.String]::Copy('$(MSBuildProjectName)').EndsWith('.Tests')) == 'True' and $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net462'))">
+    <EnableTUnitPolyfills>false</EnableTUnitPolyfills>
+
+		<NoWarn>$(NoWarn);CS0592;CS0436</NoWarn>
+  </PropertyGroup>
+
+	<ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectName)').EndsWith('.Tests')) == 'True' and $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net462'))">
+		<PackageReference Include="Polyfill" Version="10.8.1" PrivateAssets="all" />
+    <Compile Include="$(MSBuildThisFileDirectory)share/ExcludeFromCodeCoverageAttribute.cs" />
+	</ItemGroup>
+  <!-- #endregion -->
+  <!-- #endregion -->
+
 </Project>
