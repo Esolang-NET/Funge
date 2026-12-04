@@ -192,7 +192,9 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v2.0.5...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/Esolang-NET/Funge/compare/v3.0.0...v3.1.0
+[3.0.0]: https://github.com/Esolang-NET/Funge/compare/v2.0.5...v3.0.0
 [2.0.5]: https://github.com/Esolang-NET/Funge/compare/v2.0.4...v2.0.5
 [2.0.4]: https://github.com/Esolang-NET/Funge/compare/v2.0.0...v2.0.4
 [2.0.0]: https://github.com/Esolang-NET/Funge/compare/v1.1.1...v2.0.0
