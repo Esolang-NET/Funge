@@ -17,6 +17,16 @@
     <PackageReference Update="System.Threading.Tasks.Extensions" Version="4.6.3" />
   </ItemGroup>
 
+  <PropertyGroup Condition="'$(IsPackable)' != 'false' and '$(PackageReadmeFile)' == '' and Exists('$(MSBuildProjectDirectory)/README.md')">
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <_AutoIncludePackageReadme>true</_AutoIncludePackageReadme>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_AutoIncludePackageReadme)' == 'true'">
+    <None Remove="README.md" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
   <Target Name="TestResultCleaning" AfterTargets="Clean" Condition="'$(IsTestProject)' == 'true'">
     <RemoveDir Directories="$(TestResultsFolderPath)" Condition="Exists('$(TestResultsFolderPath)')" />
   </Target>
