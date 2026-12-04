@@ -1,5 +1,5 @@
 <Solution>
-  <Folder Name="/Esoalng.Funge.Fingerprints/">
+  <Folder Name="/Esolang.Funge.Fingerprints/">
     <Project Path="Fingerprints.Arry.Tests/Esolang.Funge.Fingerprints.Arry.Tests.csproj" />
     <Project Path="Fingerprints.Arry/Esolang.Funge.Fingerprints.Arry.csproj" />
     <Project Path="Fingerprints.Base.Tests/Esolang.Funge.Fingerprints.Base.Tests.csproj" />
