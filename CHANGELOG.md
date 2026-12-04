@@ -23,8 +23,6 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Fingerprints.Sets`: new package implementing the `SETS` fingerprint (`0x53455453`) with instructions `A` (add element), `C` (count), `D` (duplicate), `G` (get from space), `I` (intersect), `M` (member), `P` (print), `R` (remove element), `S` (subtract), `U` (union), `W` (write to space), `X` (exchange), `Z` (discard), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
 - `Esolang.Funge.Fingerprints.Term`: new package implementing the `TERM` fingerprint (`0x5445524D`) with instructions `C` (clear screen), `D` (cursor down), `G` (goto position), `H` (home), `L` (clear to end of line), `S` (clear to end of screen), `U` (cursor up), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
 - `Esolang.Funge.Fingerprints.Toys`: new package implementing the `TOYS` fingerprint (`0x544F5953`) with instructions `A`–`Z` (26 instructions: replicate, butterfly, copy ascending, decrement, sum, fill from stack, get to stack, shift, increment, shift column, copy descending, peek left, move ascending, negate, shift row, product, set previous, peek right, fill space, set direction, random direction, move descending, wait, increment X, increment Y, increment Z), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
-- `Esolang.Funge.Abstractions`: new package providing fingerprint abstractions (`IFingerprint`, `NullFingerprint`) targeting `netstandard2.0`, `netstandard2.1`, and `net10.0` with AOT compatibility.
-- `Esolang.Funge.Fingerprints.File`: new package implementing the `FILE` fingerprint (`0x46494C45`) with instructions `C` (close), `D` (delete), `G` (get binary), `M` (move), `O` (open), `P` (put string), `R` (read), `S` (size), `W` (write byte), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
 - `Esolang.Funge.Fingerprints.Fixp`: new package implementing the `FIXP` fingerprint (`0x46495850`) with instructions `A`, `B`, `C`, `D`, `I`, `J`, `N`, `O`, `P`, `Q`, `R`, `S`, `T`, `U`, `V`, and `X`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
 - `Esolang.Funge.Fingerprints.Frth`: new package implementing the `FRTH` fingerprint (`0x46525448`) with instructions `D`, `L`, `O`, `P`, and `R`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
 - `Esolang.Funge.Fingerprints.Imth`: new package implementing the `IMTH` fingerprint (`0x494D5448`) with instructions `A`, `B`, `C`, `D`, `E`, `F`, `G`, `H`, `I`, `L`, `N`, `R`, `S`, `T`, `U`, `X`, and `Z`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
@@ -32,14 +30,38 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Fingerprints.Long`: new package implementing the `LONG` fingerprint (`0x4C4F4E47`) with instructions `A`, `B`, `D`, `E`, `L`, `M`, `N`, `O`, `P`, `R`, `S`, and `Z`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
 - `Esolang.Funge.Fingerprints.Rand`: new package implementing the `RAND` fingerprint (`0x52414E44`) with instructions `I`, `M`, `R`, `S`, and `T`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
 - `Esolang.Funge.Fingerprints.Stck`: new package implementing the `STCK` fingerprint (`0x5354434B`) with instructions `B`, `C`, `D`, `G`, `K`, `N`, `P`, `R`, `S`, `T`, `U`, `W`, and `Z`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
-- `Esolang.Funge.Generator`: new `[FingerprintsProvider]` attribute to register custom fingerprints; the generated runtime now dispatches fingerprint instructions through registered `IFingerprint` implementations.
-- `Esolang.Funge.Processor`: fingerprint load/unload (`(` `)`) now dispatches instructions through registered `IFingerprint` implementations; unrecognised fingerprints reflect as per spec.
 - `Esolang.Funge.Interpreter`: expanded built-in fingerprint CLI switches (`--fingerprint-*`) to cover the newly added fingerprint set.
 
 ### Changed
 
 - `Esolang.Funge.Parser`: `FungeParser.Parse(...)` and `FungeParser.ParseFile(...)` now accept an optional `CancellationToken` (default-enabled) and perform cooperative cancellation during parsing; `Esolang.Funge.Generator` and `Esolang.Funge.Interpreter` now propagate cancellation tokens into parser calls.
 - `Esolang.Funge.Abstractions` / `Esolang.Funge.Processor` / `Esolang.Funge.Generator`: fingerprint execution now uses async instruction delegates (`Func<IFungeExecutionContext, ValueTask>`) and capability-aware execution contexts (including input/output and instruction-pointer lifecycle/context interfaces) for richer extension interoperability.
+
+## [2.0.5] - 2026-12-03
+
+### Added
+
+- Added SLSA build provenance attestations (`actions/attest-build-provenance`) for `.nupkg` and `.snupkg` artifacts in the release workflow.
+
+### Changed
+
+- Enabled `ContinuousIntegrationBuild=true` during release builds and packing for reproducible builds.
+- Upgraded GitHub Actions workflow actions (`actions/checkout`, `actions/setup-dotnet`, `actions/upload-artifact`, `actions/download-artifact`).
+
+## [2.0.4] - 2026-12-02
+
+### Added
+
+- `Esolang.Funge.Abstractions`: new package providing fingerprint abstractions (`IFingerprint`, `NullFingerprint`) targeting `netstandard2.0`, `netstandard2.1`, and `net10.0` with AOT compatibility.
+- `Esolang.Funge.Fingerprints.File`: new package implementing the `FILE` fingerprint (`0x46494C45`) with instructions `C` (close), `D` (delete), `G` (get binary), `M` (move), `O` (open), `P` (put string), `R` (read), `S` (size), `W` (write byte), targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
+- `Esolang.Funge.Generator`: new `[FingerprintsProvider]` attribute to register custom fingerprints; the generated runtime now dispatches fingerprint instructions through registered `IFingerprint` implementations.
+- `Esolang.Funge.Processor`: fingerprint load/unload (`(` `)`) now dispatches instructions through registered `IFingerprint` implementations; unrecognised fingerprints reflect as per spec.
+- `Esolang.Funge.Interpreter`: added `--fingerprint-null` and `--fingerprint-file` CLI options.
+
+### Changed
+
+- Upgraded the .NET SDK version to `11.0.0` in `global.json` and CI workflows.
+- Migrated NuGet.org release workflow to Trusted Publishing (OIDC) and Staged Publishing (`dotnet package stage push`).
 
 ## [2.0.0] - 2026-06-03
 
@@ -137,7 +159,9 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v2.0.5...HEAD
+[2.0.5]: https://github.com/Esolang-NET/Funge/compare/v2.0.4...v2.0.5
+[2.0.4]: https://github.com/Esolang-NET/Funge/compare/v2.0.0...v2.0.4
 [2.0.0]: https://github.com/Esolang-NET/Funge/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/Esolang-NET/Funge/tree/v1.1.1
 [1.1.0]: https://github.com/Esolang-NET/Funge/tree/v1.1.0
