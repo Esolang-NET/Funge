@@ -71,6 +71,8 @@ Current optional capabilities include:
 - `IFungeInstructionPointerContext`
 - `IFungeInstructionPointerLifecycle`
 - `IFungeRandomContext`
+- `IFungePositionContext`
+- `IFungeSemanticsContext`
 
 For Generator, optional interfaces must only be emitted when the corresponding abstraction type resolves through `KnownFungeTypes`.
 

@@ -8,8 +8,8 @@ abstract partial class FungeFingerprintExecutionContext
     {
         readonly FungeInputContext inputContext;
         readonly FungeOutputContext outputContext;
-        public FungeIoExecutionContext(FingerprintInstruction function, IFungeExecutionContext executionContext, IFungeInstructionPointerContext instructionPointerContext, IFungeStackContext stackContext, IFungeVectorContext vectorContext, IFungeSpaceContext spaceContext, IFungeStorageOffsetContext storageOffsetContext, IFungeRandomContext randomContext)
-            : base(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext)
+        public FungeIoExecutionContext(FingerprintInstruction function, IFungeExecutionContext executionContext, IFungeInstructionPointerContext instructionPointerContext, IFungeStackContext stackContext, IFungeVectorContext vectorContext, IFungeSpaceContext spaceContext, IFungeStorageOffsetContext storageOffsetContext, IFungeRandomContext randomContext, IFungePositionContext positionContext, IFungeSemanticsContext semanticsContext)
+            : base(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext)
         {
             inputContext = new FungeInputContext(this);
             outputContext = new FungeOutputContext(this);

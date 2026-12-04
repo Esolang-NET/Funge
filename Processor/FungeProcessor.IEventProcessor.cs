@@ -37,6 +37,7 @@ public sealed partial class FungeProcessor : IEventProcessor
                     var ip = node.Value;
 
                     state.SuppressAdvance = false;
+                    ip.SuppressAdvanceRequested = false;
                     await foreach (var ev in ExecuteInstructionAsync(ip, ips, node, state, cancellationToken: cancellationToken))
                     {
                         yield return ev;
@@ -47,7 +48,7 @@ public sealed partial class FungeProcessor : IEventProcessor
                         NotifyInstructionPointerTerminated(ip.Id);
                         ips.Remove(node);
                     }
-                    else if (!state.SuppressAdvance)
+                    else if (!state.SuppressAdvance && !ip.SuppressAdvanceRequested)
                     {
                         ip.Position = _space.Advance(ip.Position, ip.Delta);
                     }

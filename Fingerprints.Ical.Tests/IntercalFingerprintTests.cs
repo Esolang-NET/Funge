@@ -8,6 +8,7 @@ sealed class TestContext : IFungeExecutionContext, IFungeInstructionPointerConte
     public int InstructionPointerId { get; set; } = 1;
     public (int X, int Y, int Z) Position { get; set; }
     public (int X, int Y, int Z) Delta { get; set; } = (1, 0, 0);
+    public void SuppressAdvance() { }
 
     public void Push(int value) => _stack.Push(value);
     public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;

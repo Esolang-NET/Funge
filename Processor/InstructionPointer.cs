@@ -30,6 +30,11 @@ sealed partial class InstructionPointer
     public bool IsStopped { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the current instruction requested suppressing the post-tick advance.
+    /// </summary>
+    public bool SuppressAdvanceRequested { get; set; }
+
+    /// <summary>
     /// Gets the per-letter fingerprint instruction stacks for this IP.
     /// Key: uppercase letter <c>'A'</c>–<c>'Z'</c>.
     /// Value: stack of overrides, where the top is the currently active instruction.

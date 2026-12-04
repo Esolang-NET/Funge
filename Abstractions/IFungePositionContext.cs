@@ -10,4 +10,10 @@ public interface IFungePositionContext
 
     /// <summary>Gets or sets the current delta (direction) of the instruction pointer.</summary>
     (int X, int Y, int Z) Delta { get; set; }
+
+    /// <summary>
+    /// Prevents the runtime from automatically advancing the instruction pointer by its delta
+    /// after the current instruction completes.
+    /// </summary>
+    void SuppressAdvance();
 }

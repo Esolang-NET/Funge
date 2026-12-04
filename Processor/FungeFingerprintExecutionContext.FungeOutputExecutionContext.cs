@@ -7,8 +7,8 @@ abstract partial class FungeFingerprintExecutionContext
     sealed class FungeOutputExecutionContext : FungeFingerprintExecutionContext, IFungeOutputContext
     {
         readonly FungeOutputContext outputContext;
-        public FungeOutputExecutionContext(FingerprintInstruction function, IFungeExecutionContext executionContext, IFungeInstructionPointerContext instructionPointerContext, IFungeStackContext stackContext, IFungeVectorContext vectorContext, IFungeSpaceContext spaceContext, IFungeStorageOffsetContext storageOffsetContext, IFungeRandomContext randomContext)
-            : base(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext)
+        public FungeOutputExecutionContext(FingerprintInstruction function, IFungeExecutionContext executionContext, IFungeInstructionPointerContext instructionPointerContext, IFungeStackContext stackContext, IFungeVectorContext vectorContext, IFungeSpaceContext spaceContext, IFungeStorageOffsetContext storageOffsetContext, IFungeRandomContext randomContext, IFungePositionContext positionContext, IFungeSemanticsContext semanticsContext)
+            : base(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext)
             => outputContext = new FungeOutputContext(this);
 
         public Task WriteCharAsync(char value) => outputContext.WriteCharAsync(value);

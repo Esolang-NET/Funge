@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks Condition="'$(OS)' == 'Windows_NT'">net48;net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(OS)' != 'Windows_NT'">net8.0;net9.0;net10.0</TargetFrameworks>
+    <AssemblyName>Esolang.Funge.Fingerprints.Fing.Tests</AssemblyName>
+    <RootNamespace>Esolang.Funge.Fingerprints.Fing</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Fingerprints.Fing\Esolang.Funge.Fingerprints.Fing.csproj" />
+  </ItemGroup>
+</Project>

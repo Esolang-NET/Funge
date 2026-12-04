@@ -482,4 +482,36 @@ public class FingerprintTests
         var result = Run("\"A1PF\"4(\"B2PF\"4(A.$$\"B2PF\"4)A.@", [fp1, fp2], CancellationToken: CancellationToken);
         await Assert.That(result).IsEqualTo("20 10 ");
     }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task SubrFingerprint_CallAndReturn_ExecutesSubroutine(CancellationToken CancellationToken)
+    {
+        var subr = new Fingerprints.Subr.SubroutineFingerprint();
+        var program = "\"RBUS\"4($$340102C.@\n+1R";
+        var result = Run(program, [subr], CancellationToken: CancellationToken);
+        await Assert.That(result).IsEqualTo("7 ");
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task FingFingerprint_CopyDropSwap_ManipulatesSemantics(CancellationToken CancellationToken)
+    {
+        var fing = new Fingerprints.Fing.FingerprintSemanticsFingerprint();
+        var fp1 = new PushFingerprint("FP1A", 'A', 10);
+        var fp2 = new PushFingerprint("FP2B", 'B', 20);
+        var result = Run("\"GNIF\"4($$\"A1PF\"4($$\"B2PF\"4($$\"BA\"ZA.\"A\"YA.\"AB\"XA.B.@", [fing, fp1, fp2], CancellationToken: CancellationToken);
+        await Assert.That(result).IsEqualTo("20 10 20 10 ");
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task TurtFingerprint_DrawsAndPrintsSvg(CancellationToken CancellationToken)
+    {
+        string? svg = null;
+        var turt = new Fingerprints.Turt.TurtleFingerprint(name: null, outputPath: null, onPrintSvg: s => svg = s);
+        _ = await Run("\"TRUT\"4($$1P9FI@", [turt], CancellationToken: CancellationToken);
+        await Assert.That(svg).IsNotNull();
+        await Assert.That(svg!).Contains("M0,0 L9,0");
+    }
 }

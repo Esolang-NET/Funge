@@ -19,6 +19,7 @@ sealed class TestContext : IFungeExecutionContext, IFungeVectorContext, IFungeSp
 
     public (int X, int Y, int Z) Position { get; set; } = (5, 5, 0);
     public (int X, int Y, int Z) Delta { get; set; } = (1, 0, 0);
+    public void SuppressAdvance() { }
 
     public (int X, int Y, int Z) PopVector()
     {

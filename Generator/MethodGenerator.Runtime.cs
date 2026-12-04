@@ -247,7 +247,9 @@ partial class MethodGenerator
             fungeTypes.IFungeVectorContext is not null ? "global::Esolang.Funge.IFungeVectorContext" : null,
             fungeTypes.IFungeSpaceContext is not null ? "global::Esolang.Funge.IFungeSpaceContext" : null,
             fungeTypes.IFungeStorageOffsetContext is not null ? "global::Esolang.Funge.IFungeStorageOffsetContext" : null,
-            fungeTypes.IFungeRandomContext is not null ? "global::Esolang.Funge.IFungeRandomContext" : null);
+            fungeTypes.IFungeRandomContext is not null ? "global::Esolang.Funge.IFungeRandomContext" : null,
+            fungeTypes.IFungePositionContext is not null ? "global::Esolang.Funge.IFungePositionContext" : null,
+            fungeTypes.IFungeSemanticsContext is not null ? "global::Esolang.Funge.IFungeSemanticsContext" : null);
         var runtimeInputContextSuffix = BuildImplementedInterfaceSuffix(
             fungeTypes.IFungeInputContext is not null ? "global::Esolang.Funge.IFungeInputContext" : null);
         var runtimeOutputContextSuffix = BuildImplementedInterfaceSuffix(
@@ -405,10 +407,13 @@ partial class MethodGenerator
                                          var __letter = (char)cell;
                                          {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>? __semStack;
                                          if (ip.Semantics.TryGetValue(__letter, out __semStack) && __semStack.Count > 0) {
-                                            var task = __semStack.Peek()(CreateRuntimeFungeExecutionContext(ip, input, hasInput, hasOutput, writeOutputChar, GetCell, SetCell, rng));
+                                            var __ctx = CreateRuntimeFungeExecutionContext(ip, input, hasInput, hasOutput, writeOutputChar, GetCell, SetCell, rng);
+                                            var task = __semStack.Peek()(__ctx);
                                             if (!task.IsCompleted) {
                                                 task.AsTask().Wait();
                                             }
+                                            if (__ctx.SuppressAdvanceRequested)
+                                                suppressAdvance = true;
 
                                          } else
                                              ip.Delta = (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z);
@@ -467,7 +472,7 @@ partial class MethodGenerator
         """;
 
         var runtimeExecutionContext = fingerprintSupport ? $$"""
-                private static {{Names.IFungeExecutionContext}} CreateRuntimeFungeExecutionContext(RuntimeIp ip, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.Action}}<int> writeOutputChar, {{Names.Func}}<int, int, int, int> getCell, {{Names.Action}}<int, int, int, int> setCell, RuntimeRandomSource rng)
+                private static RuntimeFungeExecutionContext CreateRuntimeFungeExecutionContext(RuntimeIp ip, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.Action}}<int> writeOutputChar, {{Names.Func}}<int, int, int, int> getCell, {{Names.Action}}<int, int, int, int> setCell, RuntimeRandomSource rng)
                 {
                     if (hasInput && hasOutput)
                         return new RuntimeFungeIoExecutionContext(ip, input, writeOutputChar, getCell, setCell, rng);
@@ -515,6 +520,21 @@ partial class MethodGenerator
                     public float NextSingle() => _random.NextSingle();
                     public void Reseed(uint seed) => _random.Reseed(seed);
                     public void Reseed() => _random.Reseed();
+                    public (int X, int Y, int Z) Position { get => _ip.Position; set => _ip.Position = value; }
+                    public (int X, int Y, int Z) Delta { get => _ip.Delta; set => _ip.Delta = value; }
+                    internal bool SuppressAdvanceRequested { get; private set; }
+                    public void SuppressAdvance() => SuppressAdvanceRequested = true;
+                    public void PushSemantic(char letter, {{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}> instruction)
+                    {
+                        {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>? semStack;
+                        if (!_ip.Semantics.TryGetValue(letter, out semStack))
+                            _ip.Semantics[letter] = semStack = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>();
+                        semStack.Push(instruction);
+                    }
+                    public {{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>? PopSemantic(char letter)
+                        => _ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0 ? semStack.Pop() : null;
+                    public {{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>? PeekSemantic(char letter)
+                        => _ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0 ? semStack.Peek() : null;
                     public void Reflect() => _ip.Delta = (-_ip.Delta.X, -_ip.Delta.Y, -_ip.Delta.Z);
                 }
 
@@ -646,7 +666,7 @@ partial class MethodGenerator
                         var child = new RuntimeIp(newId) { Position = Position, Delta = (-Delta.X, -Delta.Y, -Delta.Z), Offset = Offset, StackStack = StackStack.Clone(), StringMode = StringMode };
         {{(fingerprintSupport ? $$"""
                         foreach (var __kvp in Semantics)
-                            child.Semantics[__kvp.Key] = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>(__kvp.Value);
+                            child.Semantics[__kvp.Key] = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>(__kvp.Value.Reverse());
         """ : "")}}                        return child;
                     }
                 }

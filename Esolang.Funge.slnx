@@ -62,6 +62,16 @@
     <Project Path="Fingerprints.Term/Esolang.Funge.Fingerprints.Term.csproj" />
     <Project Path="Fingerprints.Toys.Tests/Esolang.Funge.Fingerprints.Toys.Tests.csproj" />
     <Project Path="Fingerprints.Toys/Esolang.Funge.Fingerprints.Toys.csproj" />
+    <Project Path="Fingerprints.Fing.Tests/Esolang.Funge.Fingerprints.Fing.Tests.csproj" />
+    <Project Path="Fingerprints.Fing/Esolang.Funge.Fingerprints.Fing.csproj" />
+    <Project Path="Fingerprints.Sock.Tests/Esolang.Funge.Fingerprints.Sock.Tests.csproj" />
+    <Project Path="Fingerprints.Sock/Esolang.Funge.Fingerprints.Sock.csproj" />
+    <Project Path="Fingerprints.Subr.Tests/Esolang.Funge.Fingerprints.Subr.Tests.csproj" />
+    <Project Path="Fingerprints.Subr/Esolang.Funge.Fingerprints.Subr.csproj" />
+    <Project Path="Fingerprints.Turt.Tests/Esolang.Funge.Fingerprints.Turt.Tests.csproj" />
+    <Project Path="Fingerprints.Turt/Esolang.Funge.Fingerprints.Turt.csproj" />
+    <Project Path="Fingerprints.Tests/Esolang.Funge.Fingerprints.Tests.csproj" />
+    <Project Path="Fingerprints/Esolang.Funge.Fingerprints.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path="Directory.Build.props" />

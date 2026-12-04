@@ -3441,6 +3441,76 @@ public class FungeMethodGeneratorTests
             throw;
         }
     }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task FingerprintsProvider_Functional_PositionAndSemanticsContexts_WorkInGeneratedRuntime(CancellationToken CancellationToken)
+    {
+        var source = """"
+            using Esolang.Funge;
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            namespace TestProject;
+            partial class TestClass
+            {
+                public static IEnumerable<IFingerprint> GetFingerprints()
+                    => new IFingerprint[] { new JumpAndSemanticsFingerprint() };
+
+                [GenerateFungeMethod(InlineSource = """
+                    "PMUJ"4($$"AB"Z010J@
+                    B.@
+                    """, FingerprintsProvider = "GetFingerprints")]
+                public static partial string Run(System.Threading.CancellationToken cancellationToken);
+
+                sealed class JumpAndSemanticsFingerprint : IFingerprint
+                {
+                    public int Handprint => FingerprintHandprint.Compute("JUMP");
+                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
+                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                        {
+                            ['A'] = ctx => { ctx.Push(42); return default; },
+                            ['Z'] = ctx =>
+                            {
+                                if (ctx is not IFungeSemanticsContext sem) { ctx.Reflect(); return default; }
+                                var dst = (char)ctx.Pop();
+                                var src = (char)ctx.Pop();
+                                var op = sem.PeekSemantic(src);
+                                if (op is not null) sem.PushSemantic(dst, op);
+                                return default;
+                            },
+                            ['J'] = ctx =>
+                            {
+                                if (ctx is not IFungePositionContext pos || ctx is not IFungeVectorContext vec) { ctx.Reflect(); return default; }
+                                pos.Position = vec.PopVector();
+                                pos.Delta = (1, 0, 0);
+                                pos.SuppressAdvance();
+                                return default;
+                            },
+                        };
+                }
+            }
+            """";
+        RunGeneratorsAndUpdateCompilation(source, out var comp, out var diag, cancellationToken: CancellationToken);
+        try
+        {
+            AssertNoErrors(diag, comp);
+
+            var asm = await EmitAsync(comp, CancellationToken);
+            await Task.Factory.StartNew(async () =>
+            {
+                var t = asm.GetType("TestProject.TestClass")!;
+                var m = t.GetMethod("Run")!;
+                var result = (string?)m.Invoke(null, [CancellationToken]);
+                await Assert.That(result).IsEqualTo("42 ");
+            }, CancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+        }
+        catch (Exception e) when (e is AssertionException or TargetInvocationException)
+        {
+            LogDiagnostics(diag, comp, CancellationToken);
+            throw;
+        }
+    }
 }
 
 /// <summary>Fake AdditionalText for testing.</summary>

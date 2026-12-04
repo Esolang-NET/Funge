@@ -6,25 +6,33 @@ using Esolang.Funge.Fingerprints.Date;
 using Esolang.Funge.Fingerprints.Dirf;
 using Esolang.Funge.Fingerprints.Evar;
 using Esolang.Funge.Fingerprints.File;
+using Esolang.Funge.Fingerprints.Fing;
 using Esolang.Funge.Fingerprints.Fixp;
 using Esolang.Funge.Fingerprints.Fpdp;
 using Esolang.Funge.Fingerprints.Fprt;
 using Esolang.Funge.Fingerprints.Fpsp;
+using Esolang.Funge.Fingerprints.Frth;
 using Esolang.Funge.Fingerprints.Hrti;
 using Esolang.Funge.Fingerprints.Ical;
+using Esolang.Funge.Fingerprints.Imth;
 using Esolang.Funge.Fingerprints.Indv;
 using Esolang.Funge.Fingerprints.Jstr;
+using Esolang.Funge.Fingerprints.Long;
 using Esolang.Funge.Fingerprints.Modu;
 using Esolang.Funge.Fingerprints.Orth;
 using Esolang.Funge.Fingerprints.Rand;
 using Esolang.Funge.Fingerprints.Refc;
 using Esolang.Funge.Fingerprints.Roma;
 using Esolang.Funge.Fingerprints.Sets;
+using Esolang.Funge.Fingerprints.Sock;
+using Esolang.Funge.Fingerprints.Stck;
 using Esolang.Funge.Fingerprints.Strn;
+using Esolang.Funge.Fingerprints.Subr;
 using Esolang.Funge.Fingerprints.Term;
 using Esolang.Funge.Fingerprints.ThreeDsp;
 using Esolang.Funge.Fingerprints.Time;
 using Esolang.Funge.Fingerprints.Toys;
+using Esolang.Funge.Fingerprints.Turt;
 using System.Collections;
 using System.CommandLine;
 using System.Diagnostics.CodeAnalysis;
@@ -62,25 +70,33 @@ class FingerprintsOptions : IEnumerable<IOptionAndMakeFingerprintPair>
         yield return Dirf;
         yield return Evar;
         yield return File;
+        yield return Fing;
         yield return Fixp;
         yield return Fpdp;
         yield return Fprt;
         yield return Fpsp;
+        yield return Frth;
         yield return Hrti;
         yield return Ical;
+        yield return Imth;
         yield return Indv;
         yield return Jstr;
+        yield return Long;
         yield return Modu;
         yield return Orth;
         yield return Rand;
         yield return Refc;
         yield return Roma;
         yield return Sets;
+        yield return Sock;
+        yield return Stck;
         yield return Strn;
+        yield return Subr;
         yield return Term;
         yield return ThreeDsp;
         yield return Time;
         yield return Toys;
+        yield return Turt;
         yield return Base;
     }
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -308,6 +324,70 @@ class FingerprintsOptions : IEnumerable<IOptionAndMakeFingerprintPair>
     {
         Description = "Enable the TOYS fingerprint (0x544F5953): Funge-98 standard toys A B C D E F G H I J K L M N O P Q R S T U V W X Y Z.",
     }, _ => new ToysFingerprint());
+
+    /// <summary>
+    /// Enable the FING fingerprint (0x46494E47): operate on single fingerprint semantics X Y Z.
+    /// </summary>
+    readonly Pair Fing = new(new(name: "--fingerprint-fing")
+    {
+        Description = "Enable the FING fingerprint (0x46494E47): operate on single fingerprint semantics X Y Z.",
+    }, _ => new FingerprintSemanticsFingerprint());
+
+    /// <summary>
+    /// Enable the FRTH fingerprint (0x46525448): Forth-style stack helpers D L O P R.
+    /// </summary>
+    readonly Pair Frth = new(new(name: "--fingerprint-frth")
+    {
+        Description = "Enable the FRTH fingerprint (0x46525448): Forth-style stack helpers D L O P R.",
+    }, _ => new ForthFingerprint());
+
+    /// <summary>
+    /// Enable the IMTH fingerprint (0x494D5448): integer math helpers A B C D E F G H I L N R S T U X Z.
+    /// </summary>
+    readonly Pair Imth = new(new(name: "--fingerprint-imth")
+    {
+        Description = "Enable the IMTH fingerprint (0x494D5448): integer math helpers A B C D E F G H I L N R S T U X Z.",
+    }, _ => new IntegerMathFingerprint());
+
+    /// <summary>
+    /// Enable the LONG fingerprint (0x4C4F4E47): two-cell signed integer operations A B D E L M N O P R S Z.
+    /// </summary>
+    readonly Pair Long = new(new(name: "--fingerprint-long")
+    {
+        Description = "Enable the LONG fingerprint (0x4C4F4E47): two-cell signed integer operations A B D E L M N O P R S Z.",
+    }, _ => new LongIntegerFingerprint());
+
+    /// <summary>
+    /// Enable the SOCK fingerprint (0x534F434B): TCP/IP socket instructions A B C I K L O R S W.
+    /// </summary>
+    readonly Pair Sock = new(new(name: "--fingerprint-sock")
+    {
+        Description = "Enable the SOCK fingerprint (0x534F434B): TCP/IP socket instructions A B C I K L O R S W.",
+    }, _ => new SocketFingerprint());
+
+    /// <summary>
+    /// Enable the STCK fingerprint (0x5354434B): stack manipulation B C D G K N P R S T U W Z.
+    /// </summary>
+    readonly Pair Stck = new(new(name: "--fingerprint-stck")
+    {
+        Description = "Enable the STCK fingerprint (0x5354434B): stack manipulation B C D G K N P R S T U W Z.",
+    }, _ => new StackManipulationFingerprint());
+
+    /// <summary>
+    /// Enable the SUBR fingerprint (0x53554252): subroutine call/return/jump A C J O R.
+    /// </summary>
+    readonly Pair Subr = new(new(name: "--fingerprint-subr")
+    {
+        Description = "Enable the SUBR fingerprint (0x53554252): subroutine call/return/jump A C J O R.",
+    }, _ => new SubroutineFingerprint());
+
+    /// <summary>
+    /// Enable the TURT fingerprint (0x54555254): simple turtle graphics library A B C D E F H I L N P Q R T U.
+    /// </summary>
+    readonly Pair Turt = new(new(name: "--fingerprint-turt")
+    {
+        Description = "Enable the TURT fingerprint (0x54555254): simple turtle graphics library A B C D E F H I L N P Q R T U.",
+    }, _ => new TurtleFingerprint());
 
     /// <summary>
     /// Defines a pair of an <see cref="Option"/> and a factory for creating an <see cref="IFingerprint"/> based on the parsed command-line arguments.

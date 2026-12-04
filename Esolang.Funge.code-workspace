@@ -49,6 +49,14 @@
 			"path": "samples"
 		},
 		{
+			"name": "Esolang.Funge.Fingerprints",
+			"path": "Fingerprints"
+		},
+		{
+			"name": "Esolang.Funge.Fingerprints.Tests",
+			"path": "Fingerprints.Tests"
+		},
+		{
 			"name": "Esolang.Funge.Fingerprints.Arry",
 			"path": "Fingerprints.Arry"
 		},
@@ -111,6 +119,14 @@
 		{
 			"name": "Esolang.Funge.Fingerprints.File.Tests",
 			"path": "Fingerprints.File.Tests"
+		},
+		{
+			"name": "Esolang.Funge.Fingerprints.Fing",
+			"path": "Fingerprints.Fing"
+		},
+		{
+			"name": "Esolang.Funge.Fingerprints.Fing.Tests",
+			"path": "Fingerprints.Fing.Tests"
 		},
 		{
 			"name": "Esolang.Funge.Fingerprints.Fixp",
@@ -249,6 +265,14 @@
 			"path": "Fingerprints.Sets.Tests"
 		},
 		{
+			"name": "Esolang.Funge.Fingerprints.Sock",
+			"path": "Fingerprints.Sock"
+		},
+		{
+			"name": "Esolang.Funge.Fingerprints.Sock.Tests",
+			"path": "Fingerprints.Sock.Tests"
+		},
+		{
 			"name": "Esolang.Funge.Fingerprints.Stck",
 			"path": "Fingerprints.Stck"
 		},
@@ -263,6 +287,14 @@
 		{
 			"name": "Esolang.Funge.Fingerprints.Strn.Tests",
 			"path": "Fingerprints.Strn.Tests"
+		},
+		{
+			"name": "Esolang.Funge.Fingerprints.Subr",
+			"path": "Fingerprints.Subr"
+		},
+		{
+			"name": "Esolang.Funge.Fingerprints.Subr.Tests",
+			"path": "Fingerprints.Subr.Tests"
 		},
 		{
 			"name": "Esolang.Funge.Fingerprints.Term",
@@ -296,6 +328,14 @@
 			"name": "Esolang.Funge.Fingerprints.Toys.Tests",
 			"path": "Fingerprints.Toys.Tests"
 		},
+		{
+			"name": "Esolang.Funge.Fingerprints.Turt",
+			"path": "Fingerprints.Turt"
+		},
+		{
+			"name": "Esolang.Funge.Fingerprints.Turt.Tests",
+			"path": "Fingerprints.Turt.Tests"
+		}
 	],
 	"settings": {
 		"files.exclude": {
@@ -313,6 +353,8 @@
 			"Parser.Tests": true,
 			"Processor": true,
 			"Processor.Tests": true,
+			"Fingerprints": true,
+			"Fingerprints.Tests": true,
 			"Fingerprints.Arry": true,
 			"Fingerprints.Arry.Tests": true,
 			"Fingerprints.Base": true,
@@ -329,6 +371,8 @@
 			"Fingerprints.Evar.Tests": true,
 			"Fingerprints.File": true,
 			"Fingerprints.File.Tests": true,
+			"Fingerprints.Fing": true,
+			"Fingerprints.Fing.Tests": true,
 			"Fingerprints.Fixp": true,
 			"Fingerprints.Fixp.Tests": true,
 			"Fingerprints.Fpdp": true,
@@ -363,10 +407,14 @@
 			"Fingerprints.Roma.Tests": true,
 			"Fingerprints.Sets": true,
 			"Fingerprints.Sets.Tests": true,
+			"Fingerprints.Sock": true,
+			"Fingerprints.Sock.Tests": true,
 			"Fingerprints.Stck": true,
 			"Fingerprints.Stck.Tests": true,
 			"Fingerprints.Strn": true,
 			"Fingerprints.Strn.Tests": true,
+			"Fingerprints.Subr": true,
+			"Fingerprints.Subr.Tests": true,
 			"Fingerprints.Term": true,
 			"Fingerprints.Term.Tests": true,
 			"Fingerprints.ThreeDsp": true,
@@ -375,6 +423,8 @@
 			"Fingerprints.Time.Tests": true,
 			"Fingerprints.Toys": true,
 			"Fingerprints.Toys.Tests": true,
+			"Fingerprints.Turt": true,
+			"Fingerprints.Turt.Tests": true,
 			"samples": true
 		}
 	},

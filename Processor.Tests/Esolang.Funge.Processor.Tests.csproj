@@ -11,6 +11,9 @@
     <ProjectReference Include="..\Fingerprints.Indv\Esolang.Funge.Fingerprints.Indv.csproj" />
     <ProjectReference Include="..\Fingerprints.Long\Esolang.Funge.Fingerprints.Long.csproj" />
     <ProjectReference Include="..\Fingerprints.Rand\Esolang.Funge.Fingerprints.Rand.csproj" />
+    <ProjectReference Include="..\Fingerprints.Fing\Esolang.Funge.Fingerprints.Fing.csproj" />
+    <ProjectReference Include="..\Fingerprints.Subr\Esolang.Funge.Fingerprints.Subr.csproj" />
+    <ProjectReference Include="..\Fingerprints.Turt\Esolang.Funge.Fingerprints.Turt.csproj" />
     <ProjectReference Include="..\Parser\Esolang.Funge.Parser.csproj" />
     <ProjectReference Include="..\Processor\Esolang.Funge.Processor.csproj" />
     <ProjectReference Include="..\Abstractions\Esolang.Funge.Abstractions.csproj" />
