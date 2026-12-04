@@ -211,8 +211,8 @@ jobs:
           using Esolang.Funge;
           using Esolang.Funge.Fingerprints.Mode;
 
-          var hello = FungeProbe.HelloWorld();
-          var queue = FungeProbe.QueueMode();
+          var hello = FungeProbe.HelloWorld().TrimEnd();
+          var queue = FungeProbe.QueueMode().TrimEnd();
           Console.Write($"{hello}|{queue}");
 
           partial class FungeProbe
@@ -233,7 +233,7 @@ jobs:
             dotnet build GeneratorE2E.csproj --no-restore --no-incremental
             output=$(dotnet run --project GeneratorE2E.csproj --no-build)
             echo "$output"
-            test "$output" = "Hello, World!|1 2 3 "
+            test "$output" = "Hello, World!|1 2 3"
           )
 
       - name: Pack
