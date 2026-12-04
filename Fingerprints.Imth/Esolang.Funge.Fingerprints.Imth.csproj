@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>netstandard2.0;netstandard2.1;net10.0</TargetFrameworks>
+    <TargetFrameworks>netstandard2.0;netstandard2.1;net10.0;net11.0</TargetFrameworks>
     <RootNamespace>Esolang.Funge.Fingerprints.Imth</RootNamespace>
     <Description>IMTH fingerprint (0x494D5448) for Funge-98: integer math helpers via IFingerprint.</Description>
     <PackageId>Esolang.Funge.Fingerprints.Imth</PackageId>
@@ -8,7 +8,7 @@
     <PackageTags>esolang;funge;funge-98;befunge;fingerprints;integer-math;math</PackageTags>
   </PropertyGroup>
 
-  <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">
+  <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))">
     <IsAotCompatible>true</IsAotCompatible>
     <StripSymbols>false</StripSymbols>
   </PropertyGroup>

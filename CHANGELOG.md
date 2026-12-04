@@ -6,8 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-04
+
 ### Added
 
+- Added `.NET 11` (`net11.0`) target framework support across libraries, tests, and `dotnet-funge` CLI tool, and upgraded C# language version to C# 15 (`LangVersion=15`).
 - `Esolang.Funge.Fingerprints`: new meta-package bundling all 35 built-in Funge-98 fingerprint packages with `StandardFingerprints.CreateAll()`, `StandardFingerprints.CreateSandboxSafe()`, and disposable `FingerprintCollection`.
 - `Esolang.Funge.Fingerprints.Arry`: new package implementing the `ARRY` fingerprint (`0x41525259`) with instructions `A`–`G`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
 - `Esolang.Funge.Fingerprints.Base`: new package implementing the `BASE` fingerprint (`0x42415345`) with instructions `B`, `H`, `I`, `N`, and `O`, targeting `netstandard2.0`, `netstandard2.1`, and `net10.0`.
@@ -48,6 +51,10 @@ The format is based on Keep a Changelog.
 
 ### Changed
 
+- **Breaking**: Dropped EOL `.NET 8` (`net8.0`) and `.NET 9` (`net9.0`) target frameworks across packages and tests; updated `dotnet-funge` CLI tool to target `net11.0`.
+- Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `3.0.0`.
+- `Esolang.Funge.Interpreter`: included `osx-x64` in `ToolPackageRuntimeIdentifiers` to match the published Native AOT tool packages.
+- `Esolang.Funge.Processor`: removed unused `System.IO.Pipelines` package reference.
 - `Esolang.Funge.Parser`: `FungeParser.Parse(...)` and `FungeParser.ParseFile(...)` now accept an optional `CancellationToken` (default-enabled) and perform cooperative cancellation during parsing; `Esolang.Funge.Generator` and `Esolang.Funge.Interpreter` now propagate cancellation tokens into parser calls.
 - `Esolang.Funge.Abstractions` / `Esolang.Funge.Processor` / `Esolang.Funge.Generator`: fingerprint execution now uses async instruction delegates (`Func<IFungeExecutionContext, ValueTask>`) and capability-aware execution contexts (including input/output and instruction-pointer lifecycle/context interfaces) for richer extension interoperability.
 
