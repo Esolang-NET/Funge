@@ -514,4 +514,41 @@ public class FingerprintTests
         await Assert.That(svg).IsNotNull();
         await Assert.That(svg!).Contains("M0,0 L9,0");
     }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task ModeFingerprint_HoverMode_AddsCardinalDirections(CancellationToken CancellationToken)
+    {
+        var mode = new Fingerprints.Mode.ModeFingerprint();
+        var program = "\"EDOM\"4($$Hv\n            ^9.@";
+        var result = Run(program, [mode], CancellationToken: CancellationToken);
+        await Assert.That(result).IsEqualTo("9 ");
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task ModeFingerprint_InvertAndQueueModes_AlterStackEnds(CancellationToken CancellationToken)
+    {
+        var mode = new Fingerprints.Mode.ModeFingerprint();
+        var queueResult = Run("\"EDOM\"4($$123Q...@", [mode], CancellationToken: CancellationToken);
+        await Assert.That(queueResult).IsEqualTo("1 2 3 ");
+
+        var invertResult = Run("\"EDOM\"4($$I123I...@", [mode], CancellationToken: CancellationToken);
+        await Assert.That(invertResult).IsEqualTo("1 2 3 ");
+
+        var bothResult = Run("\"EDOM\"4($$IQ123...@", [mode], CancellationToken: CancellationToken);
+        await Assert.That(bothResult).IsEqualTo("3 2 1 ");
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task ModeFingerprint_SwitchMode_RewritesBracketsInSpace(CancellationToken CancellationToken)
+    {
+        var mode = new Fingerprints.Mode.ModeFingerprint();
+        var turnResult = Run("\"EDOM\"4($$S]\n           >b00g,@", [mode], CancellationToken: CancellationToken);
+        await Assert.That(turnResult).IsEqualTo("[");
+
+        var blockResult = Run("\"EDOM\"4($$S0{0}c00g,e00g,@", [mode], CancellationToken: CancellationToken);
+        await Assert.That(blockResult).IsEqualTo("}{");
+    }
 }

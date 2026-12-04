@@ -73,6 +73,7 @@ Current optional capabilities include:
 - `IFungeRandomContext`
 - `IFungePositionContext`
 - `IFungeSemanticsContext`
+- `IFungeModeContext`
 
 For Generator, optional interfaces must only be emitted when the corresponding abstraction type resolves through `KnownFungeTypes`.
 

@@ -1,5 +1,5 @@
 <Solution>
-  <Folder Name="/Esoalng.Funge.Fingerprints/">
+  <Folder Name="/Esolang.Funge.Fingerprints/">
     <Project Path="Fingerprints.Arry.Tests/Esolang.Funge.Fingerprints.Arry.Tests.csproj" />
     <Project Path="Fingerprints.Arry/Esolang.Funge.Fingerprints.Arry.csproj" />
     <Project Path="Fingerprints.Base.Tests/Esolang.Funge.Fingerprints.Base.Tests.csproj" />
@@ -20,6 +20,8 @@
     <Project Path="Fingerprints.Indv/Esolang.Funge.Fingerprints.Indv.csproj" />
     <Project Path="Fingerprints.Long.Tests/Esolang.Funge.Fingerprints.Long.Tests.csproj" />
     <Project Path="Fingerprints.Long/Esolang.Funge.Fingerprints.Long.csproj" />
+    <Project Path="Fingerprints.Mode.Tests/Esolang.Funge.Fingerprints.Mode.Tests.csproj" />
+    <Project Path="Fingerprints.Mode/Esolang.Funge.Fingerprints.Mode.csproj" />
     <Project Path="Fingerprints.Modu.Tests/Esolang.Funge.Fingerprints.Modu.Tests.csproj" />
     <Project Path="Fingerprints.Modu/Esolang.Funge.Fingerprints.Modu.csproj" />
     <Project Path="Fingerprints.Rand.Tests/Esolang.Funge.Fingerprints.Rand.Tests.csproj" />

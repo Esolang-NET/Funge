@@ -18,6 +18,7 @@ using Esolang.Funge.Fingerprints.Imth;
 using Esolang.Funge.Fingerprints.Indv;
 using Esolang.Funge.Fingerprints.Jstr;
 using Esolang.Funge.Fingerprints.Long;
+using Esolang.Funge.Fingerprints.Mode;
 using Esolang.Funge.Fingerprints.Modu;
 using Esolang.Funge.Fingerprints.Orth;
 using Esolang.Funge.Fingerprints.Rand;
@@ -114,6 +115,7 @@ public static class StandardFingerprints
         new IndirectVectorFingerprint(),
         new JstrFingerprint(),
         new LongIntegerFingerprint(),
+        new ModeFingerprint(),
         new ModuloFingerprint(),
         new OrthogonalFingerprint(),
         new RandomFingerprint(),
@@ -155,6 +157,7 @@ public static class StandardFingerprints
         new IndirectVectorFingerprint(),
         new JstrFingerprint(),
         new LongIntegerFingerprint(),
+        new ModeFingerprint(),
         new ModuloFingerprint(),
         new OrthogonalFingerprint(),
         new RandomFingerprint(),

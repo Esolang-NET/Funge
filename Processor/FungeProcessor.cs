@@ -33,7 +33,6 @@ public sealed partial class FungeProcessor(
     bool enableOutput = true)
 {
     readonly FungeSpace _space = space;
-    FungeFingerprintExecutionContextFactory? fungeExecutionContextFactory;
     readonly string[] _commandLineArguments = (commandLineArguments ?? Environment.GetCommandLineArgs())
 #pragma warning disable IDE0305 // コレクションの初期化を簡略化します
             .ToArray();
@@ -199,10 +198,10 @@ public sealed partial class FungeProcessor(
             case 'f': ip.StackStack.Push(15); break;
 
             // ── Direction ───────────────────────────────────────────────────
-            case '>': ip.Delta = FungeVector.East; break;
-            case '<': ip.Delta = FungeVector.West; break;
-            case '^': ip.Delta = FungeVector.North; break;
-            case 'v': ip.Delta = FungeVector.South; break;
+            case '>': ip.ApplyCardinalDirection(FungeVector.East); break;
+            case '<': ip.ApplyCardinalDirection(FungeVector.West); break;
+            case '^': ip.ApplyCardinalDirection(FungeVector.North); break;
+            case 'v': ip.ApplyCardinalDirection(FungeVector.South); break;
 
             case '?': // Go Away: random cardinal direction
                 ip.Delta = _random.NextUInt32(6) switch
@@ -217,30 +216,32 @@ public sealed partial class FungeProcessor(
                 break;
 
             case 'h': // Go High (3-D)
-                ip.Delta = FungeVector.High;
+                ip.ApplyCardinalDirection(FungeVector.High);
                 break;
 
             case 'l': // Go Low (3-D)
-                ip.Delta = FungeVector.Low;
+                ip.ApplyCardinalDirection(FungeVector.Low);
                 break;
 
             case 'm': // High-Low If (3-D)
-                ip.Delta = ip.StackStack.Pop() == 0 ? FungeVector.Low : FungeVector.High;
+                ip.ApplyCardinalDirection(ip.StackStack.Pop() == 0 ? FungeVector.Low : FungeVector.High);
                 break;
 
             case '_': // East-West If
-                ip.Delta = ip.StackStack.Pop() == 0 ? FungeVector.East : FungeVector.West;
+                ip.ApplyCardinalDirection(ip.StackStack.Pop() == 0 ? FungeVector.East : FungeVector.West);
                 break;
 
             case '|': // North-South If
-                ip.Delta = ip.StackStack.Pop() == 0 ? FungeVector.South : FungeVector.North;
+                ip.ApplyCardinalDirection(ip.StackStack.Pop() == 0 ? FungeVector.South : FungeVector.North);
                 break;
 
             case '[': // Turn Left (CCW 90°)
+                TrySwitchBracket(ip, cell, overrideCell);
                 ip.Delta = ip.Delta.RotateLeft();
                 break;
 
             case ']': // Turn Right (CW 90°)
+                TrySwitchBracket(ip, cell, overrideCell);
                 ip.Delta = ip.Delta.RotateRight();
                 break;
 
@@ -466,6 +467,7 @@ public sealed partial class FungeProcessor(
             // ── Stack Stack operations ────────────────────────────────────────
             case '{': // Begin Block
                 {
+                    TrySwitchBracket(ip, cell, overrideCell);
                     var n = ip.StackStack.Pop();
 
                     // Collect n items from TOSS (top item first)
@@ -490,8 +492,7 @@ public sealed partial class FungeProcessor(
                     else if (n < 0)
                     {
                         // Push |n| zeros to SOSS
-                        var soss = ip.StackStack.SOSS!;
-                        for (var i = 0; i < -n; i++) soss.Push(0);
+                        for (var i = 0; i < -n; i++) ip.StackStack.PushSoss(0);
                     }
 
                     // Set storage offset to next cell position
@@ -501,6 +502,7 @@ public sealed partial class FungeProcessor(
 
             case '}': // End Block
                 {
+                    TrySwitchBracket(ip, cell, overrideCell);
                     var n = ip.StackStack.Pop();
                     if (!ip.StackStack.HasSOSS)
                     {
@@ -539,11 +541,10 @@ public sealed partial class FungeProcessor(
                         ip.Delta = ip.Delta.Reflect();
                         break;
                     }
-                    var soss = ip.StackStack.SOSS!;
                     if (n > 0)
-                        for (var i = 0; i < n; i++) ip.StackStack.Push(soss.Count > 0 ? soss.Pop() : 0);
+                        for (var i = 0; i < n; i++) ip.StackStack.Push(ip.StackStack.PopSoss());
                     else if (n < 0)
-                        for (var i = 0; i < -n; i++) soss.Push(ip.StackStack.Pop());
+                        for (var i = 0; i < -n; i++) ip.StackStack.PushSoss(ip.StackStack.Pop());
                     break;
                 }
 
@@ -558,6 +559,7 @@ public sealed partial class FungeProcessor(
             // ── Fingerprints ─────────────────────────────────────────────────
             case '(': // Load Semantics
                 {
+                    TrySwitchBracket(ip, cell, overrideCell);
                     var n = ip.StackStack.Pop();
                     var handprint = 0;
                     for (var i = 0; i < n; i++)
@@ -580,6 +582,7 @@ public sealed partial class FungeProcessor(
 
             case ')': // Unload Semantics
                 {
+                    TrySwitchBracket(ip, cell, overrideCell);
                     var n = ip.StackStack.Pop();
                     var handprint = 0;
                     for (var i = 0; i < n; i++)
@@ -619,7 +622,7 @@ public sealed partial class FungeProcessor(
                     var letter = (char)cell;
                     if (ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0)
                     {
-                        var context = (fungeExecutionContextFactory ??= new(ip, _space, _random, !enableOutput, !enableInput)).CreateContext(semStack.Peek());
+                        var context = (ip.ExecutionContextFactory ??= new(ip, _space, _random, !enableOutput, !enableInput)).CreateContext(semStack.Peek());
                         await foreach (var ioEvent in context)
                             yield return ioEvent;
                     }
@@ -895,21 +898,46 @@ public sealed partial class FungeProcessor(
         // Series terminator
         items.Add(0);
 
-        // Push in reverse order so items[0] ends up on top (= item 1)
-        for (var i = items.Count - 1; i >= 0; i--)
-            ip.StackStack.Push(items[i]);
-
         if (c > 0)
         {
             // y with positive c: keep only the c-th item from the top of the full stack.
             // This naturally allows "pick" behavior when c exceeds y's own payload length.
-            var snapshot = ip.StackStack.TOSS.ToArray(); // top-first
-            var picked = c <= snapshot.Length ? snapshot[c - 1] : 0;
-
-            for (var i = 0; i < items.Count; i++)
-                ip.StackStack.Pop();
+            int picked;
+            if (c <= items.Count)
+            {
+                picked = items[c - 1];
+            }
+            else
+            {
+                var existing = ip.StackStack.TOSS.ToArray(); // top-first
+                var idx = c - items.Count - 1;
+                picked = idx < existing.Length ? existing[idx] : 0;
+            }
 
             ip.StackStack.Push(picked);
         }
+        else
+        {
+            // Push in reverse order so items[0] ends up on top (= item 1)
+            for (var i = items.Count - 1; i >= 0; i--)
+                ip.StackStack.Push(items[i]);
+        }
+    }
+
+    void TrySwitchBracket(InstructionPointer ip, int cell, int? overrideCell)
+    {
+        if (!ip.SwitchMode || overrideCell is not null)
+            return;
+
+        _space[ip.Position] = cell switch
+        {
+            '[' => ']',
+            ']' => '[',
+            '{' => '}',
+            '}' => '{',
+            '(' => ')',
+            ')' => '(',
+            _ => cell,
+        };
     }
 }

@@ -16,6 +16,7 @@ namespace Esolang.Funge.Processor;
 /// <param name="RandomContext"></param>
 /// <param name="PositionContext"></param>
 /// <param name="SemanticsContext"></param>
+/// <param name="ModeContext"></param>
 abstract partial class FungeFingerprintExecutionContext(
     FingerprintInstruction Function,
     IFungeExecutionContext ExecutionContext,
@@ -26,7 +27,8 @@ abstract partial class FungeFingerprintExecutionContext(
     IFungeStorageOffsetContext StorageOffsetContext,
     IFungeRandomContext RandomContext,
     IFungePositionContext PositionContext,
-    IFungeSemanticsContext SemanticsContext
+    IFungeSemanticsContext SemanticsContext,
+    IFungeModeContext ModeContext
 )
 {
 
@@ -41,14 +43,15 @@ abstract partial class FungeFingerprintExecutionContext(
         IFungeRandomContext randomContext,
         IFungePositionContext positionContext,
         IFungeSemanticsContext semanticsContext,
+        IFungeModeContext modeContext,
         bool disabledOutput = false, bool disabledInput = false
     )
         => (disabledOutput, disabledInput) switch
         {
-            (false, false) => new FungeIoExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext),
-            (_, false) => new FungeInputExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext),
-            (false, _) => new FungeOutputExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext),
-            _ => new FungeCoreExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext)
+            (false, false) => new FungeIoExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext, modeContext),
+            (_, false) => new FungeInputExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext, modeContext),
+            (false, _) => new FungeOutputExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext, modeContext),
+            _ => new FungeCoreExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext, modeContext)
         };
 
     readonly List<TaskCompletionSource<IOEvent>> ioEventRequestWaiters = [new TaskCompletionSource<IOEvent>(TaskCreationOptions.RunContinuationsAsynchronously)];

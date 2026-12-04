@@ -249,7 +249,8 @@ partial class MethodGenerator
             fungeTypes.IFungeStorageOffsetContext is not null ? "global::Esolang.Funge.IFungeStorageOffsetContext" : null,
             fungeTypes.IFungeRandomContext is not null ? "global::Esolang.Funge.IFungeRandomContext" : null,
             fungeTypes.IFungePositionContext is not null ? "global::Esolang.Funge.IFungePositionContext" : null,
-            fungeTypes.IFungeSemanticsContext is not null ? "global::Esolang.Funge.IFungeSemanticsContext" : null);
+            fungeTypes.IFungeSemanticsContext is not null ? "global::Esolang.Funge.IFungeSemanticsContext" : null,
+            fungeTypes.IFungeModeContext is not null ? "global::Esolang.Funge.IFungeModeContext" : null);
         var runtimeInputContextSuffix = BuildImplementedInterfaceSuffix(
             fungeTypes.IFungeInputContext is not null ? "global::Esolang.Funge.IFungeInputContext" : null);
         var runtimeOutputContextSuffix = BuildImplementedInterfaceSuffix(
@@ -498,7 +499,7 @@ partial class MethodGenerator
                     }
                     public void Push(int value) => _ip.StackStack.Push(value);
                     public int Pop() => _ip.StackStack.Pop();
-                    public int Peek() => _ip.StackStack.TOSS.Count > 0 ? _ip.StackStack.TOSS.Peek() : 0;
+                    public int Peek() => _ip.StackStack.Peek();
                     public int InstructionPointerId => _ip.Id;
                     public int StackDepth => _ip.StackStack.TOSS.Count;
                     public (int X, int Y, int Z) PopVector()
@@ -535,6 +536,10 @@ partial class MethodGenerator
                         => _ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0 ? semStack.Pop() : null;
                     public {{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>? PeekSemantic(char letter)
                         => _ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0 ? semStack.Peek() : null;
+                    public bool HoverMode { get => _ip.HoverMode; set => _ip.HoverMode = value; }
+                    public bool InvertMode { get => _ip.InvertMode; set => _ip.InvertMode = value; }
+                    public bool QueueMode { get => _ip.QueueMode; set => _ip.QueueMode = value; }
+                    public bool SwitchMode { get => _ip.SwitchMode; set => _ip.SwitchMode = value; }
                     public void Reflect() => _ip.Delta = (-_ip.Delta.X, -_ip.Delta.Y, -_ip.Delta.Z);
                 }
 
@@ -623,28 +628,67 @@ partial class MethodGenerator
         {{runtimeRandomSource}}
                 private sealed class RuntimeStackStack
                 {
-                    private readonly {{Names.LinkedList}}<{{Names.Stack}}<int>> _stacks = new {{Names.LinkedList}}<{{Names.Stack}}<int>>();
-                    internal RuntimeStackStack() => _stacks.AddFirst(new {{Names.Stack}}<int>());
-                    internal RuntimeStackStack({{Names.LinkedList}}<{{Names.Stack}}<int>> stacks)
+                    private readonly {{Names.LinkedList}}<{{Names.LinkedList}}<int>> _stacks = new {{Names.LinkedList}}<{{Names.LinkedList}}<int>>();
+                    internal RuntimeStackStack() => _stacks.AddFirst(new {{Names.LinkedList}}<int>());
+                    internal RuntimeStackStack({{Names.LinkedList}}<{{Names.LinkedList}}<int>> stacks, bool invertMode, bool queueMode)
                     {
                         foreach (var stack in stacks)
-                            _stacks.AddLast(new {{Names.Stack}}<int>(stack.Reverse()));
+                            _stacks.AddLast(new {{Names.LinkedList}}<int>(stack));
+                        InvertMode = invertMode;
+                        QueueMode = queueMode;
                     }
-                    internal {{Names.Stack}}<int> TOSS => _stacks.First!.Value;
-                    internal {{Names.Stack}}<int> SOSS => _stacks.First!.Next!.Value;
+                    internal bool InvertMode;
+                    internal bool QueueMode;
+                    internal {{Names.LinkedList}}<int> TOSS => _stacks.First!.Value;
+                    internal {{Names.LinkedList}}<int> SOSS => _stacks.First!.Next!.Value;
                     internal bool HasSOSS => _stacks.Count >= 2;
                     internal int StackCount => _stacks.Count;
-                    internal {{Names.IEnumerable}}<{{Names.Stack}}<int>> AllStacks => _stacks;
-                    internal void Push(int value) => TOSS.Push(value);
-                    internal int Pop() => TOSS.Count > 0 ? TOSS.Pop() : 0;
+                    internal {{Names.IEnumerable}}<{{Names.LinkedList}}<int>> AllStacks => _stacks;
+                    internal void Push(int value)
+                    {
+                        if (InvertMode) TOSS.AddLast(value);
+                        else TOSS.AddFirst(value);
+                    }
+                    internal int Pop()
+                    {
+                        var toss = TOSS;
+                        if (toss.Count == 0) return 0;
+                        if (QueueMode)
+                        {
+                            var value = toss.Last!.Value;
+                            toss.RemoveLast();
+                            return value;
+                        }
+                        else
+                        {
+                            var value = toss.First!.Value;
+                            toss.RemoveFirst();
+                            return value;
+                        }
+                    }
+                    internal int Peek()
+                    {
+                        var toss = TOSS;
+                        if (toss.Count == 0) return 0;
+                        return QueueMode ? toss.Last!.Value : toss.First!.Value;
+                    }
+                    internal void PushSoss(int value) => SOSS.AddFirst(value);
+                    internal int PopSoss()
+                    {
+                        var soss = SOSS;
+                        if (soss.Count == 0) return 0;
+                        var value = soss.First!.Value;
+                        soss.RemoveFirst();
+                        return value;
+                    }
                     internal void ClearToss() => TOSS.Clear();
-                    internal void PushNewStack() => _stacks.AddFirst(new {{Names.Stack}}<int>());
+                    internal void PushNewStack() => _stacks.AddFirst(new {{Names.LinkedList}}<int>());
                     internal void PopCurrentStack()
                     {
                         if (_stacks.Count > 1)
                             _stacks.RemoveFirst();
                     }
-                    internal RuntimeStackStack Clone() => new RuntimeStackStack(_stacks);
+                    internal RuntimeStackStack Clone() => new RuntimeStackStack(_stacks, InvertMode, QueueMode);
                 }
 
                 private sealed class RuntimeIp
@@ -657,13 +701,19 @@ partial class MethodGenerator
                     internal RuntimeStackStack StackStack;
                     internal bool StringMode;
                     internal bool IsStopped;
+                    internal bool HoverMode;
+                    internal bool InvertMode { get => StackStack.InvertMode; set => StackStack.InvertMode = value; }
+                    internal bool QueueMode { get => StackStack.QueueMode; set => StackStack.QueueMode = value; }
+                    internal bool SwitchMode;
+                    internal void ApplyCardinalDirection((int X, int Y, int Z) dir)
+                        => Delta = HoverMode ? (Delta.X + dir.X, Delta.Y + dir.Y, Delta.Z + dir.Z) : dir;
         {{(fingerprintSupport ? $$"""
                     internal {{Names.Dictionary}}<char, {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>> Semantics = new {{Names.Dictionary}}<char, {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>>();
         """
         : "")}}
                     internal RuntimeIp CreateChild(int newId)
                     {
-                        var child = new RuntimeIp(newId) { Position = Position, Delta = (-Delta.X, -Delta.Y, -Delta.Z), Offset = Offset, StackStack = StackStack.Clone(), StringMode = StringMode };
+                        var child = new RuntimeIp(newId) { Position = Position, Delta = (-Delta.X, -Delta.Y, -Delta.Z), Offset = Offset, StackStack = StackStack.Clone(), StringMode = StringMode, HoverMode = HoverMode, SwitchMode = SwitchMode };
         {{(fingerprintSupport ? $$"""
                         foreach (var __kvp in Semantics)
                             child.Semantics[__kvp.Key] = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>(__kvp.Value.Reverse());
@@ -802,13 +852,22 @@ partial class MethodGenerator
                         }
                         items.Add(0);
 
-                        for (int i = items.Count - 1; i >= 0; i--) ip.StackStack.Push(items[i]);
                         if (c > 0)
                         {
-                            var snapshot = ip.StackStack.TOSS.ToArray();
-                            int picked = c <= snapshot.Length ? snapshot[c - 1] : 0;
-                            for (int i = 0; i < items.Count; i++) ip.StackStack.Pop();
+                            int picked;
+                            if (c <= items.Count)
+                                picked = items[c - 1];
+                            else
+                            {
+                                var existing = ip.StackStack.TOSS.ToArray();
+                                int idx = c - items.Count - 1;
+                                picked = idx < existing.Length ? existing[idx] : 0;
+                            }
                             ip.StackStack.Push(picked);
+                        }
+                        else
+                        {
+                            for (int i = items.Count - 1; i >= 0; i--) ip.StackStack.Push(items[i]);
                         }
                     }
 
@@ -903,6 +962,22 @@ partial class MethodGenerator
                         } catch {
                             return -1;
                         }
+                    }
+
+                    void TrySwitchBracket(RuntimeIp ip, int cell, int? overrideCell)
+                    {
+                        if (!ip.SwitchMode || overrideCell != null) return;
+                        int switched = cell switch
+                        {
+                            '[' => ']',
+                            ']' => '[',
+                            '{' => '}',
+                            '}' => '{',
+                            '(' => ')',
+                            ')' => '(',
+                            _ => cell
+                        };
+                        SetCell(ip.Position.X, ip.Position.Y, ip.Position.Z, switched);
                     }
 
                     var ips = new {{Names.LinkedList}}<RuntimeIp>();
@@ -1028,22 +1103,22 @@ partial class MethodGenerator
                                 ip.StackStack.Push(cell - 'a' + 10);
                                 break;
                             case '>':
-                                ip.Delta = (1, 0, 0);
+                                ip.ApplyCardinalDirection((1, 0, 0));
                                 break;
                             case '<':
-                                ip.Delta = (-1, 0, 0);
+                                ip.ApplyCardinalDirection((-1, 0, 0));
                                 break;
                             case '^':
-                                ip.Delta = (0, -1, 0);
+                                ip.ApplyCardinalDirection((0, -1, 0));
                                 break;
                             case 'v':
-                                ip.Delta = (0, 1, 0);
+                                ip.ApplyCardinalDirection((0, 1, 0));
                                 break;
                             case 'h':
-                                ip.Delta = (0, 0, -1);
+                                ip.ApplyCardinalDirection((0, 0, -1));
                                 break;
                             case 'l':
-                                ip.Delta = (0, 0, 1);
+                                ip.ApplyCardinalDirection((0, 0, 1));
                                 break;
                             case '?':
                                 switch (rng.NextUInt32(6))
@@ -1071,25 +1146,27 @@ partial class MethodGenerator
                             case 'm':
                                 {
                                     int v = ip.StackStack.Pop();
-                                    ip.Delta = v == 0 ? (0, 0, 1) : (0, 0, -1);
+                                    ip.ApplyCardinalDirection(v == 0 ? (0, 0, 1) : (0, 0, -1));
                                     break;
                                 }
                             case '_':
                                 {
                                     int v = ip.StackStack.Pop();
-                                    ip.Delta = v == 0 ? (1, 0, 0) : (-1, 0, 0);
+                                    ip.ApplyCardinalDirection(v == 0 ? (1, 0, 0) : (-1, 0, 0));
                                     break;
                                 }
                             case '|':
                                 {
                                     int v = ip.StackStack.Pop();
-                                    ip.Delta = v == 0 ? (0, 1, 0) : (0, -1, 0);
+                                    ip.ApplyCardinalDirection(v == 0 ? (0, 1, 0) : (0, -1, 0));
                                     break;
                                 }
                             case '[':
+                                TrySwitchBracket(ip, cell, overrideCell);
                                 ip.Delta = (ip.Delta.Y, -ip.Delta.X, 0);
                                 break;
                             case ']':
+                                TrySwitchBracket(ip, cell, overrideCell);
                                 ip.Delta = (-ip.Delta.Y, ip.Delta.X, 0);
                                 break;
                             case 'r':
@@ -1276,6 +1353,7 @@ partial class MethodGenerator
                                 }
                             case '{':
                                 {
+                                    TrySwitchBracket(ip, cell, overrideCell);
                                     int n = ip.StackStack.Pop();
                                     var items = new {{Names.List}}<int>();
                                     if (n > 0)
@@ -1290,16 +1368,16 @@ partial class MethodGenerator
                                             ip.StackStack.Push(items[i]);
                                     else if (n < 0) 
                                     {
-                                        var soss = ip.StackStack.SOSS;
-                                        if (soss != null)
+                                        if (ip.StackStack.HasSOSS)
                                             for (int i = 0; i < -n; i++)
-                                                soss.Push(0);
+                                                ip.StackStack.PushSoss(0);
                                     }
                                     ip.Offset = Advance(ip.Position, ip.Delta);
                                     break;
                                 }
                             case '}':
                                 {
+                                    TrySwitchBracket(ip, cell, overrideCell);
                                     int n = ip.StackStack.Pop();
                                     if (!ip.StackStack.HasSOSS) { ip.Delta = (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z); break; }
                                     var items = new {{Names.List}}<int>();
@@ -1319,9 +1397,8 @@ partial class MethodGenerator
                                         ip.Delta = (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z);
                                         break;
                                     }
-                                    var soss = ip.StackStack.SOSS!;
-                                    if (n > 0) for (int i = 0; i < n; i++) ip.StackStack.Push(soss.Count > 0 ? soss.Pop() : 0);
-                                    else if (n < 0) for (int i = 0; i < -n; i++) soss.Push(ip.StackStack.Pop());
+                                    if (n > 0) for (int i = 0; i < n; i++) ip.StackStack.Push(ip.StackStack.PopSoss());
+                                    else if (n < 0) for (int i = 0; i < -n; i++) ip.StackStack.PushSoss(ip.StackStack.Pop());
                                     break;
                                 }
                             case 'y':
@@ -1333,11 +1410,13 @@ partial class MethodGenerator
                                 }
                             case '(':
                                  {
+                                     TrySwitchBracket(ip, cell, overrideCell);
                                      {{fingerprintLoadCaseBody}}
                                      break;
                                  }
                              case ')':
                                  {
+                                     TrySwitchBracket(ip, cell, overrideCell);
                                      {{fingerprintUnloadCaseBody}}
                                      break;
                                  }

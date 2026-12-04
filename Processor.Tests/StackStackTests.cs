@@ -21,12 +21,12 @@ public class StackStackTests
         ss.PushNewStack();
         ss.Push(2);
 
-        await Assert.That(ss.TOSS.Peek()).IsEqualTo(2);
+        await Assert.That(ss.Peek()).IsEqualTo(2);
         await Assert.That(ss.HasSOSS).IsTrue();
         await Assert.That(ss.StackCount).IsEqualTo(2);
 
         ss.PopCurrentStack();
-        await Assert.That(ss.TOSS.Peek()).IsEqualTo(1);
+        await Assert.That(ss.Peek()).IsEqualTo(1);
         await Assert.That(ss.HasSOSS).IsFalse();
         await Assert.That(ss.StackCount).IsEqualTo(1);
     }
@@ -43,6 +43,24 @@ public class StackStackTests
         await Assert.That(clone.Pop()).IsEqualTo(2);
 
         // Ensure original is unaffected
-        await Assert.That(ss.TOSS.Peek()).IsEqualTo(2);
+        await Assert.That(ss.Peek()).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task InvertAndQueueModes_AlterPushPopEndsAndClonePreservesModes()
+    {
+        var ss = new StackStack { InvertMode = true };
+        ss.Push(1);
+        ss.Push(2);
+        ss.Push(3);
+        await Assert.That(ss.Peek()).IsEqualTo(1);
+
+        ss.QueueMode = true;
+        var clone = ss.Clone();
+        await Assert.That(clone.InvertMode).IsTrue();
+        await Assert.That(clone.QueueMode).IsTrue();
+        await Assert.That(clone.Pop()).IsEqualTo(3);
+        await Assert.That(clone.Pop()).IsEqualTo(2);
+        await Assert.That(clone.Pop()).IsEqualTo(1);
     }
 }

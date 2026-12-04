@@ -18,6 +18,7 @@ using Esolang.Funge.Fingerprints.Imth;
 using Esolang.Funge.Fingerprints.Indv;
 using Esolang.Funge.Fingerprints.Jstr;
 using Esolang.Funge.Fingerprints.Long;
+using Esolang.Funge.Fingerprints.Mode;
 using Esolang.Funge.Fingerprints.Modu;
 using Esolang.Funge.Fingerprints.Orth;
 using Esolang.Funge.Fingerprints.Rand;
@@ -82,6 +83,7 @@ class FingerprintsOptions : IEnumerable<IOptionAndMakeFingerprintPair>
         yield return Indv;
         yield return Jstr;
         yield return Long;
+        yield return Mode;
         yield return Modu;
         yield return Orth;
         yield return Rand;
@@ -284,6 +286,14 @@ class FingerprintsOptions : IEnumerable<IOptionAndMakeFingerprintPair>
     {
         Description = "Enable the ORTH fingerprint (0x4F525448): orthogonal easement A E G O P S V W X Y Z.",
     }, _ => new OrthogonalFingerprint());
+
+    /// <summary>
+    /// Enable the MODE fingerprint (0x4D4F4445): standard execution modes H I Q S.
+    /// </summary>
+    readonly Pair Mode = new(new(name: "--fingerprint-mode")
+    {
+        Description = "Enable the MODE fingerprint (0x4D4F4445): standard execution modes H I Q S.",
+    }, _ => new ModeFingerprint());
 
     /// <summary>
     /// Enable the REFC fingerprint (0x52454643): referenced cells D R.

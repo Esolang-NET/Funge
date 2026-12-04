@@ -41,6 +41,7 @@
     <ProjectReference Include="../Fingerprints.Indv/Esolang.Funge.Fingerprints.Indv.csproj" />
     <ProjectReference Include="../Fingerprints.Jstr/Esolang.Funge.Fingerprints.Jstr.csproj" />
     <ProjectReference Include="../Fingerprints.Long/Esolang.Funge.Fingerprints.Long.csproj" />
+    <ProjectReference Include="../Fingerprints.Mode/Esolang.Funge.Fingerprints.Mode.csproj" />
     <ProjectReference Include="../Fingerprints.Modu/Esolang.Funge.Fingerprints.Modu.csproj" />
     <ProjectReference Include="../Fingerprints.Orth/Esolang.Funge.Fingerprints.Orth.csproj" />
     <ProjectReference Include="../Fingerprints.Rand/Esolang.Funge.Fingerprints.Rand.csproj" />

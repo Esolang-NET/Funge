@@ -151,6 +151,91 @@ jobs:
 
           dotnet tool uninstall dotnet-funge
 
+      - name: Generator Package E2E (pack/build/run)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .artifacts/generator-e2e
+          mkdir -p .artifacts/generator-e2e/feed .artifacts/generator-e2e/app
+
+          dotnet pack Generator/Esolang.Funge.Generator.csproj -o .artifacts/generator-e2e/feed
+          dotnet pack Abstractions/Esolang.Funge.Abstractions.csproj -o .artifacts/generator-e2e/feed
+          dotnet pack Fingerprints.Mode/Esolang.Funge.Fingerprints.Mode.csproj -o .artifacts/generator-e2e/feed
+
+          nupkg_path=$(find .artifacts/generator-e2e/feed -maxdepth 1 -type f -name "Esolang.Funge.Generator.*.nupkg" ! -name "*.snupkg" | head -n 1)
+          if [ -z "$nupkg_path" ]; then
+            echo "Failed to find Esolang.Funge.Generator nupkg in .artifacts/generator-e2e/feed"
+            exit 1
+          fi
+          nupkg_name=$(basename "$nupkg_path")
+          pkg_version=${nupkg_name#Esolang.Funge.Generator.}
+          pkg_version=${pkg_version%.nupkg}
+          echo "Detected generator package version: $pkg_version"
+
+          cp samples/Generator.UseConsole/Programs/hello.b98 .artifacts/generator-e2e/app/hello.b98
+
+          printf '<Project />\n' > .artifacts/generator-e2e/Directory.Build.props
+          printf '<Project />\n' > .artifacts/generator-e2e/Directory.Build.targets
+
+          cat <<'EOF' > .artifacts/generator-e2e/nuget.config
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local-feed" value="feed" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+          </configuration>
+          EOF
+
+          cat <<EOF > .artifacts/generator-e2e/app/GeneratorE2E.csproj
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net11.0</TargetFramework>
+              <Nullable>enable</Nullable>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Esolang.Funge.Generator" Version="${pkg_version}" PrivateAssets="all" />
+              <PackageReference Include="Esolang.Funge.Fingerprints.Mode" Version="${pkg_version}" />
+            </ItemGroup>
+            <ItemGroup>
+              <FungeSource Include="hello.b98" />
+            </ItemGroup>
+          </Project>
+          EOF
+
+          cat <<'EOF' > .artifacts/generator-e2e/app/Program.cs
+          using Esolang.Funge;
+          using Esolang.Funge.Fingerprints.Mode;
+
+          var hello = FungeProbe.HelloWorld().TrimEnd();
+          var queue = FungeProbe.QueueMode().TrimEnd();
+          Console.Write($"{hello}|{queue}");
+
+          partial class FungeProbe
+          {
+              public static IEnumerable<IFingerprint> GetFingerprints() => [new ModeFingerprint()];
+
+              [GenerateFungeMethod("hello.b98")]
+              public static partial string HelloWorld();
+
+              [GenerateFungeMethod(InlineSource = "\"EDOM\"4($$123Q...@", FingerprintsProvider = "GetFingerprints")]
+              public static partial string QueueMode();
+          }
+          EOF
+
+          (
+            cd .artifacts/generator-e2e/app
+            dotnet restore GeneratorE2E.csproj --configfile ../nuget.config --packages ../packages
+            dotnet build GeneratorE2E.csproj --no-restore --no-incremental
+            output=$(dotnet run --project GeneratorE2E.csproj --no-build)
+            echo "$output"
+            test "$output" = "Hello, World!|1 2 3"
+          )
+
       - name: Pack
         if: ${{ matrix.os == 'ubuntu-latest' }}
         run: |

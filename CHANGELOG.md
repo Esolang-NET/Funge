@@ -6,6 +6,18 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-04
+
+### Added
+
+- `Esolang.Funge.Abstractions` / `Esolang.Funge.Processor` / `Esolang.Funge.Generator`: added `IFungeModeContext` and wired per-IP standard Funge-98 execution modes (`HoverMode`, `InvertMode`, `QueueMode`, `SwitchMode`) across both Processor and Generator runtimes (including mode inheritance on `t` split).
+- `Esolang.Funge.Fingerprints.Mode`: new package implementing the `MODE` fingerprint (`0x4D4F4445`) with instructions `H` (hovermode), `I` (invertmode), `Q` (queuemode), and `S` (switchmode), targeting `netstandard2.0`, `netstandard2.1`, `net10.0`, and `net11.0`.
+- `Esolang.Funge.Fingerprints` / `Esolang.Funge.Interpreter`: included `ModeFingerprint` in `StandardFingerprints.CreateAll()` and `CreateSandboxSafe()`, and added `--fingerprint-mode` CLI switch.
+
+### Fixed
+
+- `Esolang.Funge.Processor`: scoped cached fingerprint execution context factories per `InstructionPointer` instead of per `FungeProcessor`, fixing multi-IP (`t`) fingerprint execution.
+
 ## [3.0.0] - 2026-12-04
 
 ### Added
@@ -180,7 +192,9 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v2.0.5...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/Esolang-NET/Funge/compare/v3.0.0...v3.1.0
+[3.0.0]: https://github.com/Esolang-NET/Funge/compare/v2.0.5...v3.0.0
 [2.0.5]: https://github.com/Esolang-NET/Funge/compare/v2.0.4...v2.0.5
 [2.0.4]: https://github.com/Esolang-NET/Funge/compare/v2.0.0...v2.0.4
 [2.0.0]: https://github.com/Esolang-NET/Funge/compare/v1.1.1...v2.0.0
