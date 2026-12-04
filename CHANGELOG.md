@@ -6,6 +6,17 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [2.0.5] - 2026-12-03
+
+### Added
+
+- Added SLSA build provenance attestations (`actions/attest-build-provenance`) for `.nupkg` and `.snupkg` artifacts in the release workflow.
+
+### Changed
+
+- Enabled `ContinuousIntegrationBuild=true` during release builds and packing for reproducible builds.
+- Upgraded GitHub Actions workflow actions (`actions/checkout`, `actions/setup-dotnet`, `actions/upload-artifact`, `actions/download-artifact`).
+
 ## [2.0.4] - 2026-12-02
 
 ### Added
