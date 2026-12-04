@@ -91,6 +91,7 @@ Install all built-in fingerprints at once with the [`Esolang.Funge.Fingerprints`
 | [`INDV`](./Fingerprints.Indv/README.md) | `0x494E4456` | [Esolang.Funge.Fingerprints.Indv](./Fingerprints.Indv/README.md) | ✅ G P V W |
 | [`JSTR`](./Fingerprints.Jstr/README.md) | `0x4A535452` | [Esolang.Funge.Fingerprints.Jstr](./Fingerprints.Jstr/README.md) | ✅ G P |
 | [`LONG`](./Fingerprints.Long/README.md) | `0x4C4F4E47` | [Esolang.Funge.Fingerprints.Long](./Fingerprints.Long/README.md) | ✅ A B D E L M N O P R S Z |
+| [`MODE`](./Fingerprints.Mode/README.md) | `0x4D4F4445` | [Esolang.Funge.Fingerprints.Mode](./Fingerprints.Mode/README.md) | ✅ H I Q S |
 | [`MODU`](./Fingerprints.Modu/README.md) | `0x4D4F4455` | [Esolang.Funge.Fingerprints.Modu](./Fingerprints.Modu/README.md) | ✅ M R U |
 | [`ORTH`](./Fingerprints.Orth/README.md) | `0x4F525448` | [Esolang.Funge.Fingerprints.Orth](./Fingerprints.Orth/README.md) | ✅ A E G O P S V W X Y Z |
 | [`RAND`](./Fingerprints.Rand/README.md) | `0x52414E44` | [Esolang.Funge.Fingerprints.Rand](./Fingerprints.Rand/README.md) | ✅ I M R S T |
@@ -148,6 +149,7 @@ dotnet tool install -g dotnet-funge
 | Use INDV fingerprint (indirect vector access) | Esolang.Funge.Fingerprints.Indv |
 | Use JSTR fingerprint (Jesse van Herk's string extensions) | Esolang.Funge.Fingerprints.Jstr |
 | Use LONG fingerprint (two-cell signed integers) | Esolang.Funge.Fingerprints.Long |
+| Use MODE fingerprint (standard execution modes H/I/Q/S) | Esolang.Funge.Fingerprints.Mode |
 | Use MODU fingerprint (modulo math) | Esolang.Funge.Fingerprints.Modu |
 | Use ORTH fingerprint (orthogonal easement) | Esolang.Funge.Fingerprints.Orth |
 | Use RAND fingerprint (random numbers) | Esolang.Funge.Fingerprints.Rand |
@@ -195,6 +197,7 @@ dotnet tool install -g dotnet-funge
 | [Esolang.Funge.Fingerprints.Indv](./Fingerprints.Indv/README.md) | [![NuGet: Esolang.Funge.Fingerprints.Indv](https://img.shields.io/nuget/v/Esolang.Funge.Fingerprints.Indv?logo=nuget)](https://www.nuget.org/packages/Esolang.Funge.Fingerprints.Indv/) | INDV fingerprint (indirect vector access). |
 | [Esolang.Funge.Fingerprints.Jstr](./Fingerprints.Jstr/README.md) | [![NuGet: Esolang.Funge.Fingerprints.Jstr](https://img.shields.io/nuget/v/Esolang.Funge.Fingerprints.Jstr?logo=nuget)](https://www.nuget.org/packages/Esolang.Funge.Fingerprints.Jstr/) | JSTR fingerprint (Jesse van Herk's string extensions). |
 | [Esolang.Funge.Fingerprints.Long](./Fingerprints.Long/README.md) | [![NuGet: Esolang.Funge.Fingerprints.Long](https://img.shields.io/nuget/v/Esolang.Funge.Fingerprints.Long?logo=nuget)](https://www.nuget.org/packages/Esolang.Funge.Fingerprints.Long/) | LONG fingerprint (two-cell signed integers). |
+| [Esolang.Funge.Fingerprints.Mode](./Fingerprints.Mode/README.md) | [![NuGet: Esolang.Funge.Fingerprints.Mode](https://img.shields.io/nuget/v/Esolang.Funge.Fingerprints.Mode?logo=nuget)](https://www.nuget.org/packages/Esolang.Funge.Fingerprints.Mode/) | MODE fingerprint (standard execution modes H/I/Q/S). |
 | [Esolang.Funge.Fingerprints.Modu](./Fingerprints.Modu/README.md) | [![NuGet: Esolang.Funge.Fingerprints.Modu](https://img.shields.io/nuget/v/Esolang.Funge.Fingerprints.Modu?logo=nuget)](https://www.nuget.org/packages/Esolang.Funge.Fingerprints.Modu/) | MODU fingerprint (modulo math). |
 | [Esolang.Funge.Fingerprints.Orth](./Fingerprints.Orth/README.md) | [![NuGet: Esolang.Funge.Fingerprints.Orth](https://img.shields.io/nuget/v/Esolang.Funge.Fingerprints.Orth?logo=nuget)](https://www.nuget.org/packages/Esolang.Funge.Fingerprints.Orth/) | ORTH fingerprint (orthogonal easement). |
 | [Esolang.Funge.Fingerprints.Rand](./Fingerprints.Rand/README.md) | [![NuGet: Esolang.Funge.Fingerprints.Rand](https://img.shields.io/nuget/v/Esolang.Funge.Fingerprints.Rand?logo=nuget)](https://www.nuget.org/packages/Esolang.Funge.Fingerprints.Rand/) | RAND fingerprint (random numbers). |
@@ -219,7 +222,7 @@ dotnet tool install -g dotnet-funge
 | Esolang.Funge.Processor | net10.0, net11.0 |
 | Esolang.Funge.Abstractions | netstandard2.0, netstandard2.1, net10.0, net11.0 |
 | Esolang.Funge.Fingerprints | netstandard2.0, netstandard2.1, net10.0, net11.0 |
-| Esolang.Funge.Fingerprints.* (all 35 fingerprint packages) | netstandard2.0, netstandard2.1, net10.0, net11.0 |
+| Esolang.Funge.Fingerprints.* (all 36 fingerprint packages) | netstandard2.0, netstandard2.1, net10.0, net11.0 |
 | dotnet-funge | net11.0 |
 
 ## Changelog

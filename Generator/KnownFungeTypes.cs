@@ -18,4 +18,5 @@ readonly struct KnownFungeTypes(Compilation compilation)
     public INamedTypeSymbol? IFungeRandomContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeRandomContext");
     public INamedTypeSymbol? IFungePositionContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungePositionContext");
     public INamedTypeSymbol? IFungeSemanticsContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeSemanticsContext");
+    public INamedTypeSymbol? IFungeModeContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeModeContext");
 }

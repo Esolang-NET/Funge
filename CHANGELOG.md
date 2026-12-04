@@ -6,6 +6,18 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-04
+
+### Added
+
+- `Esolang.Funge.Abstractions` / `Esolang.Funge.Processor` / `Esolang.Funge.Generator`: added `IFungeModeContext` and wired per-IP standard Funge-98 execution modes (`HoverMode`, `InvertMode`, `QueueMode`, `SwitchMode`) across both Processor and Generator runtimes (including mode inheritance on `t` split).
+- `Esolang.Funge.Fingerprints.Mode`: new package implementing the `MODE` fingerprint (`0x4D4F4445`) with instructions `H` (hovermode), `I` (invertmode), `Q` (queuemode), and `S` (switchmode), targeting `netstandard2.0`, `netstandard2.1`, `net10.0`, and `net11.0`.
+- `Esolang.Funge.Fingerprints` / `Esolang.Funge.Interpreter`: included `ModeFingerprint` in `StandardFingerprints.CreateAll()` and `CreateSandboxSafe()`, and added `--fingerprint-mode` CLI switch.
+
+### Fixed
+
+- `Esolang.Funge.Processor`: scoped cached fingerprint execution context factories per `InstructionPointer` instead of per `FungeProcessor`, fixing multi-IP (`t`) fingerprint execution.
+
 ## [3.0.0] - 2026-12-04
 
 ### Added

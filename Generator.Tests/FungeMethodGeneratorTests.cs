@@ -3509,6 +3509,70 @@ public class FungeMethodGeneratorTests
             throw;
         }
     }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task FingerprintsProvider_Functional_ModeCapability_SupportsHoverInvertQueueAndSwitchModes(CancellationToken CancellationToken)
+    {
+        var source = """"
+            using Esolang.Funge;
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace TestProject;
+
+            public partial class TestClass
+            {
+                public static IEnumerable<IFingerprint> GetFingerprints() => new IFingerprint[] { new TestModeFingerprint() };
+
+                [GenerateFungeMethod(InlineSource = "\"EDOM\"4($$123Q...@", FingerprintsProvider = "GetFingerprints")]
+                public static partial string RunQueue(CancellationToken ct);
+
+                [GenerateFungeMethod(InlineSource = "\"EDOM\"4($$Hv\n            ^9.@", FingerprintsProvider = "GetFingerprints")]
+                public static partial string RunHover(CancellationToken ct);
+
+                [GenerateFungeMethod(InlineSource = "\"EDOM\"4($$S0{0}c00g,e00g,@", FingerprintsProvider = "GetFingerprints")]
+                public static partial string RunSwitch(CancellationToken ct);
+
+                sealed class TestModeFingerprint : IFingerprint
+                {
+                    public int Handprint => FingerprintHandprint.Compute("MODE");
+                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; } =
+                        new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                        {
+                            ['H'] = ctx => { if (ctx is IFungeModeContext m) m.HoverMode = !m.HoverMode; else ctx.Reflect(); return default; },
+                            ['I'] = ctx => { if (ctx is IFungeModeContext m) m.InvertMode = !m.InvertMode; else ctx.Reflect(); return default; },
+                            ['Q'] = ctx => { if (ctx is IFungeModeContext m) m.QueueMode = !m.QueueMode; else ctx.Reflect(); return default; },
+                            ['S'] = ctx => { if (ctx is IFungeModeContext m) m.SwitchMode = !m.SwitchMode; else ctx.Reflect(); return default; },
+                        };
+                }
+            }
+            """";
+        RunGeneratorsAndUpdateCompilation(source, out var comp, out var diag, cancellationToken: CancellationToken);
+        try
+        {
+            AssertNoErrors(diag, comp);
+
+            var asm = await EmitAsync(comp, CancellationToken);
+            await Task.Factory.StartNew(async () =>
+            {
+                var t = asm.GetType("TestProject.TestClass")!;
+                var queue = (string?)t.GetMethod("RunQueue")!.Invoke(null, [CancellationToken]);
+                var hover = (string?)t.GetMethod("RunHover")!.Invoke(null, [CancellationToken]);
+                var sw = (string?)t.GetMethod("RunSwitch")!.Invoke(null, [CancellationToken]);
+                await Assert.That(queue).IsEqualTo("1 2 3 ");
+                await Assert.That(hover).IsEqualTo("9 ");
+                await Assert.That(sw).IsEqualTo("}{");
+            }, CancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+        }
+        catch (Exception e) when (e is AssertionException or TargetInvocationException)
+        {
+            LogDiagnostics(diag, comp, CancellationToken);
+            throw;
+        }
+    }
 }
 
 /// <summary>Fake AdditionalText for testing.</summary>

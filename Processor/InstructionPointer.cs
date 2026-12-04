@@ -29,6 +29,36 @@ sealed partial class InstructionPointer
     /// <summary>Gets or sets whether this IP has been stopped (by <c>@</c>).</summary>
     public bool IsStopped { get; set; }
 
+    /// <summary>Gets or sets whether hovermode (<c>MODE</c> <c>H</c>) is active for this IP.</summary>
+    public bool HoverMode { get; set; }
+
+    /// <summary>Gets or sets whether invertmode (<c>MODE</c> <c>I</c>) is active for this IP.</summary>
+    public bool InvertMode
+    {
+        get => StackStack.InvertMode;
+        set => StackStack.InvertMode = value;
+    }
+
+    /// <summary>Gets or sets whether queuemode (<c>MODE</c> <c>Q</c>) is active for this IP.</summary>
+    public bool QueueMode
+    {
+        get => StackStack.QueueMode;
+        set => StackStack.QueueMode = value;
+    }
+
+    /// <summary>Gets or sets whether switchmode (<c>MODE</c> <c>S</c>) is active for this IP.</summary>
+    public bool SwitchMode { get; set; }
+
+    /// <summary>Gets or sets the cached fingerprint execution context factory for this IP.</summary>
+    public FungeFingerprintExecutionContextFactory? ExecutionContextFactory { get; set; }
+
+    /// <summary>
+    /// Applies a cardinal direction instruction to <see cref="Delta"/>, adding when <see cref="HoverMode"/> is active
+    /// or replacing otherwise.
+    /// </summary>
+    public void ApplyCardinalDirection(FungeVector direction)
+        => Delta = HoverMode ? Delta + direction : direction;
+
     /// <summary>
     /// Gets or sets whether the current instruction requested suppressing the post-tick advance.
     /// </summary>
@@ -53,7 +83,7 @@ sealed partial class InstructionPointer
     /// <summary>
     /// Creates a child IP for the <c>t</c> (Split) instruction.
     /// The child shares the same position, a deep copy of the stack stack,
-    /// and a reflected delta. Loaded fingerprint semantics are also deep-copied.
+    /// and a reflected delta. Loaded fingerprint semantics and execution modes are also deep-copied.
     /// </summary>
     /// <param name="newId">Unique ID for the new child IP.</param>
     /// <returns>The new child IP.</returns>
@@ -65,6 +95,8 @@ sealed partial class InstructionPointer
             Delta = Delta.Reflect(),
             Offset = Offset,
             StringMode = StringMode,
+            HoverMode = HoverMode,
+            SwitchMode = SwitchMode,
         };
         foreach (var (letter, stack) in Semantics)
             child.Semantics[letter] = new Stack<FingerprintInstruction>(stack.Reverse());
