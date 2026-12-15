@@ -52,6 +52,12 @@ public sealed class FungeSpace
     }
 
     /// <summary>
+    /// Gets the number of stored (non-space) cells. Unset and space cells
+    /// are not stored and do not count.
+    /// </summary>
+    public int CellCount => _cells.Count;
+
+    /// <summary>
     /// Ensures the given position is included in the Least Significant Bounding Box
     /// even when the cell value is a space and therefore not explicitly stored.
     /// </summary>

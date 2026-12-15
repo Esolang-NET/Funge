@@ -71,13 +71,22 @@ sealed partial class InstructionPointer
     /// </summary>
     public Dictionary<char, Stack<FingerprintInstruction>> Semantics { get; } = [];
 
-    /// <summary>Initializes an IP with the given ID and a new empty stack stack.</summary>
-    public InstructionPointer(int id) : this(id, new StackStack()) { }
+    /// <summary>
+    /// Per-fingerprint-instruction operation budget shared by all IPs of a
+    /// run; charged by context stack/space operations during fingerprint
+    /// dispatch.
+    /// </summary>
+    public InstructionOperationBudget OperationBudget { get; }
 
-    InstructionPointer(int id, StackStack stackStack)
+    /// <summary>Initializes an IP with the given ID and a new empty stack stack.</summary>
+    public InstructionPointer(int id, StackCellQuota? quota = null, InstructionOperationBudget? budget = null)
+        : this(id, new StackStack(quota), budget) { }
+
+    InstructionPointer(int id, StackStack stackStack, InstructionOperationBudget? budget = null)
     {
         Id = id;
         StackStack = stackStack;
+        OperationBudget = budget ?? new InstructionOperationBudget(null);
     }
 
     /// <summary>
@@ -89,7 +98,7 @@ sealed partial class InstructionPointer
     /// <returns>The new child IP.</returns>
     public InstructionPointer CreateChild(int newId)
     {
-        var child = new InstructionPointer(newId, StackStack.Clone())
+        var child = new InstructionPointer(newId, StackStack.Clone(), OperationBudget)
         {
             Position = Position,
             Delta = Delta.Reflect(),

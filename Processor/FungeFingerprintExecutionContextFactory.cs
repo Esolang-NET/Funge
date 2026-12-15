@@ -28,7 +28,8 @@ record FungeFingerprintExecutionContextFactory(IFungeExecutionContext ExecutionC
     /// <param name="random"></param>
     /// <param name="disabledOutput"></param>
     /// <param name="disabledInput"></param>
-    public FungeFingerprintExecutionContextFactory(InstructionPointer ip, FungeSpace space, FungeRandomSource random, bool disabledOutput = false, bool disabledInput = false) : this(ip, ip, ip, ip, new FungeStackContext(space), ip, random, ip, ip, ip, disabledOutput, disabledInput) { }
+    /// <param name="maxSpaceCells">Optional stored-cell limit enforced on fingerprint space writes.</param>
+    public FungeFingerprintExecutionContextFactory(InstructionPointer ip, FungeSpace space, FungeRandomSource random, bool disabledOutput = false, bool disabledInput = false, int? maxSpaceCells = null) : this(ip, ip, ip, ip, new FungeStackContext(space, maxSpaceCells: maxSpaceCells, budget: ip.OperationBudget), ip, random, ip, ip, ip, disabledOutput, disabledInput) { }
 
     /// <summary>
     /// Creates a new instance of <see cref="FungeFingerprintExecutionContext"/> with the specified function and the contexts/settings provided to this factory.

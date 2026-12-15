@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.esolang-net/funge-mcp",
+  "title": "Funge-98 (Esolang-NET)",
+  "description": "Run Funge-98 programs from AI agents via a bounded funge_run MCP tool.",
+  "version": "3.2.0",
+  "repository": {
+    "url": "https://github.com/Esolang-NET/Funge",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "nuget",
+      "registryBaseUrl": "https://api.nuget.org",
+      "identifier": "dotnet-funge-mcp",
+      "version": "3.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [],
+      "environmentVariables": []
+    }
+  ]
+}

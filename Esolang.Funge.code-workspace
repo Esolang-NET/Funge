@@ -29,6 +29,14 @@
 			"path": "Interpreter.Tests"
 		},
 		{
+			"name": "Esolang.Funge.Interpreter.Mcp",
+			"path": "Interpreter.Mcp"
+		},
+		{
+			"name": "Esolang.Funge.Interpreter.Mcp.Tests",
+			"path": "Interpreter.Mcp.Tests"
+		},
+		{
 			"name": "Esolang.Funge.Parser",
 			"path": "Parser"
 		},
@@ -349,6 +357,8 @@
 			"Generator.Tests": true,
 			"Interpreter": true,
 			"Interpreter.Tests": true,
+			"Interpreter.Mcp": true,
+			"Interpreter.Mcp.Tests": true,
 			"Parser": true,
 			"Parser.Tests": true,
 			"Processor": true,

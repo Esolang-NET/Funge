@@ -23,7 +23,7 @@ public sealed partial class FungeProcessor : IEventProcessor
     public async IAsyncEnumerable<IOEvent> RunAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var ips = new LinkedList<InstructionPointer>();
-        ips.AddFirst(new InstructionPointer(_nextIpId++));
+        ips.AddFirst(new InstructionPointer(_nextIpId++, _stackQuota, _operationBudget));
         var state = new FungeState();
 
         try
@@ -38,14 +38,46 @@ public sealed partial class FungeProcessor : IEventProcessor
 
                     state.SuppressAdvance = false;
                     ip.SuppressAdvanceRequested = false;
-                    await foreach (var ev in ExecuteInstructionAsync(ip, ips, node, state, cancellationToken: cancellationToken))
+                    var cancelled = false;
+                    // Manual enumeration: yield is not allowed inside a
+                    // try/catch, and single-instruction loops surface
+                    // cancellation as OperationCanceledException, which must
+                    // be reported the same way as between-instruction
+                    // cancellation (normal End event).
+                    var enumerator = ExecuteInstructionAsync(ip, ips, node, state, cancellationToken: cancellationToken)
+                        .GetAsyncEnumerator(CancellationToken.None); // token already passed to ExecuteInstructionAsync
+                    try
                     {
-                        yield return ev;
+                        while (true)
+                        {
+                            IOEvent ev;
+                            try
+                            {
+                                if (!await enumerator.MoveNextAsync())
+                                    break;
+                                ev = enumerator.Current;
+                            }
+                            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                            {
+                                cancelled = true;
+                                break;
+                            }
+                            yield return ev;
+                        }
                     }
+                    finally
+                    {
+                        await enumerator.DisposeAsync();
+                    }
+
+                    if (cancelled)
+                        break;
 
                     if (ip.IsStopped || state.Quit)
                     {
                         NotifyInstructionPointerTerminated(ip.Id);
+                        ip.StackStack.ReleaseQuota();
+                        ReleaseSemanticsQuota(ip);
                         ips.Remove(node);
                     }
                     else if (!state.SuppressAdvance && !ip.SuppressAdvanceRequested)
@@ -61,7 +93,10 @@ public sealed partial class FungeProcessor : IEventProcessor
         {
             while (ips.Count > 0)
             {
-                NotifyInstructionPointerTerminated(ips.First!.Value.Id);
+                var remaining = ips.First!.Value;
+                NotifyInstructionPointerTerminated(remaining.Id);
+                remaining.StackStack.ReleaseQuota();
+                ReleaseSemanticsQuota(remaining);
                 ips.RemoveFirst();
             }
         }

@@ -6,6 +6,22 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-15
+
+### Added
+
+- Added `dotnet-funge-mcp` (`Esolang.Funge.Interpreter.Mcp`): a Model Context Protocol (MCP) server over stdio exposing a single `funge_run` tool for one-shot Funge-98 execution with time and output limits, exit-code reporting, and opt-in sandbox-safe fingerprints. The host-touching core instructions (`=`, `i`, `o`) are gated off and `y` exposes no host arguments or environment. It ships as a separate Native AOT dotnet tool package with the `McpServer` package type and `.mcp/server.json`, keeping the MCP SDK out of the `dotnet-funge` CLI binary.
+- `Esolang.Funge.Processor`: added `FungeProcessorOptions` (with a matching `FungeProcessor` constructor overload) grouping command-line arguments, environment variables, fingerprints, input/output switches, and capability gates for the host-touching core instructions: `EnableSystemExecution` (`=`), `EnableFileInput` (`i`), and `EnableFileOutput` (`o`). All gates default to enabled, preserving existing behavior; a gated instruction throws the new `FungeInstructionDisabledException`. The existing parameter-based constructor is unchanged. Note: `new FungeProcessor(space, null)` is ambiguous between the two constructors (CS0121); pass a named argument (`options: null`) or a cast.
+- `Esolang.Funge.Processor`: added resource limits to `FungeProcessorOptions` — `MaxStackCells` (total stack cells across all IPs, including `t` clones and loaded semantics), `MaxSpaceCells` (stored funge-space cells), `MaxInstructionPointers` (`t` split quota), and `MaxCellsPerInstruction` (count operands of `{`, `}`, `u`, `(`, `)`, `j`, `k`, plus a per-fingerprint-instruction context operation budget covering bulk fingerprint loops such as TOYS rectangle copies). All default to `null` (unlimited); exceeding a limit throws the new `FungeResourceLimitException`. Single-instruction loops also check cancellation periodically, so timeouts bound them even without a configured limit. `dotnet-funge-mcp` applies fixed limits (1,000,000 stack cells, 2,000,000 space cells, 10,000 IPs, 1,000,000 cells per instruction) and reports breaches as `runtime_error`.
+- `Esolang.Funge.Parser`: added `FungeSpace.CellCount` (number of stored non-space cells).
+
+### Changed
+
+- `Esolang.Funge.Fingerprints.Fprt`: formats with width over 100,000 or precision over 1,000 now reflect instead of allocating a program-controlled giant string (negative precision previously threw `FormatException`). `Esolang.Funge.Fingerprints.Toys` / `.Jstr` / `.Sets` / `.Subr`: bulk operations sized by a stack-controlled count over 1,000,000 cells now reflect instead of allocating count-sized arrays.
+- `Esolang.Funge.Processor`: `y` capability flags now reflect the `=`/`i`/`o` gates instead of always advertising them as supported.
+
+- `dotnet-funge`: enabled `StripSymbols` for Native AOT tool packages, separating native symbols into a `.dbg` file instead of embedding them in the executable, and excluding symbol files from the publish output so they are not shipped in the RID tool packages. This reduces the linux-x64 executable from about 12.6 MB to about 4.6 MB.
+
 ## [3.1.0] - 2026-12-04
 
 ### Added
@@ -192,7 +208,8 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/Esolang-NET/Funge/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/Esolang-NET/Funge/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/Esolang-NET/Funge/compare/v2.0.5...v3.0.0
 [2.0.5]: https://github.com/Esolang-NET/Funge/compare/v2.0.4...v2.0.5

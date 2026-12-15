@@ -14,6 +14,12 @@ public sealed class JstrFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
+    // Bulk operations size their allocations from stack-controlled counts;
+    // cap them so one instruction cannot allocate unbounded memory before
+    // any host limit applies. Oversized requests reflect.
+    const int MaxBulkCells = 1_000_000;
+
+
     IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
 
     /// <inheritdoc/>
@@ -63,7 +69,7 @@ public sealed class JstrFingerprint(string? name = null) : IFingerprint
             return;
 
         var n = ctx.Pop();
-        if (n < 0)
+        if (n is < 0 or > MaxBulkCells)
         {
             ctx.Reflect();
             return;

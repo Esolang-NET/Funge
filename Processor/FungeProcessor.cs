@@ -15,37 +15,86 @@ namespace Esolang.Funge.Processor;
 /// Fingerprints (<c>(</c>/<c>)</c>) are supported when fingerprint implementations are provided.
 /// Includes Trefunge 3-D direction instructions (<c>h</c>/<c>l</c>/<c>m</c>).
 /// </summary>
-/// <remarks>
-/// Initializes a new <see cref="FungeProcessor"/> with the given program space and optional I/O.
-/// </remarks>
-/// <param name="space">The parsed Funge-98 program space.</param>
-/// <param name="commandLineArguments">Optional command-line arguments exposed by <c>y</c>. Defaults to host process args.</param>
-/// <param name="environmentVariables">Optional environment variable entries (<c>NAME=VALUE</c>) exposed by <c>y</c>. Defaults to host process environment.</param>
-/// <param name="fingerprints">Optional fingerprint implementations to load on demand via <c>(</c>/<c>)</c>.</param>
-/// <param name="enableInput">Whether to enable input operations.</param>
-/// <param name="enableOutput">Whether to enable output operations.</param>
-public sealed partial class FungeProcessor(
-    FungeSpace space,
-    IEnumerable<string>? commandLineArguments = null,
-    IEnumerable<string>? environmentVariables = null,
-    IEnumerable<IFingerprint>? fingerprints = null,
-    bool enableInput = true,
-    bool enableOutput = true)
+public sealed partial class FungeProcessor
 {
-    readonly FungeSpace _space = space;
-    readonly string[] _commandLineArguments = (commandLineArguments ?? Environment.GetCommandLineArgs())
-#pragma warning disable IDE0305 // コレクションの初期化を簡略化します
-            .ToArray();
-#pragma warning restore IDE0305 // コレクションの初期化を簡略化します
-    readonly string[] _environmentVariables = [.. environmentVariables
-             ?? Environment.GetEnvironmentVariables()
-            .Cast<DictionaryEntry>()
-            .Select(static entry => $"{entry.Key}={entry.Value}")];
-    readonly Dictionary<int, IFingerprint> _fingerprintMap = fingerprints is not null
-        ? fingerprints.ToDictionary(static f => f.Handprint)
-        : [];
+    readonly FungeSpace _space;
+    readonly FungeProcessorOptions _options;
+    readonly string[] _commandLineArguments;
+    readonly string[] _environmentVariables;
+    readonly Dictionary<int, IFingerprint> _fingerprintMap;
+    readonly StackCellQuota _stackQuota;
+    readonly InstructionOperationBudget _operationBudget;
     readonly FungeRandomSource _random = new();
     int _nextIpId;
+
+    /// <summary>
+    /// Initializes a new <see cref="FungeProcessor"/> with the given program space and optional I/O.
+    /// All host capability gates (<c>=</c>, <c>i</c>, <c>o</c>) are enabled; use the
+    /// <see cref="FungeProcessorOptions"/> constructor to disable them.
+    /// </summary>
+    /// <param name="space">The parsed Funge-98 program space.</param>
+    /// <param name="commandLineArguments">Optional command-line arguments exposed by <c>y</c>. Defaults to host process args.</param>
+    /// <param name="environmentVariables">Optional environment variable entries (<c>NAME=VALUE</c>) exposed by <c>y</c>. Defaults to host process environment.</param>
+    /// <param name="fingerprints">Optional fingerprint implementations to load on demand via <c>(</c>/<c>)</c>.</param>
+    /// <param name="enableInput">Whether to expose the fingerprint input context (core <c>&amp;</c>/<c>~</c> always yield input events).</param>
+    /// <param name="enableOutput">Whether to expose the fingerprint output context (core <c>.</c>/<c>,</c> always yield output events).</param>
+    /// <remarks>
+    /// Note: <c>new FungeProcessor(space, null)</c> is ambiguous between this
+    /// constructor and the <see cref="FungeProcessorOptions"/> overload
+    /// (CS0121); pass a named argument or a cast to disambiguate.
+    /// </remarks>
+    public FungeProcessor(
+        FungeSpace space,
+        IEnumerable<string>? commandLineArguments = null,
+        IEnumerable<string>? environmentVariables = null,
+        IEnumerable<IFingerprint>? fingerprints = null,
+        bool enableInput = true,
+        bool enableOutput = true)
+        : this(space, new FungeProcessorOptions
+        {
+            CommandLineArguments = commandLineArguments,
+            EnvironmentVariables = environmentVariables,
+            Fingerprints = fingerprints,
+            EnableInput = enableInput,
+            EnableOutput = enableOutput,
+        })
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="FungeProcessor"/> with the given program space and options,
+    /// including capability gates for the host-touching core instructions
+    /// (<c>=</c> system execution, <c>i</c>/<c>o</c> file access).
+    /// </summary>
+    /// <param name="space">The parsed Funge-98 program space.</param>
+    /// <param name="options">Execution options. <see langword="null"/> uses the defaults (all gates enabled, no resource limits).</param>
+    /// <remarks>
+    /// Note: <c>new FungeProcessor(space, null)</c> is ambiguous between this
+    /// constructor and the parameter-based overload (CS0121); pass
+    /// <c>options: null</c> or a cast to disambiguate.
+    /// </remarks>
+    public FungeProcessor(FungeSpace space, FungeProcessorOptions? options)
+    {
+        _space = space;
+        _options = options ?? new FungeProcessorOptions();
+        ValidateLimit(_options.MaxStackCells, nameof(FungeProcessorOptions.MaxStackCells));
+        ValidateLimit(_options.MaxSpaceCells, nameof(FungeProcessorOptions.MaxSpaceCells));
+        ValidateLimit(_options.MaxInstructionPointers, nameof(FungeProcessorOptions.MaxInstructionPointers));
+        ValidateLimit(_options.MaxCellsPerInstruction, nameof(FungeProcessorOptions.MaxCellsPerInstruction));
+        _stackQuota = new StackCellQuota(_options.MaxStackCells);
+        _operationBudget = new InstructionOperationBudget(_options.MaxCellsPerInstruction);
+        _commandLineArguments = (_options.CommandLineArguments ?? Environment.GetCommandLineArgs())
+#pragma warning disable IDE0305 // コレクションの初期化を簡略化します
+                .ToArray();
+#pragma warning restore IDE0305 // コレクションの初期化を簡略化します
+        _environmentVariables = [.. _options.EnvironmentVariables
+                 ?? Environment.GetEnvironmentVariables()
+                .Cast<DictionaryEntry>()
+                .Select(static entry => $"{entry.Key}={entry.Value}")];
+        _fingerprintMap = _options.Fingerprints is not null
+            ? _options.Fingerprints.ToDictionary(static f => f.Handprint)
+            : [];
+    }
 
     void NotifyInstructionPointerCloned(int parentInstructionPointerId, int childInstructionPointerId)
     {
@@ -53,10 +102,46 @@ public sealed partial class FungeProcessor(
             fingerprint.OnInstructionPointerCloned(parentInstructionPointerId, childInstructionPointerId);
     }
 
+    void ReleaseSemanticsQuota(InstructionPointer ip)
+        => _stackQuota.Release(ip.Semantics.Values.Sum(static stack => (long)stack.Count));
+
     void NotifyInstructionPointerTerminated(int instructionPointerId)
     {
         foreach (var fingerprint in _fingerprintMap.Values.OfType<IFungeInstructionPointerLifecycle>())
             fingerprint.OnInstructionPointerTerminated(instructionPointerId);
+    }
+
+    static void ValidateLimit(int? limit, string optionName)
+    {
+        if (limit is <= 0)
+            throw new ArgumentOutOfRangeException(optionName, limit, "Resource limits must be positive when specified.");
+    }
+
+    // Pre-check for count operands of single instructions ({ } u ( ) j k):
+    // a stack-controlled count must not start a loop the limit forbids.
+    void CheckInstructionCount(long count)
+    {
+        if (_options.MaxCellsPerInstruction is { } max && count > max)
+            throw new FungeResourceLimitException(nameof(FungeProcessorOptions.MaxCellsPerInstruction), max);
+    }
+
+    // Periodic cancellation check inside long single-instruction loops, so
+    // timeouts also bound loops when no count limit is configured. Checking
+    // every iteration would measurably slow tight loops; 4096 iterations is
+    // far below any timeout granularity.
+    static void CheckCancellationPeriodic(ref int counter, CancellationToken cancellationToken)
+    {
+        if ((++counter & 0xFFF) == 0)
+            cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    // Space write honoring MaxSpaceCells: only storing a new non-space cell
+    // grows the sparse space.
+    void WriteSpaceCell(FungeVector pos, int value)
+    {
+        if (_options.MaxSpaceCells is { } max && value != ' ' && _space[pos] == ' ' && _space.CellCount >= max)
+            throw new FungeResourceLimitException(nameof(FungeProcessorOptions.MaxSpaceCells), max);
+        _space[pos] = value;
     }
 
     async IAsyncEnumerable<IOEvent> ExecuteInstructionAsync(
@@ -81,8 +166,10 @@ public sealed partial class FungeProcessor(
                 // Funge-98 stringmode treats contiguous spaces SGML-style:
                 // one pushed space, one tick.
                 ip.StackStack.Push(' ');
+                var skipCounter = 0;
                 while (true)
                 {
+                    CheckCancellationPeriodic(ref skipCounter, cancellationToken);
                     var next = _space.Advance(ip.Position, ip.Delta);
                     var nextCell = _space[next];
                     if (nextCell is ' ' or '\t' or '\f' or '\v')
@@ -273,17 +360,26 @@ public sealed partial class FungeProcessor(
             case 'j': // Jump Forward s cells (suppressAdvance: sets position directly)
                 {
                     var s = ip.StackStack.Pop();
+                    CheckInstructionCount(Math.Abs((long)s));
                     var dir = s >= 0 ? ip.Delta : ip.Delta.Reflect();
-                    for (var i = 0; i < Math.Abs(s); i++)
+                    var jumpCounter = 0;
+                    for (long i = 0; i < Math.Abs((long)s); i++)
+                    {
+                        CheckCancellationPeriodic(ref jumpCounter, cancellationToken);
                         ip.Position = _space.Advance(ip.Position, dir);
+                    }
                     state.SuppressAdvance = true;
                     break;
                 }
 
             case ';': // Jump Over: skip until next ;
                 ip.Position = _space.Advance(ip.Position, ip.Delta);
+                var semicolonCounter = 0;
                 while (_space[ip.Position] != ';')
+                {
+                    CheckCancellationPeriodic(ref semicolonCounter, cancellationToken);
                     ip.Position = _space.Advance(ip.Position, ip.Delta);
+                }
                 break;
 
             // ── Character fetch/store ────────────────────────────────────────
@@ -296,7 +392,7 @@ public sealed partial class FungeProcessor(
                 {
                     var val = ip.StackStack.Pop();
                     ip.Position = _space.Advance(ip.Position, ip.Delta);
-                    _space[ip.Position] = val;
+                    WriteSpaceCell(ip.Position, val);
                     break;
                 }
 
@@ -317,7 +413,7 @@ public sealed partial class FungeProcessor(
                 {
                     int z = ip.StackStack.Pop(), y = ip.StackStack.Pop(), x = ip.StackStack.Pop();
                     var val = ip.StackStack.Pop();
-                    _space[new FungeVector(x + ip.Offset.X, y + ip.Offset.Y, z + ip.Offset.Z)] = val;
+                    WriteSpaceCell(new FungeVector(x + ip.Offset.X, y + ip.Offset.Y, z + ip.Offset.Z), val);
                     break;
                 }
 
@@ -353,6 +449,8 @@ public sealed partial class FungeProcessor(
 
             case 'i': // Input File
                 {
+                    if (!_options.EnableFileInput)
+                        throw new FungeInstructionDisabledException('i', nameof(FungeProcessorOptions.EnableFileInput));
                     if (!TryPopZeroTerminatedString(ip.StackStack, out var fileName))
                     {
                         ip.Delta = ip.Delta.Reflect();
@@ -376,6 +474,8 @@ public sealed partial class FungeProcessor(
 
             case 'o': // Output File
                 {
+                    if (!_options.EnableFileOutput)
+                        throw new FungeInstructionDisabledException('o', nameof(FungeProcessorOptions.EnableFileOutput));
                     if (!TryPopZeroTerminatedString(ip.StackStack, out var fileName))
                     {
                         ip.Delta = ip.Delta.Reflect();
@@ -405,12 +505,16 @@ public sealed partial class FungeProcessor(
             case 'k': // Iterate: execute next instruction n times
                 {
                     var n = ip.StackStack.Pop();
+                    if (n > 0)
+                        CheckInstructionCount(n);
 
                     // Advance past spaces AND semicolon-delimited sections to find the operand.
                     // Per spec, k skips spaces and ';'-enclosed regions just as normal execution would.
                     var instrPos = _space.Advance(ip.Position, ip.Delta);
+                    var searchCounter = 0;
                     while (true)
                     {
+                        CheckCancellationPeriodic(ref searchCounter, cancellationToken);
                         var c = _space[instrPos];
                         if (c is ' ' or '\t' or '\f' or '\v')
                         {
@@ -421,7 +525,10 @@ public sealed partial class FungeProcessor(
                             // skip the semicolon section entirely (same as the ';' instruction)
                             instrPos = _space.Advance(instrPos, ip.Delta);
                             while (_space[instrPos] != ';')
+                            {
+                                CheckCancellationPeriodic(ref searchCounter, cancellationToken);
                                 instrPos = _space.Advance(instrPos, ip.Delta);
+                            }
                             instrPos = _space.Advance(instrPos, ip.Delta);
                         }
                         else
@@ -443,8 +550,10 @@ public sealed partial class FungeProcessor(
                         // After k finishes, normal advancement continues from the IP's current position,
                         // so position-changing operands such as [ and # behave "from k".
                         var operand = _space[instrPos];
+                        var iterateCounter = 0;
                         for (var i = 0; i < n && !ip.IsStopped && !state.Quit; i++)
                         {
+                            CheckCancellationPeriodic(ref iterateCounter, cancellationToken);
                             var subState = new FungeState { ExitCode = state.ExitCode, Quit = state.Quit, SuppressAdvance = false };
                             await foreach (var ev in ExecuteInstructionAsync(ip, ips, ipNode, subState, operand, cancellationToken))
                                 yield return ev;
@@ -458,6 +567,8 @@ public sealed partial class FungeProcessor(
             // ── Concurrency ──────────────────────────────────────────────────
             case 't': // Split: create child IP with reflected delta
                 {
+                    if (_options.MaxInstructionPointers is { } maxIps && ips.Count >= maxIps)
+                        throw new FungeResourceLimitException(nameof(FungeProcessorOptions.MaxInstructionPointers), maxIps);
                     var child = ip.CreateChild(_nextIpId++);
                     NotifyInstructionPointerCloned(ip.Id, child.Id);
                     ips.AddAfter(ipNode, child);
@@ -469,11 +580,17 @@ public sealed partial class FungeProcessor(
                 {
                     TrySwitchBracket(ip, cell, overrideCell);
                     var n = ip.StackStack.Pop();
+                    CheckInstructionCount(Math.Abs((long)n));
 
                     // Collect n items from TOSS (top item first)
                     var items = new List<int>();
+                    var blockCounter = 0;
                     if (n > 0)
-                        for (var i = 0; i < n; i++) items.Add(ip.StackStack.Pop());
+                        for (var i = 0; i < n; i++)
+                        {
+                            CheckCancellationPeriodic(ref blockCounter, cancellationToken);
+                            items.Add(ip.StackStack.Pop());
+                        }
 
                     // Push storage offset to current TOSS (will become SOSS)
                     ip.StackStack.Push(ip.Offset.X);
@@ -487,12 +604,19 @@ public sealed partial class FungeProcessor(
                     {
                         // Re-push items so original top is on top of new TOSS
                         for (var i = items.Count - 1; i >= 0; i--)
+                        {
+                            CheckCancellationPeriodic(ref blockCounter, cancellationToken);
                             ip.StackStack.Push(items[i]);
+                        }
                     }
                     else if (n < 0)
                     {
                         // Push |n| zeros to SOSS
-                        for (var i = 0; i < -n; i++) ip.StackStack.PushSoss(0);
+                        for (long i = 0; i < -(long)n; i++)
+                        {
+                            CheckCancellationPeriodic(ref blockCounter, cancellationToken);
+                            ip.StackStack.PushSoss(0);
+                        }
                     }
 
                     // Set storage offset to next cell position
@@ -504,6 +628,7 @@ public sealed partial class FungeProcessor(
                 {
                     TrySwitchBracket(ip, cell, overrideCell);
                     var n = ip.StackStack.Pop();
+                    CheckInstructionCount(Math.Abs((long)n));
                     if (!ip.StackStack.HasSOSS)
                     {
                         ip.Delta = ip.Delta.Reflect();
@@ -512,7 +637,12 @@ public sealed partial class FungeProcessor(
 
                     // Collect items from TOSS
                     var items = new List<int>();
-                    for (var i = 0; i < Math.Max(0, n); i++) items.Add(ip.StackStack.Pop());
+                    var endBlockCounter = 0;
+                    for (var i = 0; i < Math.Max(0, n); i++)
+                    {
+                        CheckCancellationPeriodic(ref endBlockCounter, cancellationToken);
+                        items.Add(ip.StackStack.Pop());
+                    }
 
                     // Pop current TOSS (discard remaining items)
                     ip.StackStack.PopCurrentStack();
@@ -525,26 +655,43 @@ public sealed partial class FungeProcessor(
 
                     // If n < 0, discard |n| items from (now current) TOSS
                     if (n < 0)
-                        for (var i = 0; i < -n; i++) ip.StackStack.Pop();
+                        for (long i = 0; i < -(long)n; i++)
+                        {
+                            CheckCancellationPeriodic(ref endBlockCounter, cancellationToken);
+                            ip.StackStack.Pop();
+                        }
 
                     // Push collected items (original top on top)
                     for (var i = items.Count - 1; i >= 0; i--)
+                    {
+                        CheckCancellationPeriodic(ref endBlockCounter, cancellationToken);
                         ip.StackStack.Push(items[i]);
+                    }
                     break;
                 }
 
             case 'u': // Stack Under Stack
                 {
                     var n = ip.StackStack.Pop();
+                    CheckInstructionCount(Math.Abs((long)n));
                     if (!ip.StackStack.HasSOSS)
                     {
                         ip.Delta = ip.Delta.Reflect();
                         break;
                     }
+                    var underCounter = 0;
                     if (n > 0)
-                        for (var i = 0; i < n; i++) ip.StackStack.Push(ip.StackStack.PopSoss());
+                        for (var i = 0; i < n; i++)
+                        {
+                            CheckCancellationPeriodic(ref underCounter, cancellationToken);
+                            ip.StackStack.Push(ip.StackStack.PopSoss());
+                        }
                     else if (n < 0)
-                        for (var i = 0; i < -n; i++) ip.StackStack.PushSoss(ip.StackStack.Pop());
+                        for (long i = 0; i < -(long)n; i++)
+                        {
+                            CheckCancellationPeriodic(ref underCounter, cancellationToken);
+                            ip.StackStack.PushSoss(ip.StackStack.Pop());
+                        }
                     break;
                 }
 
@@ -561,14 +708,22 @@ public sealed partial class FungeProcessor(
                 {
                     TrySwitchBracket(ip, cell, overrideCell);
                     var n = ip.StackStack.Pop();
+                    CheckInstructionCount(Math.Max(0, n));
                     var handprint = 0;
+                    var loadCounter = 0;
                     for (var i = 0; i < n; i++)
+                    {
+                        CheckCancellationPeriodic(ref loadCounter, cancellationToken);
                         handprint = (handprint << 8) | (ip.StackStack.Pop() & 0xFF);
+                    }
                     if (!_fingerprintMap.TryGetValue(handprint, out var fingerprint))
                     {
                         ip.Delta = ip.Delta.Reflect();
                         break;
                     }
+                    // Loaded semantics are per-IP state; charge them against
+                    // the stack quota so repeated loads stay bounded.
+                    _stackQuota.Charge(fingerprint.Instructions.Count);
                     foreach (var (letter, instruction) in fingerprint.Instructions)
                     {
                         if (!ip.Semantics.TryGetValue(letter, out var stack))
@@ -584,9 +739,14 @@ public sealed partial class FungeProcessor(
                 {
                     TrySwitchBracket(ip, cell, overrideCell);
                     var n = ip.StackStack.Pop();
+                    CheckInstructionCount(Math.Max(0, n));
                     var handprint = 0;
+                    var unloadCounter = 0;
                     for (var i = 0; i < n; i++)
+                    {
+                        CheckCancellationPeriodic(ref unloadCounter, cancellationToken);
                         handprint = (handprint << 8) | (ip.StackStack.Pop() & 0xFF);
+                    }
                     if (!_fingerprintMap.TryGetValue(handprint, out var fingerprint))
                     {
                         ip.Delta = ip.Delta.Reflect();
@@ -595,7 +755,10 @@ public sealed partial class FungeProcessor(
                     foreach (var (letter, _) in fingerprint.Instructions)
                     {
                         if (ip.Semantics.TryGetValue(letter, out var stack) && stack.Count > 0)
+                        {
                             stack.Pop();
+                            _stackQuota.Release(1);
+                        }
                     }
                     ip.StackStack.Push(handprint);
                     ip.StackStack.Push(1); // Success
@@ -605,6 +768,8 @@ public sealed partial class FungeProcessor(
             // ── Optional (reflect) ────────────────────────────────────────────
             case '=': // Execute (system exec)
                 {
+                    if (!_options.EnableSystemExecution)
+                        throw new FungeInstructionDisabledException('=', nameof(FungeProcessorOptions.EnableSystemExecution));
                     if (!TryPopZeroTerminatedString(ip.StackStack, out var command))
                     {
                         ip.Delta = ip.Delta.Reflect();
@@ -622,9 +787,17 @@ public sealed partial class FungeProcessor(
                     var letter = (char)cell;
                     if (ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0)
                     {
-                        var context = (ip.ExecutionContextFactory ??= new(ip, _space, _random, !enableOutput, !enableInput)).CreateContext(semStack.Peek());
-                        await foreach (var ioEvent in context)
-                            yield return ioEvent;
+                        var context = (ip.ExecutionContextFactory ??= new(ip, _space, _random, !_options.EnableOutput, !_options.EnableInput, _options.MaxSpaceCells)).CreateContext(semStack.Peek());
+                        _operationBudget.Begin();
+                        try
+                        {
+                            await foreach (var ioEvent in context)
+                                yield return ioEvent;
+                        }
+                        finally
+                        {
+                            _operationBudget.End();
+                        }
                     }
                     else
                         ip.Delta = ip.Delta.Reflect();
@@ -722,7 +895,7 @@ public sealed partial class FungeProcessor(
             _space.EnsureBounds(pos);
 
             if (binaryMode || cell != ' ')
-                _space[pos] = cell;
+                WriteSpaceCell(pos, cell);
 
             wroteAny = true;
             if (x > maxX) maxX = x;
@@ -740,6 +913,10 @@ public sealed partial class FungeProcessor(
         var sx = Math.Max(0, size.X);
         var sy = Math.Max(0, size.Y);
         var sz = Math.Max(0, size.Z);
+
+        // The output rectangle is materialized in memory; bound it by the
+        // per-instruction cell limit when one is configured.
+        CheckInstructionCount((long)(sx + 1) * (sy + 1) * (sz + 1));
 
         var rows = new List<string>();
         for (var z = 0; z <= sz; z++)
@@ -829,8 +1006,12 @@ public sealed partial class FungeProcessor(
         // Build list of items in order: items[0] will be last-pushed (item 1 from top)
         List<int> items = [];
 
-        // 1. Flags: /t + /i + /o + /= supported
-        items.Add(0x01 | 0x02 | 0x04 | 0x08);
+        // 1. Flags: /t + /i + /o + /= supported, reflecting the capability
+        // gates so gated-off instructions are not advertised as available.
+        items.Add(0x01
+            | (_options.EnableFileInput ? 0x02 : 0)
+            | (_options.EnableFileOutput ? 0x04 : 0)
+            | (_options.EnableSystemExecution ? 0x08 : 0));
         // 2. Cell size in bytes
         items.Add(4);
         // 3. Interpreter handprint ("Fung" as big-endian int)
