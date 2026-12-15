@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-15
+
 ### Added
 
 - Added `dotnet-funge-mcp` (`Esolang.Funge.Interpreter.Mcp`): a Model Context Protocol (MCP) server over stdio exposing a single `funge_run` tool for one-shot Funge-98 execution with time and output limits, exit-code reporting, and opt-in sandbox-safe fingerprints. The host-touching core instructions (`=`, `i`, `o`) are gated off and `y` exposes no host arguments or environment. It ships as a separate Native AOT dotnet tool package with the `McpServer` package type and `.mcp/server.json`, keeping the MCP SDK out of the `dotnet-funge` CLI binary.
@@ -206,7 +208,8 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/Esolang-NET/Funge/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/Esolang-NET/Funge/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/Esolang-NET/Funge/compare/v2.0.5...v3.0.0
 [2.0.5]: https://github.com/Esolang-NET/Funge/compare/v2.0.4...v2.0.5
