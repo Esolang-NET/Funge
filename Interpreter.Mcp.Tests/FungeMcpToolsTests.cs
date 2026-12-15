@@ -186,6 +186,68 @@ public class FungeMcpToolsTests
     }
 
     [Test]
+    public async Task RunAsync_BeginBlockHugeNegativeCount_IsRuntimeError()
+    {
+        // { with n = -(9^9 * 5) would push ~1.9 billion zeroes in one
+        // instruction; the per-instruction limit rejects it immediately.
+        var result = await FungeMcpTools.RunAsync("999999999********5*0-{", timeoutMs: 30_000);
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).Contains("Resource limit");
+        await Assert.That(result.ExitCode).IsNull();
+    }
+
+    [Test]
+    public async Task RunAsync_LoadSemanticsHugeCount_IsRuntimeError()
+    {
+        var result = await FungeMcpTools.RunAsync("999999999********5*(", timeoutMs: 30_000);
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).Contains("Resource limit");
+    }
+
+    [Test]
+    public async Task RunAsync_JumpHugeCount_IsRuntimeError()
+    {
+        var result = await FungeMcpTools.RunAsync("999999999********5*j", timeoutMs: 30_000);
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).Contains("Resource limit");
+    }
+
+    [Test]
+    public async Task RunAsync_SplitExplosion_HitsInstructionPointerQuota()
+    {
+        // A lone t doubles the IP count every tick.
+        var result = await FungeMcpTools.RunAsync("t", timeoutMs: 30_000);
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).Contains("MaxInstructionPointers");
+    }
+
+    [Test]
+    public async Task RunAsync_ToysReplicateHugeCount_IsRuntimeError()
+    {
+        // TOYS A replicates a value n times inside one fingerprint
+        // instruction; the operation budget / stack limit stops it.
+        var result = await FungeMcpTools.RunAsync(
+            "\"SYOT\"4($$1999999999********5*A@",
+            fingerprints: ["TOYS"],
+            timeoutMs: 30_000);
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).Contains("Resource limit");
+    }
+
+    [Test]
+    public async Task RunAsync_TooManyFingerprintNames_IsInvalidRequest()
+    {
+        var result = await FungeMcpTools.RunAsync("@", fingerprints: [.. Enumerable.Repeat("MODE", 65)]);
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+    }
+
+    [Test]
     public async Task Protocol_ListToolsAndCall_RoundTrips()
     {
         using var clientToServer = new AnonymousPipeServerStream(PipeDirection.In);

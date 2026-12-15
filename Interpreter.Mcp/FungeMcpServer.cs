@@ -100,6 +100,24 @@ public static class FungeMcpTools
     /// <summary>Maximum accepted input length in characters.</summary>
     public const int MaxInputLength = 65_536;
 
+    // Resource limits applied to every run (not client-adjustable). A short
+    // program must not amplify into unbounded memory: single instructions
+    // loop over stack-controlled counts ({ with a negative count pushes
+    // that many zeroes, t doubles the IP count every tick), so time and
+    // output limits alone do not bound memory. The cell caps align with
+    // the 1,000,000-character source cap; the space cap additionally
+    // leaves room for p rewrites on top of a maximum-size source.
+    /// <summary>Maximum total stack cells across all instruction pointers.</summary>
+    public const int MaxStackCells = 1_000_000;
+    /// <summary>Maximum stored (non-space) funge-space cells.</summary>
+    public const int MaxSpaceCells = 2_000_000;
+    /// <summary>Maximum concurrently live instruction pointers.</summary>
+    public const int MaxInstructionPointers = 10_000;
+    /// <summary>Maximum cells/iterations processed by a single instruction.</summary>
+    public const int MaxCellsPerInstruction = 1_000_000;
+    /// <summary>Maximum number of fingerprint names accepted per request.</summary>
+    public const int MaxFingerprintNames = 64;
+
     // Fingerprints that may be enabled through the MCP parameter. This is
     // the sandbox-safe set (StandardFingerprints.CreateSandboxSafe):
     // fingerprints performing filesystem, environment, or network I/O
@@ -145,6 +163,8 @@ public static class FungeMcpTools
         "Fingerprints are disabled unless named in the fingerprints parameter; only the sandbox-safe set can be enabled " +
         "(DIRF, EVAR, FILE, SOCK, and TURT are rejected). " +
         "Execution is bounded by timeoutMs and maxOutputBytes (server-side caps apply); there is no step limit. " +
+        "Resource limits also apply and fail with runtime_error when exceeded: at most 1000000 stack cells in total, " +
+        "2000000 stored funge-space cells, 10000 concurrent instruction pointers, and 1000000 cells or iterations per single instruction. " +
         "There is no interactive I/O or session state; the source space is parsed fresh for every run, so p rewrites do not persist. " +
         "Check the status field of the result for the outcome.")]
     public static async Task<FungeRunResult> RunAsync(
@@ -190,6 +210,11 @@ public static class FungeMcpTools
         error = string.Empty;
         if (names is null || names.Length == 0)
             return true;
+        if (names.Length > MaxFingerprintNames)
+        {
+            error = $"fingerprints must contain at most {MaxFingerprintNames} names.";
+            return false;
+        }
 
         var created = new List<IFingerprint>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -200,11 +225,13 @@ public static class FungeMcpTools
             {
                 error = $"fingerprint '{name}' cannot be enabled through MCP " +
                     "(it performs filesystem, environment, or network I/O).";
+                DisposeFingerprints(created);
                 return false;
             }
             if (!AllowedFingerprintNames.Contains(name))
             {
                 error = $"unknown fingerprint '{rawName}'. Allowed: {string.Join(", ", AllowedFingerprintNames)}.";
+                DisposeFingerprints(created);
                 return false;
             }
             if (seen.Add(name))
@@ -212,6 +239,15 @@ public static class FungeMcpTools
         }
         instances = [.. created];
         return true;
+    }
+
+    static void DisposeFingerprints(IEnumerable<IFingerprint> fingerprints)
+    {
+        foreach (var fingerprint in fingerprints)
+        {
+            if (fingerprint is IDisposable disposable)
+                disposable.Dispose();
+        }
     }
 
     static IFingerprint CreateFingerprint(string name) => name switch
@@ -289,6 +325,11 @@ public static class FungeMcpTools
                 EnableSystemExecution = false,
                 EnableFileInput = false,
                 EnableFileOutput = false,
+                // Resource limits: not client-adjustable.
+                MaxStackCells = MaxStackCells,
+                MaxSpaceCells = MaxSpaceCells,
+                MaxInstructionPointers = MaxInstructionPointers,
+                MaxCellsPerInstruction = MaxCellsPerInstruction,
             });
             await foreach (var ioEvent in processor.RunAsyncEnumerable(token).ConfigureAwait(false))
             {
@@ -367,25 +408,24 @@ public static class FungeMcpTools
             exitCode = null;
             error = $"Execution timed out after {timeoutMs} ms.";
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
         catch (Exception ex)
         {
-            // Includes FungeInstructionDisabledException for gated = / i / o;
-            // its message states that the instruction is disabled in this mode.
+            // Includes FungeInstructionDisabledException for gated = / i / o
+            // and FungeResourceLimitException for resource-limit breaches;
+            // their messages state the mode/limit. An OperationCanceledException
+            // unrelated to host cancellation or the timeout also lands here
+            // as runtime_error.
             status = "runtime_error";
             exitCode = null;
             error = ex.Message;
         }
         finally
         {
-            foreach (var fingerprint in fingerprints)
-            {
-                if (fingerprint is IDisposable disposable)
-                    disposable.Dispose();
-            }
+            DisposeFingerprints(fingerprints);
         }
 
         return Result(status, output, exitCode, truncated, error);
@@ -469,7 +509,7 @@ public static class FungeMcpServer
             },
             ServerInstructions =
                 "Use funge_run to execute Funge-98 programs and verify their output and exit code. " +
-                "Execution is one-shot and bounded by time and output limits; " +
+                "Execution is one-shot and bounded by time, output, and resource limits; " +
                 "host-touching instructions (=, i, o) are disabled.",
             ToolCollection =
             [

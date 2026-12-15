@@ -78,7 +78,22 @@ or network I/O and are rejected with `invalid_request`.
 | `timeoutMs` | 5,000 | 30,000 | Timeout in milliseconds, including source parsing |
 | `maxOutputBytes` | 65,536 | 1,048,576 | Maximum output bytes returned (UTF-8 bytes) |
 
-There is no step limit: execution is bounded by time and output size only.
+There is no step limit: execution is bounded by time and output size, plus
+fixed resource limits that fail with `runtime_error` when exceeded (they are
+not client-adjustable):
+
+| Limit | Value | Meaning |
+| --- | --- | --- |
+| Stack cells | 1,000,000 | Total stack cells across all instruction pointers |
+| Space cells | 2,000,000 | Stored (non-space) funge-space cells, including the parsed source |
+| Instruction pointers | 10,000 | Concurrently live IPs (`t` splits beyond this fail) |
+| Cells per instruction | 1,000,000 | Cells/iterations one instruction may process (count operands of `{`, `}`, `u`, `(`, `)`, `j`, `k`, and bulk fingerprint operations) |
+
+These bound single-instruction amplification (for example `{` with a large
+negative count, or `t` doubling the IP count every tick) that time and
+output limits alone cannot interrupt. The cell caps align with the
+1,000,000-character source cap; the space cap additionally leaves room for
+`p` rewrites on top of a maximum-size source.
 
 The structured result contains `status` (`completed`, `timeout`,
 `output_limit`, `invalid_request`, or `runtime_error` — always check this
