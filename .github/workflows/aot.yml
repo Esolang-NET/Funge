@@ -43,7 +43,7 @@ jobs:
             case "$file" in
               *.Tests/*)
                 ;;
-              Interpreter/*|Processor/*|Parser/*|Fingerprints/*|Fingerprints.*/*|Abstractions/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml)
+              Interpreter/*|Interpreter.Mcp/*|Processor/*|Parser/*|Fingerprints/*|Fingerprints.*/*|Abstractions/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml)
                 echo "Matched: $file"
                 matched=true
                 break
@@ -104,6 +104,7 @@ jobs:
       - name: Pack
         run: |
           dotnet pack ${{ env.PROJECT_PATH }} -r ${{ matrix.rid }} -c Release -o artifacts/
+          dotnet pack Interpreter.Mcp/Esolang.Funge.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/
 
       - name: Upload Artifact (CI)
         uses: actions/upload-artifact@v7

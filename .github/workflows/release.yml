@@ -77,6 +77,7 @@ jobs:
       - name: Pack
         run: |
           dotnet pack Interpreter/Esolang.Funge.Interpreter.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true
+          dotnet pack Interpreter.Mcp/Esolang.Funge.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true
 
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
@@ -142,11 +143,13 @@ jobs:
       - name: Pack Libraries
         run: |
           dotnet pack Interpreter/Esolang.Funge.Interpreter.csproj -c Release -o artifacts/meta --no-build -p:ToolPackageRuntimeIdentifiers="" -p:ContinuousIntegrationBuild=true
+          dotnet pack Interpreter.Mcp/Esolang.Funge.Interpreter.Mcp.csproj -c Release -o artifacts/meta --no-build -p:ToolPackageRuntimeIdentifiers="" -p:ContinuousIntegrationBuild=true
           while IFS= read -r project; do
             dotnet pack "$project" -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
           done < <(find . -type f -name "*.csproj" \
             ! -name "*.Tests.csproj" \
             ! -path "./Interpreter/*" \
+            ! -path "./Interpreter.Mcp/*" \
             ! -path "./samples/*" | sort)
 
       - name: Attest Build Provenance
@@ -185,7 +188,7 @@ jobs:
           # 1. RID-specific AOT packages (win-x64, linux-x64, osx-*, etc.) without symbols
           #    (RID-specific AOT packages contain native binaries and have no valid snupkg)
           # 2. any/portable package
-          # 3. no-RID meta package (the main dotnet-funge tool entry point)
+          # 3. no-RID meta packages (the main dotnet-funge / dotnet-funge-mcp tool entry points)
           # 4. Library packages (Abstractions, Fingerprints.File, Generator, Parser, Processor)
           for pkg in artifacts/aot/*.nupkg; do
             [[ "$pkg" =~ \.(win|linux|osx|freebsd|android|ios)- ]] || continue

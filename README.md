@@ -117,6 +117,7 @@ dotnet add package Esolang.Funge.Parser
 dotnet add package Esolang.Funge.Processor
 dotnet add package Esolang.Funge.Fingerprints
 dotnet tool install -g dotnet-funge
+dotnet tool install -g dotnet-funge-mcp
 ```
 
 ## Choose Package
@@ -165,12 +166,14 @@ dotnet tool install -g dotnet-funge
 | Use TOYS fingerprint (Funge-98 standard toys) | Esolang.Funge.Fingerprints.Toys |
 | Use TURT fingerprint (simple turtle graphics & SVG export) | Esolang.Funge.Fingerprints.Turt |
 | Run Funge-98 from CLI | dotnet-funge |
+| Run Funge-98 from AI agents (MCP) | dotnet-funge-mcp |
 
 ## NuGet
 
 | Project | NuGet | Summary |
 |---|---|---|
 | [dotnet-funge](./Interpreter/README.md) | [![NuGet: dotnet-funge](https://img.shields.io/nuget/v/dotnet-funge?logo=nuget)](https://www.nuget.org/packages/dotnet-funge/) | Funge-98 command-line interpreter. |
+| [dotnet-funge-mcp](./Interpreter.Mcp/README.md) | [![NuGet: dotnet-funge-mcp](https://img.shields.io/nuget/v/dotnet-funge-mcp?logo=nuget)](https://www.nuget.org/packages/dotnet-funge-mcp/) | Funge-98 Model Context Protocol (MCP) server. |
 | [Esolang.Funge.Generator](./Generator/README.md) | [![NuGet: Esolang.Funge.Generator](https://img.shields.io/nuget/v/Esolang.Funge.Generator?logo=nuget)](https://www.nuget.org/packages/Esolang.Funge.Generator/) | Funge-98 source generator. |
 | [Esolang.Funge.Parser](./Parser/README.md) | [![NuGet: Esolang.Funge.Parser](https://img.shields.io/nuget/v/Esolang.Funge.Parser?logo=nuget)](https://www.nuget.org/packages/Esolang.Funge.Parser/) | Funge-98 source parser. |
 | [Esolang.Funge.Processor](./Processor/README.md) | [![NuGet: Esolang.Funge.Processor](https://img.shields.io/nuget/v/Esolang.Funge.Processor?logo=nuget)](https://www.nuget.org/packages/Esolang.Funge.Processor/) | Funge-98 execution engine. |
@@ -224,6 +227,7 @@ dotnet tool install -g dotnet-funge
 | Esolang.Funge.Fingerprints | netstandard2.0, netstandard2.1, net10.0, net11.0 |
 | Esolang.Funge.Fingerprints.* (all 36 fingerprint packages) | netstandard2.0, netstandard2.1, net10.0, net11.0 |
 | dotnet-funge | net11.0 |
+| dotnet-funge-mcp | net11.0 |
 
 ## Changelog
 

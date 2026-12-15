@@ -241,11 +241,14 @@ jobs:
         run: |
           dotnet pack Interpreter/Esolang.Funge.Interpreter.csproj -p:ToolPackageRuntimeIdentifiers= -o artifacts/
           dotnet pack Interpreter/Esolang.Funge.Interpreter.csproj -p:PublishAot=false -p:ToolPackageRuntimeIdentifiers="" -o artifacts/
+          dotnet pack Interpreter.Mcp/Esolang.Funge.Interpreter.Mcp.csproj -p:ToolPackageRuntimeIdentifiers= -o artifacts/
+          dotnet pack Interpreter.Mcp/Esolang.Funge.Interpreter.Mcp.csproj -p:PublishAot=false -p:ToolPackageRuntimeIdentifiers="" -o artifacts/
           while IFS= read -r project; do
             dotnet pack "$project" -o artifacts/
           done < <(find . -type f -name "*.csproj" \
             ! -name "*.Tests.csproj" \
             ! -path "./Interpreter/*" \
+            ! -path "./Interpreter.Mcp/*" \
             ! -path "./samples/*" | sort)
 
       - uses: actions/upload-artifact@v7

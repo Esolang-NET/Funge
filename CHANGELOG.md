@@ -8,6 +8,7 @@ The format is based on Keep a Changelog.
 
 ### Added
 
+- Added `dotnet-funge-mcp` (`Esolang.Funge.Interpreter.Mcp`): a Model Context Protocol (MCP) server over stdio exposing a single `funge_run` tool for one-shot Funge-98 execution with time and output limits, exit-code reporting, and opt-in sandbox-safe fingerprints. The host-touching core instructions (`=`, `i`, `o`) are gated off and `y` exposes no host arguments or environment. It ships as a separate Native AOT dotnet tool package with the `McpServer` package type and `.mcp/server.json`, keeping the MCP SDK out of the `dotnet-funge` CLI binary.
 - `Esolang.Funge.Processor`: added `FungeProcessorOptions` (with a matching `FungeProcessor` constructor overload) grouping command-line arguments, environment variables, fingerprints, input/output switches, and capability gates for the host-touching core instructions: `EnableSystemExecution` (`=`), `EnableFileInput` (`i`), and `EnableFileOutput` (`o`). All gates default to enabled, preserving existing behavior; a gated instruction throws the new `FungeInstructionDisabledException`. The existing parameter-based constructor is unchanged.
 
 ### Changed

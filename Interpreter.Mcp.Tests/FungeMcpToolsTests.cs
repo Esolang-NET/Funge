@@ -1,0 +1,233 @@
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using System.IO.Pipes;
+
+namespace Esolang.Funge.Interpreter.Mcp.Tests;
+
+public class FungeMcpToolsTests
+{
+    [Test]
+    public async Task RunAsync_HelloWorld_Completes()
+    {
+        var result = await FungeMcpTools.RunAsync("64+\"!dlroW ,olleH\">:#,_@");
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.OutputText).IsEqualTo("Hello, World!\n");
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(result.Truncated).IsFalse();
+        await Assert.That(result.Error).IsNull();
+    }
+
+    [Test]
+    public async Task RunAsync_Quit_ReportsExitCode()
+    {
+        var result = await FungeMcpTools.RunAsync("7q");
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.ExitCode).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task RunAsync_Stop_ReportsExitCodeZero()
+    {
+        var result = await FungeMcpTools.RunAsync("@");
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task RunAsync_EchoCharInput_Completes()
+    {
+        var result = await FungeMcpTools.RunAsync("~,@", input: "Z");
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.OutputText).IsEqualTo("Z");
+    }
+
+    [Test]
+    public async Task RunAsync_EchoIntInput_Completes()
+    {
+        var result = await FungeMcpTools.RunAsync("&.@", input: "123\n");
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.OutputText).IsEqualTo("123 ");
+    }
+
+    [Test]
+    public async Task RunAsync_CharInputAtEof_Reflects()
+    {
+        // ~ at EOF reflects west and wraps around to @, producing no output.
+        var result = await FungeMcpTools.RunAsync("~.@");
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.OutputText).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task RunAsync_UnparsableIntInput_Reflects()
+    {
+        var result = await FungeMcpTools.RunAsync("&.@", input: "abc\n");
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.OutputText).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task RunAsync_SystemExecution_IsRuntimeError()
+    {
+        var result = await FungeMcpTools.RunAsync("0\"echo hi\"=");
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).Contains("disabled");
+        await Assert.That(result.ExitCode).IsNull();
+    }
+
+    [Test]
+    public async Task RunAsync_FileInput_IsRuntimeError()
+    {
+        var result = await FungeMcpTools.RunAsync("i");
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).Contains("disabled");
+    }
+
+    [Test]
+    public async Task RunAsync_FileOutput_IsRuntimeError()
+    {
+        var result = await FungeMcpTools.RunAsync("o");
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).Contains("disabled");
+    }
+
+    [Test]
+    public async Task RunAsync_InfiniteLoop_TimesOut()
+    {
+        var result = await FungeMcpTools.RunAsync(">", timeoutMs: 300);
+
+        await Assert.That(result.Status).IsEqualTo("timeout");
+        await Assert.That(result.ExitCode).IsNull();
+    }
+
+    [Test]
+    public async Task RunAsync_OutputOverLimit_HitsOutputLimit()
+    {
+        var result = await FungeMcpTools.RunAsync("12+.@", maxOutputBytes: 1);
+
+        await Assert.That(result.Status).IsEqualTo("output_limit");
+        await Assert.That(result.OutputText).IsEqualTo("3");
+        await Assert.That(result.Truncated).IsTrue();
+    }
+
+    [Test]
+    public async Task RunAsync_ExactlyAtOutputLimit_Completes()
+    {
+        var result = await FungeMcpTools.RunAsync("12+.@", maxOutputBytes: 2);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.OutputText).IsEqualTo("3 ");
+    }
+
+    [Test]
+    public async Task RunAsync_EmptySource_IsInvalidRequest()
+    {
+        var result = await FungeMcpTools.RunAsync(string.Empty);
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+    }
+
+    [Test]
+    public async Task RunAsync_NonPositiveLimit_IsInvalidRequest()
+    {
+        var result = await FungeMcpTools.RunAsync("@", timeoutMs: 0);
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+    }
+
+    [Test]
+    public async Task RunAsync_ModeFingerprint_Completes()
+    {
+        var result = await FungeMcpTools.RunAsync(
+            "\"EDOM\"4($$123Q...@",
+            fingerprints: ["MODE"]);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.OutputText).IsEqualTo("1 2 3 ");
+    }
+
+    [Test]
+    public async Task RunAsync_FingerprintNamesAreCaseInsensitiveAndDeduplicated()
+    {
+        var result = await FungeMcpTools.RunAsync(
+            "\"EDOM\"4($$123Q...@",
+            fingerprints: ["mode", "MODE"]);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+    }
+
+    [Test]
+    public async Task RunAsync_BlockedFingerprint_IsInvalidRequest()
+    {
+        var result = await FungeMcpTools.RunAsync("@", fingerprints: ["FILE"]);
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+        await Assert.That(result.Error).Contains("cannot be enabled");
+    }
+
+    [Test]
+    public async Task RunAsync_UnknownFingerprint_IsInvalidRequest()
+    {
+        var result = await FungeMcpTools.RunAsync("@", fingerprints: ["NOPE"]);
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+        await Assert.That(result.Error).Contains("unknown fingerprint");
+    }
+
+    [Test]
+    public async Task Protocol_ListToolsAndCall_RoundTrips()
+    {
+        using var clientToServer = new AnonymousPipeServerStream(PipeDirection.In);
+        using var serverToClient = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var clientWrite = new AnonymousPipeClientStream(PipeDirection.Out, clientToServer.ClientSafePipeHandle);
+        using var clientRead = new AnonymousPipeClientStream(PipeDirection.In, serverToClient.ClientSafePipeHandle);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        var options = FungeMcpServer.CreateOptions();
+        var transport = new StreamServerTransport(clientToServer, serverToClient, "dotnet-funge-mcp", loggerFactory: null);
+        var serverTask = FungeMcpServer.RunAsync(transport, options, cancellation.Token);
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(clientWrite, clientRead, loggerFactory: null),
+                cancellationToken: cancellation.Token);
+
+            await Assert.That(client.ServerInfo?.Name).IsEqualTo("dotnet-funge-mcp");
+            await Assert.That(client.ServerInfo?.Version).DoesNotEndWith(".0.0.0");
+
+            var tools = await client.ListToolsAsync(cancellationToken: cancellation.Token);
+            await Assert.That(tools.Count).IsEqualTo(1);
+            await Assert.That(tools[0].Name).IsEqualTo("funge_run");
+
+            var outputSchema = tools[0].ReturnJsonSchema?.GetRawText() ?? string.Empty;
+            await Assert.That(outputSchema).Contains("completed");
+            await Assert.That(outputSchema).Contains("output_limit");
+            await Assert.That(outputSchema).Contains("exitCode");
+
+            var callResult = await client.CallToolAsync(
+                "funge_run",
+                new Dictionary<string, object?> { ["source"] = "7q" },
+                cancellationToken: cancellation.Token);
+            var structured = callResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(structured.GetProperty("status").GetString()).IsEqualTo("completed");
+            await Assert.That(structured.GetProperty("exitCode").GetInt32()).IsEqualTo(7);
+        }
+        finally
+        {
+            await cancellation.CancelAsync();
+            await serverTask;
+        }
+    }
+}
