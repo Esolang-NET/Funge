@@ -121,4 +121,38 @@ public class FormattedPrintFingerprintTests
         await (await Instruction(fp, 'I'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    [Test]
+    public async Task Instruction_I_HugeWidth_ReflectsWithoutAllocating()
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(42);
+        Push0gnirts(ctx, "%1000000000d");
+        await (await Instruction(fp, 'I'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_F_HugePrecision_ReflectsWithoutAllocating()
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(SingleToInt32Bits(3.14f));
+        Push0gnirts(ctx, "%.1000000000f");
+        await (await Instruction(fp, 'F'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_I_NormalWidth_StillFormats()
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(42);
+        Push0gnirts(ctx, "%05d");
+        await (await Instruction(fp, 'I'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(Pop0gnirts(ctx)).IsEqualTo("00042");
+    }
 }

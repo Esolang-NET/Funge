@@ -17,6 +17,14 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
+    // The format string is program-controlled, so an unbounded width or
+    // precision would allocate a giant string inside one instruction
+    // (e.g. %1000000000d) before any host output limit could apply.
+    // Formats beyond these caps reflect instead. The caps are far above
+    // any practical formatted output (and above the MCP output cap).
+    const int MaxFormatWidth = 100_000;
+    const int MaxFormatPrecision = 1_000;
+
     IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
 
     /// <inheritdoc/>
@@ -41,7 +49,8 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         var chars = new List<char>();
         int c;
         while ((c = ctx.Pop()) != 0)
-            chars.Insert(0, (char)c);
+            chars.Add((char)c);
+        chars.Reverse();
         return new string([.. chars]);
     }
 
@@ -65,10 +74,10 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         return true;
     }
 
-    static string FormatInteger(string fmt, int value)
+    static string? FormatInteger(string fmt, int value)
     {
         if (!TryGetSingleSpecifier(fmt, out var m))
-            return string.Empty;
+            return null;
 
         var spec = m.Value;
         var lastChar = spec[^1];
@@ -76,7 +85,7 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
 
         var result = lastChar switch
         {
-            'd' or 'i' => ParsedFormat(innerFmt, value),
+            'd' or 'i' => ParsedFormat(innerFmt, value) is { } parsed ? parsed : null,
             'o' => Convert.ToString(value, 8),
             'u' => unchecked((uint)value).ToString(CultureInfo.InvariantCulture),
             'x' => value.ToString("x", CultureInfo.InvariantCulture),
@@ -84,10 +93,10 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
             _ => value.ToString(CultureInfo.InvariantCulture),
         };
 
-        return fmt.Replace(spec, result);
+        return result is null ? null : fmt.Replace(spec, result);
     }
 
-    static string ParsedFormat(string innerFmt, int value)
+    static string? ParsedFormat(string innerFmt, int value)
     {
         // Parse width and sign from innerFmt like "5", "-10", "+5", "05"
         if (string.IsNullOrEmpty(innerFmt))
@@ -98,6 +107,8 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         var widthStr = innerFmt.TrimStart('+', '-', '0', ' ');
         if (!int.TryParse(widthStr, out var width))
             return value.ToString(CultureInfo.InvariantCulture);
+        if (width > MaxFormatWidth)
+            return null;
 
         var s = value.ToString(CultureInfo.InvariantCulture);
         if (zeroPad && width > s.Length)
@@ -109,10 +120,10 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         return s;
     }
 
-    static string FormatFloat(string fmt, float value)
+    static string? FormatFloat(string fmt, float value)
     {
         if (!TryGetSingleSpecifier(fmt, out var m))
-            return string.Empty;
+            return null;
 
         var spec = m.Value;
         var lastChar = spec[^1];
@@ -125,6 +136,8 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
             if (int.TryParse(innerFmt[(dotIdx + 1)..], out var p))
                 precision = p;
         }
+        if (precision is < 0 or > MaxFormatPrecision)
+            return null;
 
         var result = lastChar switch
         {
@@ -136,10 +149,10 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         return fmt.Replace(spec, result);
     }
 
-    static string FormatDouble(string fmt, double value)
+    static string? FormatDouble(string fmt, double value)
     {
         if (!TryGetSingleSpecifier(fmt, out var m))
-            return string.Empty;
+            return null;
 
         var spec = m.Value;
         var lastChar = spec[^1];
@@ -152,6 +165,8 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
             if (int.TryParse(innerFmt[(dotIdx + 1)..], out var p))
                 precision = p;
         }
+        if (precision is < 0 or > MaxFormatPrecision)
+            return null;
 
         var result = lastChar switch
         {
@@ -191,7 +206,12 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
             return;
         }
 
-        Push0gnirts(ctx, FormatInteger(fmt, value));
+        if (FormatInteger(fmt, value) is not { } formatted)
+        {
+            ctx.Reflect();
+            return;
+        }
+        Push0gnirts(ctx, formatted);
     }
 
     static void FormatFloat(IFungeExecutionContext ctx)
@@ -204,7 +224,12 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
             return;
         }
 
-        Push0gnirts(ctx, FormatFloat(fmt, value));
+        if (FormatFloat(fmt, value) is not { } formatted)
+        {
+            ctx.Reflect();
+            return;
+        }
+        Push0gnirts(ctx, formatted);
     }
 
     static float Int32ToSingle(int bits) =>
@@ -228,7 +253,12 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
             return;
         }
 
-        Push0gnirts(ctx, FormatDouble(fmt, value));
+        if (FormatDouble(fmt, value) is not { } formatted)
+        {
+            ctx.Reflect();
+            return;
+        }
+        Push0gnirts(ctx, formatted);
     }
 
     static void FormatLong(IFungeExecutionContext ctx)

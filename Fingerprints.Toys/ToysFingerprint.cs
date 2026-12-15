@@ -14,6 +14,12 @@ public sealed class ToysFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
+    // Bulk operations size their allocations from stack-controlled counts;
+    // cap them so one instruction cannot allocate unbounded memory before
+    // any host limit applies. Oversized requests reflect.
+    const int MaxBulkCells = 1_000_000;
+
+
     IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
 
     /// <inheritdoc/>
@@ -136,6 +142,11 @@ public sealed class ToysFingerprint(string? name = null) : IFingerprint
         var dest = vector.PopVector();
         var m = ctx.Pop();
         var n = ctx.Pop();
+        if (n < 0 || m < 0 || (long)n * m > MaxBulkCells)
+        {
+            ctx.Reflect();
+            return;
+        }
         var total = n * m;
         var cells = new int[total];
         for (var i = total - 1; i >= 0; i--)

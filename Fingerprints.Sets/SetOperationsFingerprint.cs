@@ -17,6 +17,12 @@ public sealed class SetOperationsFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
+    // Bulk operations size their allocations from stack-controlled counts;
+    // cap them so one instruction cannot allocate unbounded memory before
+    // any host limit applies. Oversized requests reflect.
+    const int MaxBulkCells = 1_000_000;
+
+
     IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
 
     /// <inheritdoc/>
@@ -41,7 +47,7 @@ public sealed class SetOperationsFingerprint(string? name = null) : IFingerprint
     static bool TryPopSet(IFungeExecutionContext ctx, out HashSet<int> set)
     {
         var count = ctx.Pop();
-        if (count < 0)
+        if (count is < 0 or > MaxBulkCells)
         {
             set = null!;
             ctx.Reflect();
@@ -83,7 +89,7 @@ public sealed class SetOperationsFingerprint(string? name = null) : IFingerprint
     {
         // Peek at top count without consuming set
         var count = ctx.Pop();
-        if (count < 0)
+        if (count is < 0 or > MaxBulkCells)
         {
             ctx.Reflect();
             return;
@@ -123,7 +129,7 @@ public sealed class SetOperationsFingerprint(string? name = null) : IFingerprint
         var delta = vector.PopVector();
 
         var count = space.GetCell(source.X, source.Y, source.Z);
-        if (count < 0)
+        if (count is < 0 or > MaxBulkCells)
         {
             ctx.Reflect();
             return;
