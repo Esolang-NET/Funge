@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+
+- `dotnet-funge`: enabled `StripSymbols` for Native AOT tool packages, separating native symbols into a `.dbg` file instead of embedding them in the executable, and excluding symbol files from the publish output so they are not shipped in the RID tool packages. This reduces the linux-x64 executable from about 12.6 MB to about 4.6 MB.
+
 ## [3.1.0] - 2026-12-04
 
 ### Added
