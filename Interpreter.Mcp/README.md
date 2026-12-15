@@ -2,6 +2,8 @@
 
 Model Context Protocol (MCP) server for Funge-98 programs, served over stdio.
 
+<!-- mcp-name: io.github.esolang-net/funge-mcp -->
+
 ## Install
 
 ```bash
