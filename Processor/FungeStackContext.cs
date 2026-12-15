@@ -3,7 +3,11 @@ using System.Runtime.CompilerServices;
 
 namespace Esolang.Funge.Processor;
 
-sealed class FungeStackContext(FungeSpace space, int dimensions = 3) : IFungeSpaceContext
+sealed class FungeStackContext(
+    FungeSpace space,
+    int dimensions = 3,
+    int? maxSpaceCells = null,
+    InstructionOperationBudget? budget = null) : IFungeSpaceContext
 {
     public int Dimensions
     {
@@ -11,9 +15,20 @@ sealed class FungeStackContext(FungeSpace space, int dimensions = 3) : IFungeSpa
         get => dimensions;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int GetCell(int x, int y, int z) => space[new FungeVector(x, y, z)];
+    public int GetCell(int x, int y, int z)
+    {
+        budget?.Charge();
+        return space[new FungeVector(x, y, z)];
+    }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void SetCell(int x, int y, int z, int value) => space[new FungeVector(x, y, z)] = value;
+    public void SetCell(int x, int y, int z, int value)
+    {
+        budget?.Charge();
+        var pos = new FungeVector(x, y, z);
+        // Storing a new non-space cell grows the sparse space; overwriting
+        // or clearing an existing cell does not.
+        if (maxSpaceCells is { } max && value != ' ' && space[pos] == ' ' && space.CellCount >= max)
+            throw new FungeResourceLimitException(nameof(FungeProcessorOptions.MaxSpaceCells), max);
+        space[pos] = value;
+    }
 }

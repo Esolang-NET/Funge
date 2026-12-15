@@ -437,13 +437,20 @@ public class FungeProcessorTests
 
     // ── Capability gates (FungeProcessorOptions) ────────────────────────
 
-    static async Task RunWithOptions(string source, FungeProcessorOptions options, CancellationToken ct)
+    static async Task<string> RunWithOptions(string source, FungeProcessorOptions options, CancellationToken ct)
     {
         var space = Parser.FungeParser.Parse(source, ct);
         var proc = new FungeProcessor(space, options);
-        await foreach (var _ in proc.RunAsyncEnumerable(ct))
+        var output = new StringWriter();
+        await foreach (var ev in proc.RunAsyncEnumerable(ct))
         {
+            switch (ev)
+            {
+                case OutputCharEvent oce: output.Write(oce.Output); break;
+                case OutputIntEvent oie: output.Write(oie.Output); break; // processor yields the trailing space as a char event
+            }
         }
+        return output.ToString();
     }
 
     [Test]
@@ -480,6 +487,10 @@ public class FungeProcessorTests
     public async Task Options_DefaultsKeepGatesEnabled(CancellationToken CancellationToken)
     {
         var options = new FungeProcessorOptions();
+        await Assert.That(options.MaxStackCells).IsNull();
+        await Assert.That(options.MaxSpaceCells).IsNull();
+        await Assert.That(options.MaxInstructionPointers).IsNull();
+        await Assert.That(options.MaxCellsPerInstruction).IsNull();
         await Assert.That(options.EnableSystemExecution).IsTrue();
         await Assert.That(options.EnableFileInput).IsTrue();
         await Assert.That(options.EnableFileOutput).IsTrue();
@@ -488,5 +499,114 @@ public class FungeProcessorTests
 
         // A program that touches no gated instruction runs normally via options.
         await RunWithOptions("7q", options, CancellationToken);
+    }
+
+    // ── Resource limits (FungeProcessorOptions) ─────────────────────────
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_NonPositiveLimit_Throws(CancellationToken CancellationToken)
+        => await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            async () => await RunWithOptions("@", new() { MaxStackCells = 0 }, CancellationToken));
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_BeginBlockNegativeCountOverLimit_Throws(CancellationToken CancellationToken)
+    {
+        // Push -101, then { would push 101 zeroes onto the SOSS.
+        var ex = await Assert.ThrowsAsync<FungeResourceLimitException>(
+            async () => await RunWithOptions("0aa*1+-{", new() { MaxCellsPerInstruction = 100 }, CancellationToken));
+        await Assert.That(ex!.OptionName).IsEqualTo(nameof(FungeProcessorOptions.MaxCellsPerInstruction));
+        await Assert.That(ex.Limit).IsEqualTo(100);
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_LoadSemanticsCountOverLimit_Throws(CancellationToken CancellationToken)
+    {
+        var ex = await Assert.ThrowsAsync<FungeResourceLimitException>(
+            async () => await RunWithOptions("aa*1+(", new() { MaxCellsPerInstruction = 100 }, CancellationToken));
+        await Assert.That(ex!.OptionName).IsEqualTo(nameof(FungeProcessorOptions.MaxCellsPerInstruction));
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_JumpCountOverLimit_Throws(CancellationToken CancellationToken)
+    {
+        var ex = await Assert.ThrowsAsync<FungeResourceLimitException>(
+            async () => await RunWithOptions("aa*1+j", new() { MaxCellsPerInstruction = 100 }, CancellationToken));
+        await Assert.That(ex!.OptionName).IsEqualTo(nameof(FungeProcessorOptions.MaxCellsPerInstruction));
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_StackCellsOverLimit_Throws(CancellationToken CancellationToken)
+    {
+        // String mode pushes 11 characters onto the stack.
+        var ex = await Assert.ThrowsAsync<FungeResourceLimitException>(
+            async () => await RunWithOptions("\"0123456789a\"@", new() { MaxStackCells = 10 }, CancellationToken));
+        await Assert.That(ex!.OptionName).IsEqualTo(nameof(FungeProcessorOptions.MaxStackCells));
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_SpaceCellsOverLimit_Throws(CancellationToken CancellationToken)
+    {
+        // The source stores 6 non-space cells; p would store a seventh.
+        var ex = await Assert.ThrowsAsync<FungeResourceLimitException>(
+            async () => await RunWithOptions("1900p@", new() { MaxSpaceCells = 6 }, CancellationToken));
+        await Assert.That(ex!.OptionName).IsEqualTo(nameof(FungeProcessorOptions.MaxSpaceCells));
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_InstructionPointerQuota_Throws(CancellationToken CancellationToken)
+    {
+        // A lone t keeps splitting; the quota stops the exponential growth.
+        var ex = await Assert.ThrowsAsync<FungeResourceLimitException>(
+            async () => await RunWithOptions("t", new() { MaxInstructionPointers = 4 }, CancellationToken));
+        await Assert.That(ex!.OptionName).IsEqualTo(nameof(FungeProcessorOptions.MaxInstructionPointers));
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_LimitsAllowNormalProgram(CancellationToken CancellationToken)
+    {
+        var output = await RunWithOptions("64+\"!dlroW ,olleH\">:#,_@", new()
+        {
+            MaxStackCells = 1_000_000,
+            MaxSpaceCells = 1_000_000,
+            MaxInstructionPointers = 10_000,
+            MaxCellsPerInstruction = 1_000_000,
+        }, CancellationToken);
+        await Assert.That(output).IsEqualTo("Hello, World!\n");
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Cancellation_InterruptsSingleInstructionLoop(CancellationToken CancellationToken)
+    {
+        // ( with n = 9^9 * 5 pops ~1.9 billion times inside one instruction;
+        // cancellation must interrupt it even without a count limit.
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+        cts.CancelAfter(TimeSpan.FromMilliseconds(200));
+        await RunWithOptions("999999999********5*(", new(), cts.Token);
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_SysInfoFlagsReflectGates(CancellationToken CancellationToken)
+    {
+        // 0y pushes sysinfo with the flags word on top; . prints it.
+        var gated = await RunWithOptions("0y.@", new()
+        {
+            EnableSystemExecution = false,
+            EnableFileInput = false,
+            EnableFileOutput = false,
+        }, CancellationToken);
+        await Assert.That(gated).IsEqualTo("1 ");
+
+        var ungated = await RunWithOptions("0y.@", new(), CancellationToken);
+        await Assert.That(ungated).IsEqualTo("15 ");
     }
 }
