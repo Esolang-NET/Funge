@@ -434,4 +434,59 @@ public class FungeProcessorTests
 
         await Assert.That(exitCode).IsEqualTo(7);
     }
+
+    // ── Capability gates (FungeProcessorOptions) ────────────────────────
+
+    static async Task RunWithOptions(string source, FungeProcessorOptions options, CancellationToken ct)
+    {
+        var space = Parser.FungeParser.Parse(source, ct);
+        var proc = new FungeProcessor(space, options);
+        await foreach (var _ in proc.RunAsyncEnumerable(ct))
+        {
+        }
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_SystemExecutionDisabled_Throws(CancellationToken CancellationToken)
+    {
+        var ex = await Assert.ThrowsAsync<FungeInstructionDisabledException>(
+            async () => await RunWithOptions("=", new() { EnableSystemExecution = false }, CancellationToken));
+        await Assert.That(ex!.Instruction).IsEqualTo('=');
+        await Assert.That(ex.OptionName).IsEqualTo(nameof(FungeProcessorOptions.EnableSystemExecution));
+        await Assert.That(ex.Message).Contains("disabled");
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_FileInputDisabled_Throws(CancellationToken CancellationToken)
+    {
+        var ex = await Assert.ThrowsAsync<FungeInstructionDisabledException>(
+            async () => await RunWithOptions("i", new() { EnableFileInput = false }, CancellationToken));
+        await Assert.That(ex!.Instruction).IsEqualTo('i');
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_FileOutputDisabled_Throws(CancellationToken CancellationToken)
+    {
+        var ex = await Assert.ThrowsAsync<FungeInstructionDisabledException>(
+            async () => await RunWithOptions("o", new() { EnableFileOutput = false }, CancellationToken));
+        await Assert.That(ex!.Instruction).IsEqualTo('o');
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_DefaultsKeepGatesEnabled(CancellationToken CancellationToken)
+    {
+        var options = new FungeProcessorOptions();
+        await Assert.That(options.EnableSystemExecution).IsTrue();
+        await Assert.That(options.EnableFileInput).IsTrue();
+        await Assert.That(options.EnableFileOutput).IsTrue();
+        await Assert.That(options.EnableInput).IsTrue();
+        await Assert.That(options.EnableOutput).IsTrue();
+
+        // A program that touches no gated instruction runs normally via options.
+        await RunWithOptions("7q", options, CancellationToken);
+    }
 }

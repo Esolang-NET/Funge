@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `Esolang.Funge.Processor`: added `FungeProcessorOptions` (with a matching `FungeProcessor` constructor overload) grouping command-line arguments, environment variables, fingerprints, input/output switches, and capability gates for the host-touching core instructions: `EnableSystemExecution` (`=`), `EnableFileInput` (`i`), and `EnableFileOutput` (`o`). All gates default to enabled, preserving existing behavior; a gated instruction throws the new `FungeInstructionDisabledException`. The existing parameter-based constructor is unchanged.
+
 ### Changed
 
 - `dotnet-funge`: enabled `StripSymbols` for Native AOT tool packages, separating native symbols into a `.dbg` file instead of embedding them in the executable, and excluding symbol files from the publish output so they are not shipped in the RID tool packages. This reduces the linux-x64 executable from about 12.6 MB to about 4.6 MB.

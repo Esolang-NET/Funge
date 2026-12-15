@@ -15,37 +15,68 @@ namespace Esolang.Funge.Processor;
 /// Fingerprints (<c>(</c>/<c>)</c>) are supported when fingerprint implementations are provided.
 /// Includes Trefunge 3-D direction instructions (<c>h</c>/<c>l</c>/<c>m</c>).
 /// </summary>
-/// <remarks>
-/// Initializes a new <see cref="FungeProcessor"/> with the given program space and optional I/O.
-/// </remarks>
-/// <param name="space">The parsed Funge-98 program space.</param>
-/// <param name="commandLineArguments">Optional command-line arguments exposed by <c>y</c>. Defaults to host process args.</param>
-/// <param name="environmentVariables">Optional environment variable entries (<c>NAME=VALUE</c>) exposed by <c>y</c>. Defaults to host process environment.</param>
-/// <param name="fingerprints">Optional fingerprint implementations to load on demand via <c>(</c>/<c>)</c>.</param>
-/// <param name="enableInput">Whether to enable input operations.</param>
-/// <param name="enableOutput">Whether to enable output operations.</param>
-public sealed partial class FungeProcessor(
-    FungeSpace space,
-    IEnumerable<string>? commandLineArguments = null,
-    IEnumerable<string>? environmentVariables = null,
-    IEnumerable<IFingerprint>? fingerprints = null,
-    bool enableInput = true,
-    bool enableOutput = true)
+public sealed partial class FungeProcessor
 {
-    readonly FungeSpace _space = space;
-    readonly string[] _commandLineArguments = (commandLineArguments ?? Environment.GetCommandLineArgs())
-#pragma warning disable IDE0305 // コレクションの初期化を簡略化します
-            .ToArray();
-#pragma warning restore IDE0305 // コレクションの初期化を簡略化します
-    readonly string[] _environmentVariables = [.. environmentVariables
-             ?? Environment.GetEnvironmentVariables()
-            .Cast<DictionaryEntry>()
-            .Select(static entry => $"{entry.Key}={entry.Value}")];
-    readonly Dictionary<int, IFingerprint> _fingerprintMap = fingerprints is not null
-        ? fingerprints.ToDictionary(static f => f.Handprint)
-        : [];
+    readonly FungeSpace _space;
+    readonly FungeProcessorOptions _options;
+    readonly string[] _commandLineArguments;
+    readonly string[] _environmentVariables;
+    readonly Dictionary<int, IFingerprint> _fingerprintMap;
     readonly FungeRandomSource _random = new();
     int _nextIpId;
+
+    /// <summary>
+    /// Initializes a new <see cref="FungeProcessor"/> with the given program space and optional I/O.
+    /// All host capability gates (<c>=</c>, <c>i</c>, <c>o</c>) are enabled; use the
+    /// <see cref="FungeProcessorOptions"/> constructor to disable them.
+    /// </summary>
+    /// <param name="space">The parsed Funge-98 program space.</param>
+    /// <param name="commandLineArguments">Optional command-line arguments exposed by <c>y</c>. Defaults to host process args.</param>
+    /// <param name="environmentVariables">Optional environment variable entries (<c>NAME=VALUE</c>) exposed by <c>y</c>. Defaults to host process environment.</param>
+    /// <param name="fingerprints">Optional fingerprint implementations to load on demand via <c>(</c>/<c>)</c>.</param>
+    /// <param name="enableInput">Whether to enable input operations.</param>
+    /// <param name="enableOutput">Whether to enable output operations.</param>
+    public FungeProcessor(
+        FungeSpace space,
+        IEnumerable<string>? commandLineArguments = null,
+        IEnumerable<string>? environmentVariables = null,
+        IEnumerable<IFingerprint>? fingerprints = null,
+        bool enableInput = true,
+        bool enableOutput = true)
+        : this(space, new FungeProcessorOptions
+        {
+            CommandLineArguments = commandLineArguments,
+            EnvironmentVariables = environmentVariables,
+            Fingerprints = fingerprints,
+            EnableInput = enableInput,
+            EnableOutput = enableOutput,
+        })
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="FungeProcessor"/> with the given program space and options,
+    /// including capability gates for the host-touching core instructions
+    /// (<c>=</c> system execution, <c>i</c>/<c>o</c> file access).
+    /// </summary>
+    /// <param name="space">The parsed Funge-98 program space.</param>
+    /// <param name="options">Execution options. <see langword="null"/> uses the defaults (all gates enabled).</param>
+    public FungeProcessor(FungeSpace space, FungeProcessorOptions? options)
+    {
+        _space = space;
+        _options = options ?? new FungeProcessorOptions();
+        _commandLineArguments = (_options.CommandLineArguments ?? Environment.GetCommandLineArgs())
+#pragma warning disable IDE0305 // コレクションの初期化を簡略化します
+                .ToArray();
+#pragma warning restore IDE0305 // コレクションの初期化を簡略化します
+        _environmentVariables = [.. _options.EnvironmentVariables
+                 ?? Environment.GetEnvironmentVariables()
+                .Cast<DictionaryEntry>()
+                .Select(static entry => $"{entry.Key}={entry.Value}")];
+        _fingerprintMap = _options.Fingerprints is not null
+            ? _options.Fingerprints.ToDictionary(static f => f.Handprint)
+            : [];
+    }
 
     void NotifyInstructionPointerCloned(int parentInstructionPointerId, int childInstructionPointerId)
     {
@@ -353,6 +384,8 @@ public sealed partial class FungeProcessor(
 
             case 'i': // Input File
                 {
+                    if (!_options.EnableFileInput)
+                        throw new FungeInstructionDisabledException('i', nameof(FungeProcessorOptions.EnableFileInput));
                     if (!TryPopZeroTerminatedString(ip.StackStack, out var fileName))
                     {
                         ip.Delta = ip.Delta.Reflect();
@@ -376,6 +409,8 @@ public sealed partial class FungeProcessor(
 
             case 'o': // Output File
                 {
+                    if (!_options.EnableFileOutput)
+                        throw new FungeInstructionDisabledException('o', nameof(FungeProcessorOptions.EnableFileOutput));
                     if (!TryPopZeroTerminatedString(ip.StackStack, out var fileName))
                     {
                         ip.Delta = ip.Delta.Reflect();
@@ -605,6 +640,8 @@ public sealed partial class FungeProcessor(
             // ── Optional (reflect) ────────────────────────────────────────────
             case '=': // Execute (system exec)
                 {
+                    if (!_options.EnableSystemExecution)
+                        throw new FungeInstructionDisabledException('=', nameof(FungeProcessorOptions.EnableSystemExecution));
                     if (!TryPopZeroTerminatedString(ip.StackStack, out var command))
                     {
                         ip.Delta = ip.Delta.Reflect();
@@ -622,7 +659,7 @@ public sealed partial class FungeProcessor(
                     var letter = (char)cell;
                     if (ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0)
                     {
-                        var context = (ip.ExecutionContextFactory ??= new(ip, _space, _random, !enableOutput, !enableInput)).CreateContext(semStack.Peek());
+                        var context = (ip.ExecutionContextFactory ??= new(ip, _space, _random, !_options.EnableOutput, !_options.EnableInput)).CreateContext(semStack.Peek());
                         await foreach (var ioEvent in context)
                             yield return ioEvent;
                     }
