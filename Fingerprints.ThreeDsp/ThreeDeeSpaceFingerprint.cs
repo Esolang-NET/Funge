@@ -13,43 +13,20 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', Add)
-            .Add('B', Subtract)
-            .Add('C', Cross)
-            .Add('D', Dot)
-            .Add('L', Length)
-            .Add('M', ComponentMultiply)
-            .Add('N', Normalize)
-            .Add('P', CopyMatrix)
-            .Add('R', RotationMatrix)
-            .Add('S', ScaleMatrix)
-            .Add('T', TranslationMatrix)
-            .Add('U', Duplicate)
-            .Add('V', Perspective)
-            .Add('X', TransformVector)
-            .Add('Y', MultiplyMatrices)
-            .Add('Z', Scale)
-            .BuildInstructions();
-
-    static float PopFloat(IFungeExecutionContext ctx)
-        => FloatHelper.FromBits(ctx.Pop());
+    // Float vec3 operands are three plain cells (float bits, popped z, y, x):
+    // the original handlers did not require IFungeVectorContext for them, so
+    // they are declared as Cell operands rather than VectorOperand (which
+    // would make the adapter reflect without a vector context). Only the
+    // matrix address operands, originally popped via PopVector(), are
+    // VectorOperand; the adapter then checks the vector capability before
+    // popping, as the original TryGetSpaceVector check did. When the space
+    // capability is missing the adapter has already popped, so handlers
+    // push the operands back before reflecting to restore the stack state
+    // the original pre-pop capability check left behind.
+    static float F(int bits) => FloatHelper.FromBits(bits);
 
     static void PushFloat(IFungeExecutionContext ctx, float value)
         => ctx.Push(FloatHelper.ToBits(value));
-
-    // Pop vec3: stack is x(bottom), y, z(top). Pop z, y, x.
-    static (float X, float Y, float Z) PopVec3(IFungeExecutionContext ctx)
-    {
-        var fz = PopFloat(ctx);
-        var fy = PopFloat(ctx);
-        var fx = PopFloat(ctx);
-        return (fx, fy, fz);
-    }
 
     // Push vec3: push x, y, z (z on top)
     static void PushVec3(IFungeExecutionContext ctx, float x, float y, float z)
@@ -59,17 +36,11 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
         PushFloat(ctx, z);
     }
 
-    static bool TryGetSpaceVector(IFungeExecutionContext ctx, out IFungeVectorContext vector, out IFungeSpaceContext space)
+    static void RestoreVector(IFungeExecutionContext ctx, VectorOperand vector)
     {
-        if (ctx is not IFungeVectorContext v || ctx is not IFungeSpaceContext s)
-        {
-            vector = null!; space = null!;
-            ctx.Reflect();
-            return false;
-        }
-
-        vector = v; space = s;
-        return true;
+        ctx.Push(vector.X);
+        ctx.Push(vector.Y);
+        ctx.Push(vector.Z);
     }
 
     // Read 4x4 matrix from funge space at (x0,y0,z0): cell at (x0+col, y0+row, z0)
@@ -90,99 +61,71 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
                 space.SetCell(x0 + col, y0 + row, z0, FloatHelper.ToBits(m[row, col]));
     }
 
-    static void Add(IFungeExecutionContext ctx)
-    {
-        var (bx, by, bz) = PopVec3(ctx);
-        var (ax, ay, az) = PopVec3(ctx);
-        PushVec3(ctx, ax + bx, ay + by, az + bz);
-    }
+    [FingerprintInstruction('A')]
+    static void Add(IFungeExecutionContext ctx, int bz, int by, int bx, int az, int ay, int ax)
+        => PushVec3(ctx, F(ax) + F(bx), F(ay) + F(by), F(az) + F(bz));
 
-    static void Subtract(IFungeExecutionContext ctx)
-    {
-        var (bx, by, bz) = PopVec3(ctx);
-        var (ax, ay, az) = PopVec3(ctx);
-        PushVec3(ctx, ax - bx, ay - by, az - bz);
-    }
+    [FingerprintInstruction('B')]
+    static void Subtract(IFungeExecutionContext ctx, int bz, int by, int bx, int az, int ay, int ax)
+        => PushVec3(ctx, F(ax) - F(bx), F(ay) - F(by), F(az) - F(bz));
 
-    static void Cross(IFungeExecutionContext ctx)
-    {
-        var (bx, by, bz) = PopVec3(ctx);
-        var (ax, ay, az) = PopVec3(ctx);
-        PushVec3(ctx, ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
-    }
+    [FingerprintInstruction('C')]
+    static void Cross(IFungeExecutionContext ctx, int bz, int by, int bx, int az, int ay, int ax)
+        => PushVec3(ctx,
+            F(ay) * F(bz) - F(az) * F(by),
+            F(az) * F(bx) - F(ax) * F(bz),
+            F(ax) * F(by) - F(ay) * F(bx));
 
-    static void Dot(IFungeExecutionContext ctx)
-    {
-        var (bx, by, bz) = PopVec3(ctx);
-        var (ax, ay, az) = PopVec3(ctx);
-        PushFloat(ctx, ax * bx + ay * by + az * bz);
-    }
+    [FingerprintInstruction('D')]
+    static void Dot(IFungeExecutionContext ctx, int bz, int by, int bx, int az, int ay, int ax)
+        => PushFloat(ctx, F(ax) * F(bx) + F(ay) * F(by) + F(az) * F(bz));
 
-    static void Length(IFungeExecutionContext ctx)
-    {
-        var (ax, ay, az) = PopVec3(ctx);
-        PushFloat(ctx, FloatHelper.Sqrt(ax * ax + ay * ay + az * az));
-    }
+    [FingerprintInstruction('L')]
+    static void Length(IFungeExecutionContext ctx, int az, int ay, int ax)
+        => PushFloat(ctx, FloatHelper.Sqrt(F(ax) * F(ax) + F(ay) * F(ay) + F(az) * F(az)));
 
-    static void ComponentMultiply(IFungeExecutionContext ctx)
-    {
-        var (bx, by, bz) = PopVec3(ctx);
-        var (ax, ay, az) = PopVec3(ctx);
-        PushVec3(ctx, ax * bx, ay * by, az * bz);
-    }
+    [FingerprintInstruction('M')]
+    static void ComponentMultiply(IFungeExecutionContext ctx, int bz, int by, int bx, int az, int ay, int ax)
+        => PushVec3(ctx, F(ax) * F(bx), F(ay) * F(by), F(az) * F(bz));
 
-    static void Normalize(IFungeExecutionContext ctx)
+    [FingerprintInstruction('N')]
+    static void Normalize(IFungeExecutionContext ctx, int az, int ay, int ax)
     {
-        var (ax, ay, az) = PopVec3(ctx);
-        var len = FloatHelper.Sqrt(ax * ax + ay * ay + az * az);
+        var len = FloatHelper.Sqrt(F(ax) * F(ax) + F(ay) * F(ay) + F(az) * F(az));
         if (len == 0f)
             PushVec3(ctx, 0f, 0f, 0f);
         else
-            PushVec3(ctx, ax / len, ay / len, az / len);
+            PushVec3(ctx, F(ax) / len, F(ay) / len, F(az) / len);
     }
 
-    static void Duplicate(IFungeExecutionContext ctx)
+    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void CopyMatrix(IFungeExecutionContext ctx, VectorOperand dst, VectorOperand src)
     {
-        var (ax, ay, az) = PopVec3(ctx);
-        PushVec3(ctx, ax, ay, az);
-        PushVec3(ctx, ax, ay, az);
-    }
-
-    static void Perspective(IFungeExecutionContext ctx)
-    {
-        var (ax, ay, az) = PopVec3(ctx);
-        var divisor = az == 0f ? 1f : az;
-        PushFloat(ctx, ax / divisor);
-        PushFloat(ctx, ay / divisor);
-    }
-
-    static void Scale(IFungeExecutionContext ctx)
-    {
-        var n = PopFloat(ctx);
-        var (ax, ay, az) = PopVec3(ctx);
-        PushVec3(ctx, n * ax, n * ay, n * az);
-    }
-
-    static void CopyMatrix(IFungeExecutionContext ctx)
-    {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
+        if (ctx is not IFungeSpaceContext space)
+        {
+            RestoreVector(ctx, src);
+            RestoreVector(ctx, dst);
+            ctx.Reflect();
             return;
+        }
 
-        var (dstX, dstY, dstZ) = vector.PopVector();
-        var (srcX, srcY, srcZ) = vector.PopVector();
-        var m = ReadMatrix(space, srcX, srcY, srcZ);
-        WriteMatrix(space, dstX, dstY, dstZ, m);
+        var m = ReadMatrix(space, src.X, src.Y, src.Z);
+        WriteMatrix(space, dst.X, dst.Y, dst.Z, m);
     }
 
-    static void RotationMatrix(IFungeExecutionContext ctx)
+    [FingerprintInstruction('R', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void RotationMatrix(IFungeExecutionContext ctx, VectorOperand dst, int axis, int angleBits)
     {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
+        if (ctx is not IFungeSpaceContext space)
+        {
+            ctx.Push(angleBits);
+            ctx.Push(axis);
+            RestoreVector(ctx, dst);
+            ctx.Reflect();
             return;
+        }
 
-        var (dstX, dstY, dstZ) = vector.PopVector();
-        var axis = ctx.Pop();
-        var angleDeg = PopFloat(ctx);
-        var angle = angleDeg * FloatHelper.Pi() / 180f;
+        var angle = F(angleBits) * FloatHelper.Pi() / 180f;
         var c = FloatHelper.Cos(angle);
         var s = FloatHelper.Sin(angle);
 
@@ -207,70 +150,107 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
                 m[2, 2] = 1f;
                 break;
             default:
+                // The operands stay popped, as in the original handler.
                 ctx.Reflect();
                 return;
         }
 
-        WriteMatrix(space, dstX, dstY, dstZ, m);
+        WriteMatrix(space, dst.X, dst.Y, dst.Z, m);
     }
 
-    static void ScaleMatrix(IFungeExecutionContext ctx)
+    [FingerprintInstruction('S', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void ScaleMatrix(IFungeExecutionContext ctx, VectorOperand dst, int sz, int sy, int sx)
     {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
+        if (ctx is not IFungeSpaceContext space)
+        {
+            ctx.Push(sx);
+            ctx.Push(sy);
+            ctx.Push(sz);
+            RestoreVector(ctx, dst);
+            ctx.Reflect();
             return;
+        }
 
-        var (dstX, dstY, dstZ) = vector.PopVector();
-        var (sx, sy, sz) = PopVec3(ctx);
         var m = new float[4, 4];
-        m[0, 0] = sx;
-        m[1, 1] = sy;
-        m[2, 2] = sz;
+        m[0, 0] = F(sx);
+        m[1, 1] = F(sy);
+        m[2, 2] = F(sz);
         m[3, 3] = 1f;
-        WriteMatrix(space, dstX, dstY, dstZ, m);
+        WriteMatrix(space, dst.X, dst.Y, dst.Z, m);
     }
 
-    static void TranslationMatrix(IFungeExecutionContext ctx)
+    [FingerprintInstruction('T', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void TranslationMatrix(IFungeExecutionContext ctx, VectorOperand dst, int oz, int oy, int ox)
     {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
+        if (ctx is not IFungeSpaceContext space)
+        {
+            ctx.Push(ox);
+            ctx.Push(oy);
+            ctx.Push(oz);
+            RestoreVector(ctx, dst);
+            ctx.Reflect();
             return;
+        }
 
-        var (dstX, dstY, dstZ) = vector.PopVector();
-        var (ox, oy, oz) = PopVec3(ctx);
         var m = new float[4, 4];
         m[0, 0] = 1f; m[1, 1] = 1f; m[2, 2] = 1f; m[3, 3] = 1f;
-        m[0, 3] = ox;
-        m[1, 3] = oy;
-        m[2, 3] = oz;
-        WriteMatrix(space, dstX, dstY, dstZ, m);
+        m[0, 3] = F(ox);
+        m[1, 3] = F(oy);
+        m[2, 3] = F(oz);
+        WriteMatrix(space, dst.X, dst.Y, dst.Z, m);
     }
 
-    static void TransformVector(IFungeExecutionContext ctx)
+    [FingerprintInstruction('U')]
+    static void Duplicate(IFungeExecutionContext ctx, int az, int ay, int ax)
     {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
-            return;
+        PushVec3(ctx, F(ax), F(ay), F(az));
+        PushVec3(ctx, F(ax), F(ay), F(az));
+    }
 
-        var (srcX, srcY, srcZ) = vector.PopVector();
-        var (ax, ay, az) = PopVec3(ctx);
-        var m = ReadMatrix(space, srcX, srcY, srcZ);
+    [FingerprintInstruction('V')]
+    static void Perspective(IFungeExecutionContext ctx, int az, int ay, int ax)
+    {
+        var divisor = F(az) == 0f ? 1f : F(az);
+        PushFloat(ctx, F(ax) / divisor);
+        PushFloat(ctx, F(ay) / divisor);
+    }
+
+    [FingerprintInstruction('X', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    static void TransformVector(IFungeExecutionContext ctx, VectorOperand src, int az, int ay, int ax)
+    {
+        if (ctx is not IFungeSpaceContext space)
+        {
+            ctx.Push(ax);
+            ctx.Push(ay);
+            ctx.Push(az);
+            RestoreVector(ctx, src);
+            ctx.Reflect();
+            return;
+        }
+
+        var m = ReadMatrix(space, src.X, src.Y, src.Z);
 
         // Treat a as row vector (1x4) with w=1, multiply by matrix M
-        var rx = ax * m[0, 0] + ay * m[1, 0] + az * m[2, 0] + m[3, 0];
-        var ry = ax * m[0, 1] + ay * m[1, 1] + az * m[2, 1] + m[3, 1];
-        var rz = ax * m[0, 2] + ay * m[1, 2] + az * m[2, 2] + m[3, 2];
+        var rx = F(ax) * m[0, 0] + F(ay) * m[1, 0] + F(az) * m[2, 0] + m[3, 0];
+        var ry = F(ax) * m[0, 1] + F(ay) * m[1, 1] + F(az) * m[2, 1] + m[3, 1];
+        var rz = F(ax) * m[0, 2] + F(ay) * m[1, 2] + F(az) * m[2, 2] + m[3, 2];
         PushVec3(ctx, rx, ry, rz);
     }
 
-    static void MultiplyMatrices(IFungeExecutionContext ctx)
+    [FingerprintInstruction('Y', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void MultiplyMatrices(IFungeExecutionContext ctx, VectorOperand tgt, VectorOperand sb, VectorOperand sa)
     {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
+        if (ctx is not IFungeSpaceContext space)
+        {
+            RestoreVector(ctx, sa);
+            RestoreVector(ctx, sb);
+            RestoreVector(ctx, tgt);
+            ctx.Reflect();
             return;
+        }
 
-        var (tgtX, tgtY, tgtZ) = vector.PopVector();
-        var (sbX, sbY, sbZ) = vector.PopVector();
-        var (saX, saY, saZ) = vector.PopVector();
-
-        var a = ReadMatrix(space, saX, saY, saZ);
-        var b = ReadMatrix(space, sbX, sbY, sbZ);
+        var a = ReadMatrix(space, sa.X, sa.Y, sa.Z);
+        var b = ReadMatrix(space, sb.X, sb.Y, sb.Z);
         var result = new float[4, 4];
 
         for (var row = 0; row < 4; row++)
@@ -278,6 +258,10 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
                 for (var k = 0; k < 4; k++)
                     result[row, col] += a[row, k] * b[k, col];
 
-        WriteMatrix(space, tgtX, tgtY, tgtZ, result);
+        WriteMatrix(space, tgt.X, tgt.Y, tgt.Z, result);
     }
+
+    [FingerprintInstruction('Z')]
+    static void Scale(IFungeExecutionContext ctx, int nBits, int az, int ay, int ax)
+        => PushVec3(ctx, F(nBits) * F(ax), F(nBits) * F(ay), F(nBits) * F(az));
 }

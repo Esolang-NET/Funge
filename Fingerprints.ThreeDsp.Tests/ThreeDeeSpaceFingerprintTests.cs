@@ -35,6 +35,25 @@ sealed class BasicContext : IFungeExecutionContext
     public void Reflect() => Reflected = true;
 }
 
+
+// Vector without space capability (matrix handlers restore operands).
+sealed class VectorOnlyContext : IFungeExecutionContext, IFungeVectorContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop(); var y = Pop(); var x = Pop();
+        return (x, y, z);
+    }
+
+    public void PushVector(int x, int y, int z) { Push(x); Push(y); Push(z); }
+}
+
 public class ThreeDeeSpaceFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(ThreeDeeSpaceFingerprint fp, char ch)
@@ -406,6 +425,58 @@ public class ThreeDeeSpaceFingerprintTests
             var ctx = new BasicContext();
             await (await Instruction(fp, ch))(ctx);
             await Assert.That(ctx.Reflected).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task MatrixInstructions_VectorWithoutSpace_RestoresStackAndReflects()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        foreach (var ch in "PRSTXY")
+        {
+            var ctx = new VectorOnlyContext();
+            for (var i = 1; i <= 9; i++)
+                ctx.Push(i);
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+            for (var i = 9; i >= 1; i--)
+                await Assert.That(ctx.Pop()).IsEqualTo(i);
+        }
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        // c = Cell, v = Vector, in pop order.
+        var expected = new Dictionary<char, (string Operands, FingerprintEffects Effects)>
+        {
+            ['A'] = ("cccccc", FingerprintEffects.None),
+            ['B'] = ("cccccc", FingerprintEffects.None),
+            ['C'] = ("cccccc", FingerprintEffects.None),
+            ['D'] = ("cccccc", FingerprintEffects.None),
+            ['L'] = ("ccc", FingerprintEffects.None),
+            ['M'] = ("cccccc", FingerprintEffects.None),
+            ['N'] = ("ccc", FingerprintEffects.None),
+            ['P'] = ("vv", FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect),
+            ['R'] = ("vcc", FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect),
+            ['S'] = ("vccc", FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect),
+            ['T'] = ("vccc", FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect),
+            ['U'] = ("ccc", FingerprintEffects.None),
+            ['V'] = ("ccc", FingerprintEffects.None),
+            ['X'] = ("vccc", FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect),
+            ['Y'] = ("vvv", FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect),
+            ['Z'] = ("cccc", FingerprintEffects.None),
+        };
+        await Assert.That(fp.Instructions.Count).IsEqualTo(expected.Count);
+        foreach (var (ch, (operands, effects)) in expected)
+        {
+            var descriptor = fp.Instructions[ch].Descriptor;
+            await Assert.That(descriptor.IsUnknown).IsFalse();
+            var actual = string.Concat(descriptor.Operands.Select(
+                static o => o.Kind == FingerprintOperandKind.Vector ? "v" : "c"));
+            await Assert.That(actual).IsEqualTo(operands);
+            await Assert.That(descriptor.Effects).IsEqualTo(effects);
         }
     }
 }
