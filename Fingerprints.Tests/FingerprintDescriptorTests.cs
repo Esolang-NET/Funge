@@ -162,7 +162,7 @@ public class FingerprintDescriptorTests
     {
         var instructions = new FingerprintBuilder()
             .Add('A', static ctx => ctx.Push(1))
-            .Add('B', static ctx => { })
+            .Add('B', (Action<IFungeExecutionContext>)(static ctx => ctx.Push(2)))
             .BuildInstructions();
         foreach (var definition in instructions.Values)
         {
