@@ -38,6 +38,7 @@ arguments. Point your MCP client at it, for example:
 | Tool | Description |
 | --- | --- |
 | `funge_run` | Run a Funge-98 program once and return its output and exit code. |
+| `funge_step` | Re-execute a Funge-98 program up to a total step count and return the interpreter state at that point. |
 
 `funge_run` is one-shot: input is supplied up front and there is no session
 state or interactive I/O. The source space is parsed fresh for every run, so
@@ -105,6 +106,60 @@ popped by `q`, or 0 when the program ends without `q`; null unless
 completed), `truncated`, `error`, and `steps` (completed steps; equal to
 the effective step limit on `step_limit`, except when the limit stops the
 run inside nested `k` iteration).
+
+### `funge_step`
+
+`funge_step` is the debugging counterpart of `funge_run`. It is stateless:
+every call re-executes the program from the beginning up to a total step
+count (`steps`, default 1,000, capped at 100,000,000; `0` observes the
+initial state) and returns the interpreter state at that point. Increase
+`steps` to advance, decrease it to go back, and pass the full `input` text
+on every call; `inputConsumed` reports how much of it was read. Programs
+using nondeterministic instructions (`?`, and the `RAND`, `TIME`, and
+`DATE` fingerprints) may take a different path on each call, so the same
+call can return different states — that is inherent to those instructions.
+
+If the program needs more input than supplied, the result status is
+`waiting_input` and the input instruction is not executed (it does not
+reflect); append input and call again, or pass `inputClosed: true` to
+declare the input complete, in which case reads past the end reflect as in
+`funge_run`. An integer (`&`) or line (`BASE` `I` / `STRN` `I`) input
+whose line is not yet newline-terminated also waits, unless `inputClosed`
+declares it the final line.
+
+| Parameter | Default | Server-side cap | Meaning |
+| --- | --- | --- | --- |
+| `source` | (required) | 1,000,000 characters | Funge-98 source text |
+| `input` | none | 65,536 characters | Input text in full |
+| `fingerprints` | none | sandbox-safe set only | Fingerprint names to enable |
+| `steps` | 1,000 | 100,000,000 | Total step count to reach from the start |
+| `inputClosed` | `false` | — | Declare the input complete (EOF reflects) |
+| `timeoutMs` | 5,000 | 30,000 | Timeout in milliseconds, including source parsing |
+| `maxOutputBytes` | 65,536 | 1,048,576 | Maximum output bytes returned (UTF-8 bytes) |
+
+The structured result contains `status` (`paused` when the requested step
+count was reached, `waiting_input`, `completed` when the program finished
+before the requested count, `timeout`, `output_limit`,
+`invalid_request`, or `runtime_error`), `outputText` (output of completed
+steps from the start; output of a step that did not complete is not
+included), `steps`, `requestedSteps`, `truncated`, `inputConsumed`,
+`waitingForInput` (the awaited input kind — `char`, `int`, or `line` —
+and the waiting instruction, when waiting), `exitCode` (null unless
+completed; a program ending exactly at the requested step count reports
+`paused`, so increase `steps` by one to observe completion), `state`, and
+`error`.
+
+`state` reports the last completed step, the instruction pointers in
+execution order (position before advancing to the next cell, delta,
+storage offset, string mode, active `MODE` modes, the stack stack as
+nested arrays — bottom stack first, each stack bottom element first — and
+loaded semantics letters), and the funge-space cells that differ from the
+initial parsed source. Reporting is bounded: at most 256 instruction
+pointers, 32 stacks per instruction pointer, 256 elements per stack, and
+256 changed cells, with totals (`instructionPointerCount`,
+`stackDepths`/`stackCount`, `spaceChangeCount`) and `stackTruncated`
+reporting what was omitted. The same host-access gates, fingerprint
+allowlist, and fixed resource limits as `funge_run` apply.
 
 ## See also
 

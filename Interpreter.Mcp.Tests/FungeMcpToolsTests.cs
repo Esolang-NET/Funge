@@ -270,8 +270,16 @@ public class FungeMcpToolsTests
             await Assert.That(client.ServerInfo?.Version).DoesNotEndWith(".0.0.0");
 
             var tools = await client.ListToolsAsync(cancellationToken: cancellation.Token);
-            await Assert.That(tools.Count).IsEqualTo(1);
+            await Assert.That(tools.Count).IsEqualTo(2);
             await Assert.That(tools[0].Name).IsEqualTo("funge_run");
+            await Assert.That(tools[1].Name).IsEqualTo("funge_step");
+
+            var stepSchema = tools[1].ReturnJsonSchema?.GetRawText() ?? string.Empty;
+            await Assert.That(stepSchema).Contains("paused");
+            await Assert.That(stepSchema).Contains("waiting_input");
+            await Assert.That(stepSchema).Contains("requestedSteps");
+            await Assert.That(stepSchema).Contains("instructionPointers");
+            await Assert.That(stepSchema).Contains("spaceChanges");
 
             var outputSchema = tools[0].ReturnJsonSchema?.GetRawText() ?? string.Empty;
             await Assert.That(outputSchema).Contains("completed");
@@ -289,6 +297,29 @@ public class FungeMcpToolsTests
             await Assert.That(structured.GetProperty("status").GetString()).IsEqualTo("completed");
             await Assert.That(structured.GetProperty("exitCode").GetInt32()).IsEqualTo(7);
             await Assert.That(structured.GetProperty("steps").GetInt64()).IsEqualTo(2);
+
+            var stepResult = await client.CallToolAsync(
+                "funge_step",
+                new Dictionary<string, object?> { ["source"] = "12+.@", ["steps"] = 2 },
+                cancellationToken: cancellation.Token);
+            var stepStructured = stepResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(stepStructured.GetProperty("status").GetString()).IsEqualTo("paused");
+            await Assert.That(stepStructured.GetProperty("steps").GetInt64()).IsEqualTo(2);
+            await Assert.That(stepStructured.GetProperty("state")
+                .GetProperty("instructionPointers")[0]
+                .GetProperty("stackStack")[0][1].GetInt32()).IsEqualTo(2);
+
+            var waitingResult = await client.CallToolAsync(
+                "funge_step",
+                new Dictionary<string, object?> { ["source"] = "~,@", ["steps"] = 10 },
+                cancellationToken: cancellation.Token);
+            var waitingStructured = waitingResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(waitingStructured.GetProperty("status").GetString())
+                .IsEqualTo("waiting_input");
+            await Assert.That(waitingStructured.GetProperty("waitingForInput")
+                .GetProperty("kind").GetString()).IsEqualTo("char");
         }
         finally
         {
