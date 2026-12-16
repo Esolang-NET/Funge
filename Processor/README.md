@@ -83,6 +83,38 @@ For fine-grained control, use `RunAsyncEnumerable()` to handle I/O events manual
 
 `Run()` and `RunToEndAsync()` accept optional `TextReader` and `TextWriter` arguments, and an optional `CancellationToken`. They return the exit code set by `q` (0 if not used).
 
+## Steps and step events
+
+`FungeContext` carries the program space, `FungeProcessorOptions`, an
+optional step limit, and run results. `FungeProcessor` takes a context as
+its primary constructor; the space-based constructors remain and expose
+their context through `FungeProcessor.Context`.
+
+```csharp
+var context = new FungeContext(space, options) { MaxSteps = 1_000_000 };
+var proc = new FungeProcessor(context);
+await foreach (var ev in proc.RunAsyncEnumerable(emitStepEvents: true))
+{
+    if (ev is IOEvent.StepEvent step)
+        Console.WriteLine($"{step.Steps}: {context.LastStep}");
+}
+Console.WriteLine(context.Steps);
+```
+
+One step is one instruction execution by one instruction pointer, totaled
+over all instruction pointers: a fingerprint call counts as one step, `k`
+operand executions count in addition to `k` itself, and string-mode/space
+cells count (a contiguous whitespace run in string mode collapses
+SGML-style into one step) while cells skipped by `#`/`;`/`j`, fetched by
+`'`, stored over by `s`, or skipped as a `0k` operand do not. Exceeding
+`MaxSteps` throws `FungeStepLimitException` before the exceeding
+instruction runs. `Steps` counts completed steps. Step content is on the
+context (`LastStep`), not on the step event. A step that may wait for
+input is published on `WaitingForInput` before it runs (for fingerprint
+instructions, from the declared descriptor ahead of dispatch) and cleared
+when it completes; unanswered input still reflects, and suspend/resume is
+not yet supported. One context must not be shared by concurrent runs.
+
 ## References
 
 - [Funge-98 Specification](https://codeberg.org/catseye/Funge-98/src/branch/master/doc/funge98.markdown) — Chris Pressey, Cat's Eye Technologies

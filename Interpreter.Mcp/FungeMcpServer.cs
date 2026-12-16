@@ -48,16 +48,17 @@ namespace Esolang.Funge.Interpreter.Mcp;
 /// Structured result of a single <c>funge_run</c> MCP tool call.
 /// </summary>
 /// <param name="Status">
-/// One of <c>completed</c>, <c>timeout</c>, <c>output_limit</c>,
-/// <c>invalid_request</c>, or <c>runtime_error</c>.
+/// One of <c>completed</c>, <c>step_limit</c>, <c>timeout</c>,
+/// <c>output_limit</c>, <c>invalid_request</c>, or <c>runtime_error</c>.
 /// </param>
 /// <param name="OutputText">Program output as text.</param>
 /// <param name="ExitCode">Exit code from <c>q</c> (0 when the program ends via <c>@</c>); null unless completed.</param>
 /// <param name="Truncated">Whether output was cut off by the output limit.</param>
 /// <param name="Error">Error detail, or <see langword="null"/> on success.</param>
+/// <param name="Steps">Number of completed steps (one step is one instruction execution by one instruction pointer, totaled over all instruction pointers; a fingerprint call is one step).</param>
 public sealed record FungeRunResult(
     [property: JsonPropertyName("status")]
-    [property: Description("Outcome of the run: one of completed, timeout, output_limit, invalid_request, or runtime_error. Always check this field: run outcomes are reported in this structured result and do not set the MCP result's isError flag.")]
+    [property: Description("Outcome of the run: one of completed, step_limit, timeout, output_limit, invalid_request, or runtime_error. Always check this field: run outcomes are reported in this structured result and do not set the MCP result's isError flag.")]
     string Status,
     [property: JsonPropertyName("outputText")]
     [property: Description("Program output as text. Integer output (.) is appended as decimal digits followed by a space; character output (,) as-is.")]
@@ -70,7 +71,10 @@ public sealed record FungeRunResult(
     bool Truncated,
     [property: JsonPropertyName("error")]
     [property: Description("Error or limit detail, or null when status is completed.")]
-    string? Error);
+    string? Error,
+    [property: JsonPropertyName("steps")]
+    [property: Description("Number of completed steps. One step is one instruction execution by one instruction pointer, totaled over all instruction pointers; a fingerprint call counts as one step and k operand executions count in addition to k itself. Equals the effective step limit when status is step_limit, except when the limit stops the run inside nested k iteration, where enclosing instructions have not completed.")]
+    long Steps);
 
 /// <summary>
 /// Source-generated JSON metadata for the MCP tool surface (Native AOT safe).
@@ -80,6 +84,7 @@ public sealed record FungeRunResult(
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(int?))]
+[JsonSerializable(typeof(long?))]
 sealed partial class FungeMcpJsonContext : JsonSerializerContext;
 
 /// <summary>
@@ -96,6 +101,10 @@ public static class FungeMcpTools
     public const int DefaultMaxOutputBytes = 65_536;
     /// <summary>Server-side cap for the maximum number of output bytes returned.</summary>
     public const int MaxOutputBytesCap = 1_048_576;
+    /// <summary>Default maximum number of executed steps.</summary>
+    public const long DefaultMaxSteps = 10_000_000;
+    /// <summary>Server-side cap for the maximum number of executed steps.</summary>
+    public const long MaxStepsCap = 100_000_000;
     /// <summary>Maximum accepted source length in characters.</summary>
     public const int MaxSourceLength = 1_000_000;
     /// <summary>Maximum accepted input length in characters.</summary>
@@ -143,6 +152,7 @@ public static class FungeMcpTools
     /// <param name="fingerprints">Optional fingerprint names to enable (sandbox-safe set only).</param>
     /// <param name="timeoutMs">Execution timeout in milliseconds (default 5000, capped at 30000).</param>
     /// <param name="maxOutputBytes">Maximum output bytes returned, counted as UTF-8 bytes (default 65536, capped at 1048576).</param>
+    /// <param name="maxSteps">Maximum executed steps (default 10000000, capped at 100000000).</param>
     /// <param name="cancellationToken">Cancellation token supplied by the MCP host.</param>
     /// <returns>The structured run result.</returns>
     [McpServerTool(
@@ -163,7 +173,7 @@ public static class FungeMcpTools
         "and y exposes no command-line arguments or environment variables. " +
         "Fingerprints are disabled unless named in the fingerprints parameter; only the sandbox-safe set can be enabled " +
         "(DIRF, EVAR, FILE, SOCK, and TURT are rejected). " +
-        "Execution is bounded by timeoutMs and maxOutputBytes (server-side caps apply); there is no step limit. " +
+        "Execution is bounded by maxSteps, timeoutMs, and maxOutputBytes (server-side caps apply). One step is one instruction execution by one instruction pointer, totaled over all instruction pointers; a fingerprint call counts as one step. " +
         "Resource limits also apply and fail with runtime_error when exceeded: at most 1000000 stack cells in total, " +
         "2000000 stored funge-space cells, 10000 concurrent instruction pointers, and 1000000 cells or iterations per single instruction. " +
         "There is no interactive I/O or session state; the source space is parsed fresh for every run, so p rewrites do not persist. " +
@@ -174,6 +184,7 @@ public static class FungeMcpTools
         [Description("Optional fingerprint names to enable, for example [\"MODE\", \"BOOL\"]. Only the sandbox-safe set is allowed: NULL, 3DSP, ARRY, BASE, BOOL, CPLI, DATE, FING, FIXP, FPDP, FPRT, FPSP, FRTH, HRTI, ICAL, IMTH, INDV, JSTR, LONG, MODE, MODU, ORTH, RAND, REFC, ROMA, SETS, STCK, STRN, SUBR, TERM, TIME, TOYS. DIRF, EVAR, FILE, SOCK, and TURT cannot be enabled through MCP.")] string[]? fingerprints = null,
         [Description("Execution timeout in milliseconds, including source parsing. Default 5000, capped at 30000.")] int? timeoutMs = null,
         [Description("Maximum output bytes returned, counted as UTF-8 bytes. Default 65536, capped at 1048576.")] int? maxOutputBytes = null,
+        [Description("Maximum executed steps. One step is one instruction execution by one instruction pointer, totaled over all instruction pointers; a fingerprint call counts as one step. Default 10000000, capped at 100000000.")] long? maxSteps = null,
         CancellationToken cancellationToken = default)
     {
         if (source is null)
@@ -184,23 +195,24 @@ public static class FungeMcpTools
             return Invalid($"source must be at most {MaxSourceLength} characters.");
         if (input is not null && input.Length > MaxInputLength)
             return Invalid($"input must be at most {MaxInputLength} characters.");
-        if (timeoutMs is <= 0 || maxOutputBytes is <= 0)
-            return Invalid("timeoutMs and maxOutputBytes must be positive when specified.");
+        if (timeoutMs is <= 0 || maxOutputBytes is <= 0 || maxSteps is <= 0)
+            return Invalid("timeoutMs, maxOutputBytes, and maxSteps must be positive when specified.");
         if (!TryCreateFingerprints(fingerprints, out var fingerprintInstances, out var fingerprintError))
             return Invalid(fingerprintError);
 
         var effectiveTimeoutMs = Math.Min(timeoutMs ?? DefaultTimeoutMs, TimeoutMsCap);
         var effectiveMaxOutputBytes = Math.Min(maxOutputBytes ?? DefaultMaxOutputBytes, MaxOutputBytesCap);
+        var effectiveMaxSteps = Math.Min(maxSteps ?? DefaultMaxSteps, MaxStepsCap);
 
         // The processor loop never yields for non-I/O instructions, so run it on a
         // worker thread to keep the MCP transport responsive to cancellation.
         return await Task.Run(
-            () => RunCore(source, input ?? string.Empty, fingerprintInstances, effectiveTimeoutMs, effectiveMaxOutputBytes, cancellationToken),
+            () => RunCore(source, input ?? string.Empty, fingerprintInstances, effectiveTimeoutMs, effectiveMaxOutputBytes, effectiveMaxSteps, cancellationToken),
             CancellationToken.None).ConfigureAwait(false);
     }
 
     static FungeRunResult Invalid(string error)
-        => new("invalid_request", string.Empty, null, false, error);
+        => new("invalid_request", string.Empty, null, false, error, 0);
 
     static bool TryCreateFingerprints(
         string[]? names,
@@ -288,13 +300,14 @@ public static class FungeMcpTools
         IFingerprint[] fingerprints,
         int timeoutMs,
         int maxOutputBytes,
+        long maxSteps,
         CancellationToken cancellationToken)
     {
         // Start the timeout budget before parsing so parse time counts
         // against timeoutMs. The parser checks the token per character and
         // stores cells sparsely, so source length bounds parse memory.
         using var timeoutSource = new CancellationTokenSource(timeoutMs);
-        return await RunCore(source, input, fingerprints, timeoutMs, maxOutputBytes, cancellationToken, timeoutSource.Token)
+        return await RunCore(source, input, fingerprints, timeoutMs, maxOutputBytes, maxSteps, cancellationToken, timeoutSource.Token)
             .ConfigureAwait(false);
     }
 
@@ -306,6 +319,7 @@ public static class FungeMcpTools
         IFingerprint[] fingerprints,
         int timeoutMs,
         int maxOutputBytes,
+        long maxSteps,
         CancellationToken cancellationToken,
         CancellationToken timeoutToken)
     {
@@ -320,11 +334,12 @@ public static class FungeMcpTools
         string? error = null;
 
         var inputIndex = 0;
+        FungeContext? context = null;
         try
         {
             // Fresh space per run: p rewrites stay inside this execution.
             var space = FungeParser.Parse(source, token);
-            var processor = new FungeProcessor(space, new FungeProcessorOptions
+            context = new FungeContext(space, new FungeProcessorOptions
             {
                 // y must not leak host arguments or environment.
                 CommandLineArguments = [],
@@ -340,8 +355,12 @@ public static class FungeMcpTools
                 MaxSpaceCells = MaxSpaceCells,
                 MaxInstructionPointers = MaxInstructionPointers,
                 MaxCellsPerInstruction = MaxCellsPerInstruction,
-            });
-            await foreach (var ioEvent in processor.RunAsyncEnumerable(token).ConfigureAwait(false))
+            })
+            {
+                MaxSteps = maxSteps,
+            };
+            var processor = new FungeProcessor(context);
+            await foreach (var ioEvent in processor.RunAsyncEnumerable(cancellationToken: token).ConfigureAwait(false))
             {
                 var outputText = ioEvent switch
                 {
@@ -357,7 +376,7 @@ public static class FungeMcpTools
                     {
                         truncated = true;
                         return Result("output_limit", output, null, truncated,
-                            $"Output limit of {maxOutputBytes} bytes reached.");
+                            $"Output limit of {maxOutputBytes} bytes reached.", context.Steps);
                     }
                     continue;
                 }
@@ -409,6 +428,12 @@ public static class FungeMcpTools
         {
             throw;
         }
+        catch (FungeStepLimitException)
+        {
+            status = "step_limit";
+            exitCode = null;
+            error = $"Step limit of {maxSteps} reached.";
+        }
         catch (Exception ex)
         {
             // Includes FungeInstructionDisabledException for gated = / i / o
@@ -424,10 +449,10 @@ public static class FungeMcpTools
         {
             DisposeFingerprints(fingerprints);
         }
-        return Result(status, output, exitCode, truncated, error);
+        return Result(status, output, exitCode, truncated, error, context?.Steps ?? 0);
 
-        static FungeRunResult Result(string status, StringBuilder output, int? exitCode, bool truncated, string? error)
-            => new(status, output.ToString(), exitCode, truncated, error);
+        static FungeRunResult Result(string status, StringBuilder output, int? exitCode, bool truncated, string? error, long steps)
+            => new(status, output.ToString(), exitCode, truncated, error, steps);
     }
 
     // No currently allowed fingerprint is IDisposable, but disposal is
@@ -520,13 +545,13 @@ public static class FungeMcpServer
             },
             ServerInstructions =
                 "Use funge_run to execute Funge-98 programs and verify their output and exit code. " +
-                "Execution is one-shot and bounded by time, output, and resource limits; " +
+                "Execution is one-shot and bounded by step, time, output, and resource limits; " +
                 "host-touching instructions (=, i, o) are disabled.",
             ToolCollection =
             [
                 // Explicit registration only; no assembly scanning (Native AOT).
                 McpServerTool.Create(
-                    (Func<string, string?, string[]?, int?, int?, CancellationToken, Task<FungeRunResult>>)FungeMcpTools.RunAsync,
+                    (Func<string, string?, string[]?, int?, int?, long?, CancellationToken, Task<FungeRunResult>>)FungeMcpTools.RunAsync,
                     new McpServerToolCreateOptions { SerializerOptions = serializerOptions }),
             ],
         };

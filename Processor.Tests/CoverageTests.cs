@@ -24,7 +24,7 @@ public class CoverageTests
         var reader = input is null ? TextReader.Null : new StringReader(input);
         var proc = new FungeProcessor(space ?? FungeParser.Parse(source, cancellationToken), options ?? new());
         var exitCode = 0;
-        await foreach (var ev in proc.RunAsyncEnumerable(cancellationToken))
+        await foreach (var ev in proc.RunAsyncEnumerable(cancellationToken: cancellationToken))
         {
             switch (ev)
             {

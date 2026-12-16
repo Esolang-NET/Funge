@@ -79,8 +79,9 @@ or network I/O and are rejected with `invalid_request`.
 | `fingerprints` | none | sandbox-safe set only | Fingerprint names to enable |
 | `timeoutMs` | 5,000 | 30,000 | Timeout in milliseconds, including source parsing |
 | `maxOutputBytes` | 65,536 | 1,048,576 | Maximum output bytes returned (UTF-8 bytes) |
+| `maxSteps` | 10,000,000 | 100,000,000 | Maximum executed steps (one step is one instruction execution by one instruction pointer, totaled over all instruction pointers; a fingerprint call is one step) |
 
-There is no step limit: execution is bounded by time and output size, plus
+Execution is bounded by steps, time, and output size, plus
 fixed resource limits that fail with `runtime_error` when exceeded (they are
 not client-adjustable):
 
@@ -97,11 +98,13 @@ output limits alone cannot interrupt. The cell caps align with the
 1,000,000-character source cap; the space cap additionally leaves room for
 `p` rewrites on top of a maximum-size source.
 
-The structured result contains `status` (`completed`, `timeout`,
-`output_limit`, `invalid_request`, or `runtime_error` — always check this
-field for the outcome), `outputText`, `exitCode` (the value popped by `q`, or
-0 when the program ends without `q`; null unless completed), `truncated`,
-and `error`.
+The structured result contains `status` (`completed`, `step_limit`,
+`timeout`, `output_limit`, `invalid_request`, or `runtime_error` — always
+check this field for the outcome), `outputText`, `exitCode` (the value
+popped by `q`, or 0 when the program ends without `q`; null unless
+completed), `truncated`, `error`, and `steps` (completed steps; equal to
+the effective step limit on `step_limit`, except when the limit stops the
+run inside nested `k` iteration).
 
 ## See also
 

@@ -15,13 +15,52 @@ public sealed partial class FungeProcessor : IEventProcessor
     }
 
     /// <summary>
-    /// Runs the Funge-98 program and returns the process exit code.
+    /// Runs the Funge-98 program as a stream of I/O events.
     /// The program starts with a single IP at (0,0) moving East.
     /// </summary>
-    /// <param name="cancellationToken">Token to cancel execution.</param>
-    /// <returns>Exit code: 0 unless the program used <c>q</c>.</returns>
-    public async IAsyncEnumerable<IOEvent> RunAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    /// <param name="emitStepEvents">
+    /// Whether to emit an <see cref="IOEvent.StepEvent"/> after each
+    /// completed step, following any I/O events that step produced.
+    /// One step is one instruction execution by one instruction
+    /// pointer (total over all instruction pointers; a fingerprint
+    /// call is one step; <c>k</c> operand executions count in addition
+    /// to <c>k</c> itself). What ran is available from
+    /// <see cref="FungeContext.LastStep"/> at the step boundary, and a
+    /// step that may wait for input is published on
+    /// <see cref="FungeContext.WaitingForInput"/> before it runs.
+    /// </param>
+    /// <param name="cancellationToken">Token to cancel execution. Cancellation yields a normal end event rather than throwing.</param>
+    /// <returns>
+    /// The I/O event stream, ending with an end event carrying the exit
+    /// code (0 unless the program used <c>q</c>) on completion or
+    /// cancellation. Exceeding <see cref="FungeContext.MaxSteps"/>
+    /// throws <see cref="FungeStepLimitException"/> instead of yielding
+    /// an end event.
+    /// </returns>
+    public async IAsyncEnumerable<IOEvent> RunAsyncEnumerable(bool emitStepEvents = false, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        if (!Context.TryBeginRun())
+            throw new InvalidOperationException(
+                "This FungeContext is already running; one context must not be shared by concurrent runs.");
+        try
+        {
+            await foreach (var ioEvent in RunCoreAsyncEnumerable(emitStepEvents, cancellationToken).ConfigureAwait(false))
+                yield return ioEvent;
+        }
+        finally
+        {
+            Context.EndRun();
+        }
+    }
+
+    async IAsyncEnumerable<IOEvent> RunCoreAsyncEnumerable(bool emitStepEvents, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        Context.Steps = 0;
+        Context.StartedSteps = 0;
+        Context.LastStep = null;
+        Context.WaitingForInput = [];
+        Context.WaitingToken = null;
+        Context.ExitCode = 0;
         var ips = new LinkedList<InstructionPointer>();
         ips.AddFirst(new InstructionPointer(_nextIpId++, _stackQuota, _operationBudget));
         var state = new FungeState();
@@ -44,7 +83,7 @@ public sealed partial class FungeProcessor : IEventProcessor
                     // cancellation as OperationCanceledException, which must
                     // be reported the same way as between-instruction
                     // cancellation (normal End event).
-                    var enumerator = ExecuteInstructionAsync(ip, ips, node, state, cancellationToken: cancellationToken)
+                    var enumerator = ExecuteInstructionAsync(ip, ips, node, state, emitStepEvents, cancellationToken: cancellationToken)
                         .GetAsyncEnumerator(CancellationToken.None); // token already passed to ExecuteInstructionAsync
                     try
                     {
@@ -101,6 +140,7 @@ public sealed partial class FungeProcessor : IEventProcessor
             }
         }
 
+        Context.ExitCode = state.ExitCode;
         yield return new EndEvent(state.ExitCode);
     }
 }
