@@ -340,12 +340,6 @@ public class MethodGeneratorCoverageTests
                 [GenerateFungeMethod(InlineSource = "89*,@")]
                 public partial string Run();
             }
-            public partial interface IProbe
-            {
-                [GenerateFungeMethod(InlineSource = "89*,@")]
-                public partial string Run();
-            }
-            public sealed class InterfaceProbe : IProbe { }
             public static partial class GenericProbe<T>
             {
                 [GenerateFungeMethod(InlineSource = "89*,@")]
@@ -368,6 +362,10 @@ public class MethodGeneratorCoverageTests
             """;
         // net472 reference assemblies lack IsExternalInit (records).
         source += "\nnamespace System.Runtime.CompilerServices { internal static class IsExternalInit { } }";
+#if NET
+        // Default interface implementation is unsupported on net48.
+        source += "\nnamespace TestProject { public partial interface IProbe { [Esolang.Funge.GenerateFungeMethod(InlineSource = \"89*,@\")] public partial string Run(); } public sealed class InterfaceProbe : IProbe { } }";
+#endif
         RunGenerators(source, out var comp, out var diag, cancellationToken: cancellationToken);
         await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
 
@@ -378,8 +376,10 @@ public class MethodGeneratorCoverageTests
             .Invoke(Activator.CreateInstance(asm.GetType("TestProject.RecordStructProbe")!), null)).IsEqualTo("H");
         await Assert.That(asm.GetType("TestProject.RecordProbe")!.GetMethod("Run")!
             .Invoke(Activator.CreateInstance(asm.GetType("TestProject.RecordProbe")!), null)).IsEqualTo("H");
+#if NET
         await Assert.That(asm.GetType("TestProject.IProbe")!.GetMethod("Run")!
             .Invoke(Activator.CreateInstance(asm.GetType("TestProject.InterfaceProbe")!), null)).IsEqualTo("H");
+#endif
         await Assert.That(asm.GetType("TestProject.GenericProbe`1")!.MakeGenericType(typeof(int))
             .GetMethod("Run")!.Invoke(null, null)).IsEqualTo("H");
         await Assert.That(asm.GetType("TestProject.OuterProbe+Inner")!.GetMethod("Run")!
