@@ -94,7 +94,7 @@ public class MethodGeneratorCoverageTests
     {
         using var ms = new MemoryStream();
         var result = compilation.Emit(ms, cancellationToken: cancellationToken);
-        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Success).IsTrue().Because(string.Join("\n", result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
         ms.Seek(0, SeekOrigin.Begin);
 #if NET48
         return System.Reflection.Assembly.Load(ms.ToArray());
@@ -321,7 +321,7 @@ public class MethodGeneratorCoverageTests
     [Timeout(Timeout)]
     public async Task ContainingTypeShapes_GenerateAndRun(CancellationToken cancellationToken)
     {
-        const string source = """
+        var source = """
             using Esolang.Funge;
             namespace TestProject;
             public partial struct StructProbe
@@ -364,6 +364,8 @@ public class MethodGeneratorCoverageTests
                 public static partial string Run<T>();
             }
             """;
+        // net472 reference assemblies lack IsExternalInit (records).
+        source += "\nnamespace System.Runtime.CompilerServices { internal static class IsExternalInit { } }";
         RunGenerators(source, out var comp, out var diag, cancellationToken: cancellationToken);
         await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
 
