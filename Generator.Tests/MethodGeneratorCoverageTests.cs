@@ -323,7 +323,8 @@ public class MethodGeneratorCoverageTests
     {
         var source = """
             using Esolang.Funge;
-            namespace TestProject;
+            namespace TestProject
+            {
             public partial struct StructProbe
             {
                 [GenerateFungeMethod(InlineSource = "89*,@")]
@@ -362,6 +363,7 @@ public class MethodGeneratorCoverageTests
             {
                 [GenerateFungeMethod(InlineSource = "89*,@")]
                 public static partial string Run<T>();
+            }
             }
             """;
         // net472 reference assemblies lack IsExternalInit (records).
