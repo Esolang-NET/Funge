@@ -48,6 +48,36 @@ public class FungeSpaceCoverageTests
     }
 
     [Test]
+    public async Task SnapshotCells_ReturnsStoredCellsOnly_AsCopy()
+    {
+        var space = FungeParser.Parse("A B\nC");
+        var snapshot = space.SnapshotCells();
+
+        await Assert.That(snapshot.Count).IsEqualTo(3);
+        await Assert.That(snapshot[new FungeVector(0, 0)]).IsEqualTo('A');
+        await Assert.That(snapshot[new FungeVector(2, 0)]).IsEqualTo('B');
+        await Assert.That(snapshot[new FungeVector(0, 1)]).IsEqualTo('C');
+        // The space cell at (1, 0) is not stored.
+        await Assert.That(snapshot.ContainsKey(new FungeVector(1, 0))).IsFalse();
+
+        // The snapshot is a copy: later changes do not leak into it.
+        space[new FungeVector(0, 0)] = 'Z';
+        space[new FungeVector(2, 0)] = ' ';
+        space[new FungeVector(5, 5, 5)] = 'Q';
+        await Assert.That(snapshot.Count).IsEqualTo(3);
+        await Assert.That(snapshot[new FungeVector(0, 0)]).IsEqualTo('A');
+        await Assert.That(snapshot[new FungeVector(2, 0)]).IsEqualTo('B');
+        await Assert.That(snapshot.ContainsKey(new FungeVector(5, 5, 5))).IsFalse();
+    }
+
+    [Test]
+    public async Task SnapshotCells_EmptySpace_ReturnsEmpty()
+    {
+        var snapshot = new FungeSpace().SnapshotCells();
+        await Assert.That(snapshot.Count).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Advance_EmptySpace_ReturnsPositionUnchanged()
     {
         var space = new FungeSpace();
