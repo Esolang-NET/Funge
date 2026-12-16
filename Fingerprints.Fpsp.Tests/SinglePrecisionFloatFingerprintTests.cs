@@ -227,6 +227,22 @@ public class SinglePrecisionFloatFingerprintTests
         await (await Instruction(fp, 'P'))(ctx);
 
         await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(PopFloat(ctx)).IsEqualTo(1.5f);
+    }
+
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new SinglePrecisionFloatFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(20);
+        await Assert.That(fp.Instructions['A'].Descriptor.Operands)
+            .IsEquivalentTo([FingerprintOperand.Cell, FingerprintOperand.Cell]);
+        await Assert.That(fp.Instructions['A'].Descriptor.Effects).IsEqualTo(FingerprintEffects.None);
+        await Assert.That(fp.Instructions['P'].Descriptor.Operands)
+            .IsEquivalentTo([FingerprintOperand.Cell]);
+        await Assert.That(fp.Instructions['P'].Descriptor.Effects)
+            .IsEqualTo(FingerprintEffects.Output | FingerprintEffects.MayReflect);
     }
 
 }

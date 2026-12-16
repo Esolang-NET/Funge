@@ -205,4 +205,21 @@ public class ForthFingerprintTests
         await Assert.That(PopAll(ctx)).IsEquivalentTo((int[])[0], CollectionOrdering.Matching);
     }
 
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new ForthFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(5);
+        await Assert.That(fp.Instructions['D'].Descriptor.Operands).IsEmpty();
+        await Assert.That(fp.Instructions['D'].Descriptor.Effects).IsEqualTo(FingerprintEffects.MayReflect);
+        await Assert.That(fp.Instructions['L'].Descriptor.Operands)
+            .IsEquivalentTo([FingerprintOperand.Cell]);
+        await Assert.That(fp.Instructions['P'].Descriptor.Effects).IsEqualTo(FingerprintEffects.MayReflect);
+        await Assert.That(fp.Instructions['O'].Descriptor.Operands)
+            .IsEquivalentTo([FingerprintOperand.Cell, FingerprintOperand.Cell]);
+        await Assert.That(fp.Instructions['R'].Descriptor.Operands.Count).IsEqualTo(3);
+        await Assert.That(fp.Instructions['R'].Descriptor.Effects).IsEqualTo(FingerprintEffects.None);
+    }
+
 }

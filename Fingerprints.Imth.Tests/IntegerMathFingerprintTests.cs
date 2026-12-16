@@ -316,5 +316,27 @@ public class IntegerMathFingerprintTests
         await (await Instruction(fingerprint, 'U'))(context);
 
         await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(context.Pop()).IsEqualTo(5);
     }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new IntegerMathFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(17);
+        foreach (var letter in "ANSX")
+        {
+            await Assert.That(fp.Instructions[letter].Descriptor.Operands)
+                .IsEquivalentTo([FingerprintOperand.CountedCells]);
+            await Assert.That(fp.Instructions[letter].Descriptor.Effects)
+                .IsEqualTo(FingerprintEffects.MayReflect);
+        }
+
+        await Assert.That(fp.Instructions['F'].Descriptor.Effects).IsEqualTo(FingerprintEffects.MayReflect);
+        await Assert.That(fp.Instructions['L'].Descriptor.Operands.Count).IsEqualTo(2);
+        await Assert.That(fp.Instructions['U'].Descriptor.Effects)
+            .IsEqualTo(FingerprintEffects.Output | FingerprintEffects.MayReflect);
+        await Assert.That(fp.Instructions['Z'].Descriptor.Effects).IsEqualTo(FingerprintEffects.None);
+    }
+
 }

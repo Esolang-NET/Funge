@@ -16,72 +16,35 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
+    // A negative count reflects in the generated adapter after popping only
+    // the count, matching the pre-migration handler; a zero count averages
+    // to 0 without popping anything further.
+    [FingerprintInstruction('A')]
+    static int Average(CountedCells values)
+        => values.Cells.Count == 0 ? 0 : SumValues(values.Cells) / values.Cells.Count;
 
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', Average)
-            .Add('B', AbsoluteValue)
-            .Add('C', MultiplyByHundred)
-            .Add('D', DecrementTowardsZero)
-            .Add('E', MultiplyByTenThousand)
-            .Add('F', Factorial)
-            .Add('G', Sign)
-            .Add('H', MultiplyByThousand)
-            .Add('I', IncrementAwayFromZero)
-            .Add('L', ShiftLeft)
-            .Add('N', Minimum)
-            .Add('R', ShiftRight)
-            .Add('S', Sum)
-            .Add('T', MultiplyByTen)
-            .Add('U', UnsignedPrint)
-            .Add('X', Maximum)
-            .Add('Z', Negate)
-            .BuildInstructions();
+    [FingerprintInstruction('B')]
+    static int AbsoluteValue(int value)
+        => value == int.MinValue ? value : Math.Abs(value);
 
-    static void Average(IFungeExecutionContext ctx)
-    {
-        var count = ctx.Pop();
-        if (count < 0)
-        {
-            ctx.Reflect();
-            return;
-        }
+    [FingerprintInstruction('C')]
+    static int MultiplyByHundred(int value) => Multiply(value, 100);
 
-        if (count == 0)
-        {
-            ctx.Push(0);
-            return;
-        }
-
-        ctx.Push(SumValues(ctx, count) / count);
-    }
-
-    static void AbsoluteValue(IFungeExecutionContext ctx)
-    {
-        var value = ctx.Pop();
-        ctx.Push(value == int.MinValue ? value : Math.Abs(value));
-    }
-
-    static void MultiplyByHundred(IFungeExecutionContext ctx) => Multiply(ctx, 100);
-
-    static void DecrementTowardsZero(IFungeExecutionContext ctx)
-    {
-        var value = ctx.Pop();
-        ctx.Push(value switch
+    [FingerprintInstruction('D')]
+    static int DecrementTowardsZero(int value)
+        => value switch
         {
             > 0 => value - 1,
             < 0 => value + 1,
             _ => 0,
-        });
-    }
+        };
 
-    static void MultiplyByTenThousand(IFungeExecutionContext ctx) => Multiply(ctx, 10000);
+    [FingerprintInstruction('E')]
+    static int MultiplyByTenThousand(int value) => Multiply(value, 10000);
 
-    static void Factorial(IFungeExecutionContext ctx)
+    [FingerprintInstruction('F', Effects = FingerprintEffects.MayReflect)]
+    static void Factorial(int value, IFungeExecutionContext ctx)
     {
-        var value = ctx.Pop();
         if (value < 0)
         {
             ctx.Reflect();
@@ -98,105 +61,99 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
         ctx.Push(result);
     }
 
-    static void Sign(IFungeExecutionContext ctx)
-    {
-        var value = ctx.Pop();
-        ctx.Push(value switch
+    [FingerprintInstruction('G')]
+    static int Sign(int value)
+        => value switch
         {
             > 0 => 1,
             < 0 => -1,
             _ => 0,
-        });
-    }
+        };
 
-    static void MultiplyByThousand(IFungeExecutionContext ctx) => Multiply(ctx, 1000);
+    [FingerprintInstruction('H')]
+    static int MultiplyByThousand(int value) => Multiply(value, 1000);
 
-    static void IncrementAwayFromZero(IFungeExecutionContext ctx)
-    {
-        var value = ctx.Pop();
-        ctx.Push(value switch
+    [FingerprintInstruction('I')]
+    static int IncrementAwayFromZero(int value)
+        => value switch
         {
             > 0 => value + 1,
             < 0 => value - 1,
             _ => 0,
-        });
-    }
+        };
 
-    static void ShiftLeft(IFungeExecutionContext ctx)
+    [FingerprintInstruction('L')]
+    static int ShiftLeft(int count, int value)
     {
-        var count = ctx.Pop();
-        var value = ctx.Pop();
         var shift = NormalizeShiftCount(count);
-        ctx.Push(count < 0 ? value >> shift : value << shift);
+        return count < 0 ? value >> shift : value << shift;
     }
 
-    static void Minimum(IFungeExecutionContext ctx) => MinMax(ctx, isMaximum: false);
+    // A non-positive count reflects: negative in the generated adapter
+    // (after popping only the count), zero here.
+    [FingerprintInstruction('N')]
+    static void Minimum(CountedCells values, IFungeExecutionContext ctx)
+        => MinMax(values, ctx, isMaximum: false);
 
-    static void ShiftRight(IFungeExecutionContext ctx)
+    [FingerprintInstruction('R')]
+    static int ShiftRight(int count, int value)
     {
-        var count = ctx.Pop();
-        var value = ctx.Pop();
         var shift = NormalizeShiftCount(count);
-        ctx.Push(count < 0 ? value << shift : value >> shift);
+        return count < 0 ? value << shift : value >> shift;
     }
 
-    static void Sum(IFungeExecutionContext ctx)
-    {
-        var count = ctx.Pop();
-        if (count < 0)
-        {
-            ctx.Reflect();
-            return;
-        }
+    [FingerprintInstruction('S')]
+    static int Sum(CountedCells values) => SumValues(values.Cells);
 
-        ctx.Push(SumValues(ctx, count));
-    }
+    [FingerprintInstruction('T')]
+    static int MultiplyByTen(int value) => Multiply(value, 10);
 
-    static void MultiplyByTen(IFungeExecutionContext ctx) => Multiply(ctx, 10);
-
-    static async ValueTask UnsignedPrint(IFungeExecutionContext ctx)
+    [FingerprintInstruction('U', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    static async ValueTask UnsignedPrint(int value, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
         {
+            // The capability check preceded the pop before migration;
+            // restore the operand so reflecting leaves the stack unchanged.
+            ctx.Push(value);
             ctx.Reflect();
             return;
         }
 
-        await output.WriteStringAsync($"{unchecked((uint)ctx.Pop()).ToString(CultureInfo.InvariantCulture)} ");
+        await output.WriteStringAsync($"{unchecked((uint)value).ToString(CultureInfo.InvariantCulture)} ");
     }
 
-    static void Maximum(IFungeExecutionContext ctx) => MinMax(ctx, isMaximum: true);
+    [FingerprintInstruction('X')]
+    static void Maximum(CountedCells values, IFungeExecutionContext ctx)
+        => MinMax(values, ctx, isMaximum: true);
 
-    static void Negate(IFungeExecutionContext ctx)
-        => ctx.Push(unchecked(-ctx.Pop()));
+    [FingerprintInstruction('Z')]
+    static int Negate(int value) => unchecked(-value);
 
-    static void Multiply(IFungeExecutionContext ctx, int factor)
-        => ctx.Push(unchecked(ctx.Pop() * factor));
+    static int Multiply(int value, int factor)
+        => unchecked(value * factor);
 
-    static int SumValues(IFungeExecutionContext ctx, int count)
+    static int SumValues(IReadOnlyList<int> values)
     {
         var sum = 0;
-        for (var i = 0; i < count; i++)
-        {
-            sum = unchecked(sum + ctx.Pop());
-        }
+        foreach (var value in values)
+            sum = unchecked(sum + value);
 
         return sum;
     }
 
-    static void MinMax(IFungeExecutionContext ctx, bool isMaximum)
+    static void MinMax(CountedCells values, IFungeExecutionContext ctx, bool isMaximum)
     {
-        var count = ctx.Pop();
-        if (count <= 0)
+        if (values.Cells.Count == 0)
         {
             ctx.Reflect();
             return;
         }
 
-        var result = ctx.Pop();
-        for (var i = 1; i < count; i++)
+        var result = values.Cells[0];
+        for (var i = 1; i < values.Cells.Count; i++)
         {
-            var value = ctx.Pop();
+            var value = values.Cells[i];
             result = isMaximum ? Math.Max(result, value) : Math.Min(result, value);
         }
 

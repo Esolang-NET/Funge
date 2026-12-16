@@ -59,6 +59,25 @@ sealed class PositionVectorContext : IFungeExecutionContext, IFungePositionConte
     }
 }
 
+sealed class VectorOnlyContext : IFungeExecutionContext, IFungeVectorContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop(); var y = Pop(); var x = Pop();
+        return (x, y, z);
+    }
+    public void PushVector(int x, int y, int z)
+    {
+        Push(x); Push(y); Push(z);
+    }
+}
+
 public class IntercalFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(IntercalFingerprint fp, char ch)
@@ -209,6 +228,7 @@ public class IntercalFingerprintTests
         await (await Instruction(fp, 'N'))(ctx);
 
         await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.PopVector()).IsEqualTo((1, 2, 0));
     }
 
     [Test]
@@ -228,6 +248,7 @@ public class IntercalFingerprintTests
         await next(ctx);
 
         await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.PopVector()).IsEqualTo((99, 0, 0));
     }
 
     [Test]
@@ -240,6 +261,7 @@ public class IntercalFingerprintTests
         await (await Instruction(fp, 'R'))(ctx);
 
         await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(1);
     }
 
     [Test]
@@ -264,6 +286,7 @@ public class IntercalFingerprintTests
         await (await Instruction(fp, 'F'))(ctx);
 
         await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(1);
     }
 
     [Test]
@@ -297,6 +320,38 @@ public class IntercalFingerprintTests
         resumed.Push(1);
         await (await Instruction(fp, 'R'))(resumed);
         await Assert.That(resumed.Position).IsEqualTo((7, 7, 0));
+    }
+
+
+    [Test]
+    public async Task Instruction_N_VectorOnlyContext_ReflectsAndRestoresStack()
+    {
+        var fp = new IntercalFingerprint();
+        var ctx = new VectorOnlyContext();
+        ctx.PushVector(3, 4, 0);
+
+        await (await Instruction(fp, 'N'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.PopVector()).IsEqualTo((3, 4, 0));
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new IntercalFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(8);
+        await Assert.That(fp.Instructions['A'].Descriptor.Operands)
+            .IsEquivalentTo([FingerprintOperand.Cell]);
+        await Assert.That(fp.Instructions['I'].Descriptor.Operands.Count).IsEqualTo(2);
+        await Assert.That(fp.Instructions['N'].Descriptor.Operands)
+            .IsEquivalentTo([FingerprintOperand.Vector]);
+        await Assert.That(fp.Instructions['N'].Descriptor.Effects)
+            .IsEqualTo(FingerprintEffects.IpControl | FingerprintEffects.MayReflect);
+        await Assert.That(fp.Instructions['F'].Descriptor.Effects)
+            .IsEqualTo(FingerprintEffects.IpControl | FingerprintEffects.MayReflect);
+        await Assert.That(fp.Instructions['R'].Descriptor.Operands)
+            .IsEquivalentTo([FingerprintOperand.Cell]);
     }
 
 }
