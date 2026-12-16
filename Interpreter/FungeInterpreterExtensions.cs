@@ -68,14 +68,24 @@ public static class FungeInterpreterExtensions
             }
             finally
             {
-                foreach (var fingerprint in fingerprints ?? [])
-                {
-                    if (fingerprint is IDisposable disposable)
-                        disposable.Dispose();
-                }
+                await DisposeFingerprintsAsync(fingerprints);
             }
         });
 
         return rootCommand;
+    }
+
+    // Internal seam so both disposal shapes stay covered: the CLI's
+    // own fingerprint set currently has no IAsyncDisposable-only
+    // member, but the disposal contract must not silently drop one.
+    internal static async Task DisposeFingerprintsAsync(IEnumerable<IFingerprint>? fingerprints)
+    {
+        foreach (var fingerprint in fingerprints ?? [])
+        {
+            if (fingerprint is IAsyncDisposable asyncDisposable)
+                await asyncDisposable.DisposeAsync();
+            else if (fingerprint is IDisposable disposable)
+                disposable.Dispose();
+        }
     }
 }
