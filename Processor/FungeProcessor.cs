@@ -569,6 +569,10 @@ public sealed partial class FungeProcessor
                     if (_options.MaxInstructionPointers is { } maxIps && ips.Count >= maxIps)
                         throw new FungeResourceLimitException(nameof(FungeProcessorOptions.MaxInstructionPointers), maxIps);
                     var child = ip.CreateChild(_nextIpId++);
+                    // The child starts moving from the 't' cell in its
+                    // reflected direction; without this step it would
+                    // execute 't' again and split forever.
+                    child.Position = _space.Advance(child.Position, child.Delta);
                     NotifyInstructionPointerCloned(ip.Id, child.Id);
                     ips.AddAfter(ipNode, child);
                     break;
