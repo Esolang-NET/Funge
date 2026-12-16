@@ -223,4 +223,18 @@ public class FingerprintBranchTests
             await Assert.That(ctx.Reflected).IsTrue();
         }
     }
+
+    [Test]
+    public async Task StckReverseWithoutSecondTerminator_AndDisposedSock()
+    {
+        var stck = new Stck.StackManipulationFingerprint();
+        var ctx = await Run(stck, 'Z', 65, 66, 0);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.Stack).IsEquivalentTo([66, 65, 0]);
+
+        var sock = new Sock.SocketFingerprint();
+        sock.Dispose();
+        var sockCtx = await Run(sock, 'K', 1);
+        await Assert.That(sockCtx.Reflected).IsTrue();
+    }
 }
