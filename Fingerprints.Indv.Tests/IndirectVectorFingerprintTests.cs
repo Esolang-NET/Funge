@@ -184,4 +184,48 @@ public class IndirectVectorFingerprintTests
 
         await Assert.That(context.Reflected).IsTrue();
     }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task V_And_W_UseDimensionSizedStoredVector(int dimensions)
+    {
+        var fingerprint = new IndirectVectorFingerprint();
+        var context = new TestContext(dimensions);
+        SeedStoredVector(context, 2, 2, 2, 7, 4, -1);
+        PushVector(context, 9, 8, 7);
+        PushVector(context, 2, 2, 2);
+
+        await (await Instruction(fingerprint, 'W'))(context);
+
+        await Assert.That(context.Reflected).IsFalse();
+        await Assert.That(context.GetCell(7, dimensions == 1 ? 0 : 4, 0)).IsEqualTo(dimensions == 1 ? 9 : 8);
+        if (dimensions == 2)
+            await Assert.That(context.GetCell(8, 4, 0)).IsEqualTo(9);
+
+        var readContext = new TestContext(dimensions);
+        SeedStoredVector(readContext, 2, 2, 2, 7, 4, -1);
+        SeedStoredVector(readContext, 7, dimensions == 1 ? 0 : 4, 0, 11, 12, 13);
+        PushVector(readContext, 2, 2, 2);
+
+        await (await Instruction(fingerprint, 'V'))(readContext);
+
+        await Assert.That(readContext.Reflected).IsFalse();
+        await AssertVector(readContext, 11, dimensions == 1 ? 0 : 12, 0);
+    }
+
+    [Test]
+    [Arguments('P')]
+    [Arguments('V')]
+    [Arguments('W')]
+    public async Task MissingCapabilities_ReflectsForPutAndVector(char instruction)
+    {
+        var fingerprint = new IndirectVectorFingerprint();
+        var context = new CoreOnlyContext();
+
+        await (await Instruction(fingerprint, instruction))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+    }
+
 }

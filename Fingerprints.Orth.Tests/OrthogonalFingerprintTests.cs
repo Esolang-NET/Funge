@@ -15,7 +15,7 @@ sealed class TestContext : IFungeExecutionContext, IFungeOutputContext, IFungeSp
     public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
     public void Reflect() => Reflected = true;
 
-    public int Dimensions => 2;
+    public int Dimensions { get; set; } = 2;
     public int GetCell(int x, int y, int z) => _space.TryGetValue((x, y, z), out var v) ? v : 0;
     public void SetCell(int x, int y, int z, int value) => _space[(x, y, z)] = value;
     public async Task WriteStringAsync(string value)
@@ -206,4 +206,37 @@ public class OrthogonalFingerprintTests
         await (await Instruction(fp, 'G'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    [Test]
+    [Arguments('P')]
+    [Arguments('S')]
+    [Arguments('V')]
+    [Arguments('W')]
+    [Arguments('X')]
+    [Arguments('Y')]
+    [Arguments('Z')]
+    public async Task MissingCapability_Reflects(char instruction)
+    {
+        var fp = new OrthogonalFingerprint();
+        var ctx = new BasicContext();
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    [Arguments('W')]
+    [Arguments('Y')]
+    public async Task OneDimensionalSpace_ReflectsForYInstructions(char instruction)
+    {
+        var fp = new OrthogonalFingerprint();
+        var ctx = new TestContext { Dimensions = 1 };
+        ctx.Push(3);
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

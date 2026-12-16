@@ -112,4 +112,32 @@ public class JstrFingerprintTests
         await (await Instruction(fp, 'G'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    [Test]
+    public async Task Instruction_P_NegativeN_Reflects()
+    {
+        var fp = new JstrFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(0); // string terminator
+        ctx.Push(1); ctx.Push(0); ctx.Push(0); // delta
+        ctx.Push(0); ctx.Push(0); ctx.Push(0); // pos
+        ctx.Push(-1); // n
+
+        await (await Instruction(fp, 'P'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_P_NoContexts_Reflects()
+    {
+        var fp = new JstrFingerprint();
+        var ctx = new BasicContext();
+        ctx.Push(0);
+
+        await (await Instruction(fp, 'P'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

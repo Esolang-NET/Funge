@@ -129,4 +129,18 @@ public class HighResTimerFingerprintTests
         await (await Instruction(fp, 'T'))(ctx2);
         await Assert.That(ctx2.Reflected).IsTrue();
     }
+
+    [Test]
+    [Arguments('E')]
+    [Arguments('T')]
+    public async Task NoIpContext_Reflects(char instruction)
+    {
+        var fp = new HighResTimerFingerprint();
+        var ctx = new NoIpContext();
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }
