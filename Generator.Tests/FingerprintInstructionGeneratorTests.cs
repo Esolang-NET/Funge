@@ -20,7 +20,9 @@ public class FingerprintInstructionGeneratorTests
         )
         {
             MetadataReference.CreateFromFile(typeof(IFingerprint).Assembly.Location),
+#if !NET10_0_OR_GREATER
             MetadataReference.CreateFromFile(typeof(ValueTask).Assembly.Location),
+#endif
         };
         var compilation = CSharpCompilation.Create(
             "FingerprintGeneratorTest_" + Guid.NewGuid().ToString("N"),
