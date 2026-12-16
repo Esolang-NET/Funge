@@ -353,7 +353,7 @@ jobs:
           python3 .github/scripts/check_coverage.py \
             --summary-markdown coverage/summary.md \
             --min-line 100 \
-            --min-branch 88 \
+            --min-branch 94 \
             --generated-assembly Esolang.Funge.Generator.CoverageProbe \
             --min-generated-line 99 \
             --min-generated-lines 3600 \
