@@ -143,8 +143,8 @@ public class FungeMcpCoverageTests
     {
         public bool Disposed { get; private set; }
         public int Handprint => 0;
-        public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions =>
-            new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>();
+        public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions =>
+            new Dictionary<char, FingerprintInstructionDefinition>();
         public void Dispose() => Disposed = true;
     }
 

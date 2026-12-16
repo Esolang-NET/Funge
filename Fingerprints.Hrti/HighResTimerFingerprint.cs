@@ -1,12 +1,11 @@
 using System.Diagnostics;
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Fingerprints.Hrti;
 
 /// <summary>
 /// Provides the standard Funge-98 <c>HRTI</c> fingerprint (handprint <c>0x48525449</c>).
 /// </summary>
-public sealed class HighResTimerFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle
+public sealed partial class HighResTimerFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle
 {
     readonly Dictionary<int, long> _marks = [];
     /// <summary>
@@ -17,10 +16,10 @@ public sealed class HighResTimerFingerprint(string? name = null) : IFingerprint,
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
             .Add('E', EraseMark)
             .Add('G', Granularity)

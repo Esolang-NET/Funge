@@ -1,5 +1,4 @@
 using Esolang.Processor;
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Processor;
 
@@ -11,7 +10,7 @@ namespace Esolang.Funge.Processor;
 /// <param name="ioEventResponseWaiters"></param>
 /// <param name="context"></param>
 /// <param name="cancellationToken"></param>
-class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstruction function,
+class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefinition function,
     List<TaskCompletionSource<IOEvent>> ioEventRequestWaiters,
     List<TaskCompletionSource> ioEventResponseWaiters,
     FungeFingerprintExecutionContext context,
@@ -99,7 +98,7 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstruction fun
                 return false;
             case State.Initial:
                 // initial
-                var task = function(context);
+                var task = function.Handler(context);
 
                 if (task.IsCompleted && ioEventRequestWaiters.Count <= 1)
                 {

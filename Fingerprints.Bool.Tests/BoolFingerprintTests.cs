@@ -16,8 +16,7 @@ public class BoolFingerprintTests
     static async Task<FingerprintInstruction> Instruction(BoolFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     [Test]

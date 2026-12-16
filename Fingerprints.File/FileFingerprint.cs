@@ -1,4 +1,3 @@
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 namespace Esolang.Funge.Fingerprints.File;
 
 /// <summary>
@@ -26,7 +25,7 @@ namespace Esolang.Funge.Fingerprints.File;
 /// </list>
 /// </para>
 /// </remarks>
-public sealed class FileFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle, IDisposable
+public sealed partial class FileFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle, IDisposable
 {
     sealed class FileHandle(
         string path,
@@ -62,10 +61,10 @@ public sealed class FileFingerprint(string? name = null) : IFingerprint, IFungeI
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
             .Add('C', CloseFile)
             .Add('D', DeleteFile)

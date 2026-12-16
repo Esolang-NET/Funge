@@ -40,25 +40,25 @@ public class ModeFingerprintTests
         var fp = new ModeFingerprint();
         var ctx = new ModeContext();
 
-        await fp.Instructions['H'](ctx);
+        await fp.Instructions['H'].Handler(ctx);
         await Assert.That(ctx.HoverMode).IsTrue();
         await Assert.That(ctx.InvertMode).IsFalse();
         await Assert.That(ctx.QueueMode).IsFalse();
         await Assert.That(ctx.SwitchMode).IsFalse();
         await Assert.That(ctx.Reflected).IsFalse();
 
-        await fp.Instructions['I'](ctx);
-        await fp.Instructions['Q'](ctx);
-        await fp.Instructions['S'](ctx);
+        await fp.Instructions['I'].Handler(ctx);
+        await fp.Instructions['Q'].Handler(ctx);
+        await fp.Instructions['S'].Handler(ctx);
         await Assert.That(ctx.HoverMode).IsTrue();
         await Assert.That(ctx.InvertMode).IsTrue();
         await Assert.That(ctx.QueueMode).IsTrue();
         await Assert.That(ctx.SwitchMode).IsTrue();
 
-        await fp.Instructions['H'](ctx);
-        await fp.Instructions['I'](ctx);
-        await fp.Instructions['Q'](ctx);
-        await fp.Instructions['S'](ctx);
+        await fp.Instructions['H'].Handler(ctx);
+        await fp.Instructions['I'].Handler(ctx);
+        await fp.Instructions['Q'].Handler(ctx);
+        await fp.Instructions['S'].Handler(ctx);
         await Assert.That(ctx.HoverMode).IsFalse();
         await Assert.That(ctx.InvertMode).IsFalse();
         await Assert.That(ctx.QueueMode).IsFalse();
@@ -75,7 +75,7 @@ public class ModeFingerprintTests
         var fp = new ModeFingerprint();
         var ctx = new BasicContext();
 
-        await fp.Instructions[letter](ctx);
+        await fp.Instructions[letter].Handler(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
     }
 }

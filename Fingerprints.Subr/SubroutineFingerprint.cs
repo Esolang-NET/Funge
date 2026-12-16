@@ -1,11 +1,10 @@
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Fingerprints.Subr;
 
 /// <summary>
 /// Provides the standard Funge-98 <c>SUBR</c> fingerprint (handprint <c>0x53554252</c>).
 /// </summary>
-public sealed class SubroutineFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle
+public sealed partial class SubroutineFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle
 {
     readonly Dictionary<int, bool> _isRelativeByInstructionPointer = [];
 
@@ -23,10 +22,10 @@ public sealed class SubroutineFingerprint(string? name = null) : IFingerprint, I
     const int MaxBulkCells = 1_000_000;
 
 
-    IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
             .Add('A', SetAbsoluteMode)
             .Add('C', Call)

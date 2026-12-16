@@ -72,8 +72,7 @@ public class StackManipulationFingerprintTests
     static async Task<FingerprintInstruction> Instruction(StackManipulationFingerprint fingerprint, char instruction)
     {
         await Assert.That(fingerprint.Instructions.TryGetValue(instruction, out var handler)).IsTrue();
-        Assert.NotNull(handler);
-        return handler;
+        return handler.Handler;
     }
 
     static TestContext CreateContext(params int[] values)

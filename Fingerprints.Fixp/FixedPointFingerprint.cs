@@ -1,10 +1,9 @@
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 namespace Esolang.Funge.Fingerprints.Fixp;
 
 /// <summary>
 /// Provides the standard Funge-98 <c>FIXP</c> fingerprint (handprint <c>0x46495850</c>).
 /// </summary>
-public sealed class FixedPointFingerprint(string? name = null) : IFingerprint
+public sealed partial class FixedPointFingerprint(string? name = null) : IFingerprint
 {
     const int Scale = 10000;
     const double DegreesPerRadian = 180.0 / Math.PI;
@@ -20,10 +19,10 @@ public sealed class FixedPointFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
             .Add('A', BitwiseAnd)
             .Add('B', ArcCosine)

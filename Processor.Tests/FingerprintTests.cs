@@ -17,23 +17,25 @@ namespace Esolang.Funge.Processor.Tests;
 file sealed class PushFingerprint(string name, char letter, int value) : IFingerprint
 {
     public int Handprint { get; } = FingerprintHandprint.Compute(name);
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions { get; } =
-        new Dictionary<char, FingerprintInstruction>
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; } =
+        new Dictionary<char, FingerprintInstructionDefinition>
         {
-            [letter] = ctx => { ctx.Push(value); return default; },
+            [letter] = new FingerprintInstructionDefinition(ctx => { ctx.Push(value); return default; }),
         };
 }
 
 file sealed class CustomFingerprint(string name, IReadOnlyDictionary<char, FingerprintInstruction> instructions) : IFingerprint
 {
     public int Handprint { get; } = FingerprintHandprint.Compute(name);
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions { get; } = instructions;
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; } =
+        instructions.ToDictionary(static kv => kv.Key, static kv => new FingerprintInstructionDefinition(kv.Value));
 }
 
 file sealed class LifecycleFingerprint(string name, IReadOnlyDictionary<char, FingerprintInstruction> instructions) : IFingerprint, IFungeInstructionPointerLifecycle
 {
     public int Handprint { get; } = FingerprintHandprint.Compute(name);
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions { get; } = instructions;
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; } =
+        instructions.ToDictionary(static kv => kv.Key, static kv => new FingerprintInstructionDefinition(kv.Value));
     public List<string> Events { get; } = [];
 
     public void OnInstructionPointerCloned(int parentInstructionPointerId, int childInstructionPointerId)

@@ -1,5 +1,4 @@
 using Esolang.Funge.Parser;
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Processor;
 
@@ -69,7 +68,7 @@ sealed partial class InstructionPointer
     /// Key: uppercase letter <c>'A'</c>–<c>'Z'</c>.
     /// Value: stack of overrides, where the top is the currently active instruction.
     /// </summary>
-    public Dictionary<char, Stack<FingerprintInstruction>> Semantics { get; } = [];
+    public Dictionary<char, Stack<FingerprintInstructionDefinition>> Semantics { get; } = [];
 
     /// <summary>
     /// Per-fingerprint-instruction operation budget shared by all IPs of a
@@ -108,7 +107,7 @@ sealed partial class InstructionPointer
             SwitchMode = SwitchMode,
         };
         foreach (var (letter, stack) in Semantics)
-            child.Semantics[letter] = new Stack<FingerprintInstruction>(stack.Reverse());
+            child.Semantics[letter] = new Stack<FingerprintInstructionDefinition>(stack.Reverse());
         return child;
     }
 }

@@ -18,8 +18,7 @@ public class DateFingerprintTests
     static async Task<FingerprintInstruction> Instruction(DateFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     static void PushDate(TestContext ctx, int year, int month, int day)

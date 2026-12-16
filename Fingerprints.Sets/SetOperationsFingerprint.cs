@@ -1,13 +1,12 @@
 using System.Globalization;
 using System.Text;
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Fingerprints.Sets;
 
 /// <summary>
 /// Provides the standard Funge-98 <c>SETS</c> fingerprint (handprint <c>0x53455453</c>).
 /// </summary>
-public sealed class SetOperationsFingerprint(string? name = null) : IFingerprint
+public sealed partial class SetOperationsFingerprint(string? name = null) : IFingerprint
 {
     /// <summary>
     /// Gets the default name of the fingerprint, which is <c>"SETS"</c>.
@@ -23,10 +22,10 @@ public sealed class SetOperationsFingerprint(string? name = null) : IFingerprint
     const int MaxBulkCells = 1_000_000;
 
 
-    IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
             .Add('A', AddElement)
             .Add('C', Count)

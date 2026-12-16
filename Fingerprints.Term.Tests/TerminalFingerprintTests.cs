@@ -37,8 +37,7 @@ public class TerminalFingerprintTests
     static async Task<FingerprintInstruction> Instruction(TerminalFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     [Test]

@@ -62,8 +62,7 @@ public class SocketFingerprintTests
     static async Task<FingerprintInstruction> Instruction(SocketFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     [Test]
@@ -240,7 +239,8 @@ public class SocketFingerprintTests
         var core2 = new CoreOnlyContext();
         await write(core2);
         await Assert.That(core2.Reflected).IsTrue();
-    }
+    }
+
     static async Task<int> CreateSocket(SocketFingerprint fp, TestContext ctx, int family, int type, int protocol)
     {
         ctx.Push(family);

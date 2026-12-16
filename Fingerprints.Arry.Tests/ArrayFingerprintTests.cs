@@ -58,8 +58,7 @@ public class ArrayFingerprintTests
     static async Task<FingerprintInstruction> Instruction(ArrayFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     static void PushVector(TestContext ctx, int x, int y, int z) => ctx.PushVector(x, y, z);

@@ -295,9 +295,9 @@ partial class MethodGenerator
                                          }
                                          foreach (var __kvp in __fp.Instructions)
                                          {
-                                             {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>? __semStack;
+                                             {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>? __semStack;
                                              if (!ip.Semantics.TryGetValue(__kvp.Key, out __semStack))
-                                                 ip.Semantics[__kvp.Key] = __semStack = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>();
+                                                 ip.Semantics[__kvp.Key] = __semStack = new {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>();
                                              __semStack.Push(__kvp.Value);
                                          }
                                          Log.LogFingerprintLoaded(__logger, ip.Id, $"0x{__handprint:X8}");
@@ -316,9 +316,9 @@ partial class MethodGenerator
                                          }
                                          foreach (var __kvp in __fp.Instructions)
                                          {
-                                             {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>? __semStack;
+                                             {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>? __semStack;
                                              if (!ip.Semantics.TryGetValue(__kvp.Key, out __semStack))
-                                                 ip.Semantics[__kvp.Key] = __semStack = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>();
+                                                 ip.Semantics[__kvp.Key] = __semStack = new {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>();
                                              __semStack.Push(__kvp.Value);
                                          }
                                          ip.StackStack.Push(__handprint);
@@ -412,10 +412,10 @@ partial class MethodGenerator
                                      if (cell >= 'A' && cell <= 'Z')
                                      {
                                          var __letter = (char)cell;
-                                         {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>? __semStack;
+                                         {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>? __semStack;
                                          if (ip.Semantics.TryGetValue(__letter, out __semStack) && __semStack.Count > 0) {
                                             var __ctx = CreateRuntimeFungeExecutionContext(ip, input, hasInput, hasOutput, writeOutputChar, GetCell, SetCell, rng);
-                                            var task = __semStack.Peek()(__ctx);
+                                            var task = __semStack.Peek().Handler(__ctx);
                                             task.AsTask().GetAwaiter().GetResult();
                                             if (__ctx.SuppressAdvanceRequested)
                                                 suppressAdvance = true;
@@ -532,17 +532,17 @@ partial class MethodGenerator
                     public (int X, int Y, int Z) Delta { get => _ip.Delta; set => _ip.Delta = value; }
                     internal bool SuppressAdvanceRequested { get; private set; }
                     public void SuppressAdvance() => SuppressAdvanceRequested = true;
-                    public void PushSemantic(char letter, {{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}> instruction)
+                    public void PushSemantic(char letter, {{Names.FingerprintInstructionDefinition}} instruction)
                     {
-                        {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>? semStack;
+                        {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>? semStack;
                         if (!_ip.Semantics.TryGetValue(letter, out semStack))
-                            _ip.Semantics[letter] = semStack = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>();
+                            _ip.Semantics[letter] = semStack = new {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>();
                         semStack.Push(instruction);
                     }
-                    public {{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>? PopSemantic(char letter)
-                        => _ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0 ? semStack.Pop() : null;
-                    public {{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>? PeekSemantic(char letter)
-                        => _ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0 ? semStack.Peek() : null;
+                    public {{Names.FingerprintInstructionDefinition}}? PopSemantic(char letter)
+                        => _ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0 ? semStack.Pop() : ({{Names.FingerprintInstructionDefinition}}?)null;
+                    public {{Names.FingerprintInstructionDefinition}}? PeekSemantic(char letter)
+                        => _ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0 ? semStack.Peek() : ({{Names.FingerprintInstructionDefinition}}?)null;
                     public bool HoverMode { get => _ip.HoverMode; set => _ip.HoverMode = value; }
                     public bool InvertMode { get => _ip.InvertMode; set => _ip.InvertMode = value; }
                     public bool QueueMode { get => _ip.QueueMode; set => _ip.QueueMode = value; }
@@ -721,7 +721,7 @@ partial class MethodGenerator
                     internal void ApplyCardinalDirection((int X, int Y, int Z) dir)
                         => Delta = HoverMode ? (Delta.X + dir.X, Delta.Y + dir.Y, Delta.Z + dir.Z) : dir;
         {{(fingerprintSupport ? $$"""
-                    internal {{Names.Dictionary}}<char, {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>> Semantics = new {{Names.Dictionary}}<char, {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>>();
+                    internal {{Names.Dictionary}}<char, {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>> Semantics = new {{Names.Dictionary}}<char, {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>>();
         """
         : "")}}
                     internal RuntimeIp CreateChild(int newId)
@@ -729,7 +729,7 @@ partial class MethodGenerator
                         var child = new RuntimeIp(newId) { Position = Position, Delta = (-Delta.X, -Delta.Y, -Delta.Z), Offset = Offset, StackStack = StackStack.Clone(), StringMode = StringMode, HoverMode = HoverMode, SwitchMode = SwitchMode };
         {{(fingerprintSupport ? $$"""
                         foreach (var __kvp in Semantics)
-                            child.Semantics[__kvp.Key] = new {{Names.Stack}}<{{Names.Func}}<{{Names.IFungeExecutionContext}}, {{Names.ValueTask}}>>(__kvp.Value.Reverse());
+                            child.Semantics[__kvp.Key] = new {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>(__kvp.Value.Reverse());
         """ : "")}}                        return child;
                     }
                 }

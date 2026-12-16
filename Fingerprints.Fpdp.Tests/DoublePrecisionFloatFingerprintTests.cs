@@ -36,8 +36,7 @@ public class DoublePrecisionFloatFingerprintTests
     static async Task<FingerprintInstruction> Instruction(DoublePrecisionFloatFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     static void PushDouble(TestContext ctx, double value)

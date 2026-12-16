@@ -1,10 +1,9 @@
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 namespace Esolang.Funge.Fingerprints.ThreeDsp;
 
 /// <summary>
 /// Provides the standard Funge-98 <c>3DSP</c> fingerprint (handprint <c>0x33445350</c>).
 /// </summary>
-public sealed class ThreeDeeSpaceFingerprint(string? name = null) : IFingerprint
+public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFingerprint
 {
     /// <summary>
     /// Gets the default name of the fingerprint, which is <c>"3DSP"</c>.
@@ -14,10 +13,10 @@ public sealed class ThreeDeeSpaceFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
             .Add('A', Add)
             .Add('B', Subtract)

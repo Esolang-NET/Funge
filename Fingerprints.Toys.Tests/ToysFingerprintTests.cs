@@ -84,8 +84,7 @@ public class ToysFingerprintTests
     static async Task<FingerprintInstruction> Instruction(ToysFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     [Test]
@@ -260,7 +259,8 @@ public class ToysFingerprintTests
         var ctx = new BasicContext();
         await (await Instruction(fp, 'E'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
-    }
+    }
+
     static void PushBlockArgs(TestContext ctx, (int X, int Y) src, (int X, int Y) size, (int X, int Y) dest)
     {
         ctx.PushVector(src.X, src.Y, 0);

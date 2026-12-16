@@ -1,0 +1,256 @@
+namespace Esolang.Funge;
+
+/// <summary>
+/// Side effects a fingerprint instruction may perform, declared ahead of
+/// execution so a host can gate, schedule, or present the instruction
+/// without running its handler. Flags describe what <em>may</em> happen;
+/// an instruction that declares an effect does not necessarily perform it
+/// on every execution (for example when it reflects instead).
+/// </summary>
+[Flags]
+public enum FingerprintEffects
+{
+    /// <summary>No declared side effects beyond stack operands/results.</summary>
+    None = 0,
+    /// <summary>Reads a character from input.</summary>
+    InputChar = 1 << 0,
+    /// <summary>Reads an integer from input.</summary>
+    InputInt = 1 << 1,
+    /// <summary>Reads a line from input.</summary>
+    InputLine = 1 << 2,
+    /// <summary>Writes to output.</summary>
+    Output = 1 << 3,
+    /// <summary>Touches the file system or directories.</summary>
+    FileSystem = 1 << 4,
+    /// <summary>Touches the network.</summary>
+    Network = 1 << 5,
+    /// <summary>Reads or writes environment variables or process state.</summary>
+    Environment = 1 << 6,
+    /// <summary>Reads funge-space cells.</summary>
+    SpaceRead = 1 << 7,
+    /// <summary>Writes funge-space cells.</summary>
+    SpaceWrite = 1 << 8,
+    /// <summary>Moves or redirects the instruction pointer.</summary>
+    IpControl = 1 << 9,
+    /// <summary>Manipulates per-letter semantics stacks.</summary>
+    Semantics = 1 << 10,
+    /// <summary>Changes execution modes (hover/invert/queue/switch).</summary>
+    Mode = 1 << 11,
+    /// <summary>Uses randomness.</summary>
+    Random = 1 << 12,
+    /// <summary>Reads the clock or a timer.</summary>
+    Clock = 1 << 13,
+    /// <summary>May block synchronously (for example socket accept).</summary>
+    Blocking = 1 << 14,
+    /// <summary>May reflect the instruction pointer.</summary>
+    MayReflect = 1 << 15,
+    /// <summary>Every effect; the conservative value for unknown instructions.</summary>
+    All = InputChar | InputInt | InputLine | Output | FileSystem | Network
+        | Environment | SpaceRead | SpaceWrite | IpControl | Semantics | Mode
+        | Random | Clock | Blocking | MayReflect,
+}
+
+/// <summary>The shape of one operand popped by a fingerprint instruction.</summary>
+public enum FingerprintOperandKind
+{
+    /// <summary>Operand shape is not declared; treat conservatively.</summary>
+    Unknown = 0,
+    /// <summary>One cell.</summary>
+    Cell,
+    /// <summary>One vector (three cells: z, then y, then x are popped).</summary>
+    Vector,
+    /// <summary>A 0-terminated string (0gnirts), popped until a zero cell.</summary>
+    String0,
+    /// <summary>
+    /// A count cell followed by that many cells. The count is the first
+    /// cell popped for this operand.
+    /// </summary>
+    CountedCells,
+    /// <summary>The whole top-of-stack-stack.</summary>
+    WholeStack,
+}
+
+/// <summary>One declared operand of a fingerprint instruction, in pop order.</summary>
+public readonly struct FingerprintOperand : IEquatable<FingerprintOperand>
+{
+    /// <summary>Creates an operand descriptor.</summary>
+    /// <param name="kind">The operand shape.</param>
+    public FingerprintOperand(FingerprintOperandKind kind) => Kind = kind;
+
+    /// <summary>Gets the operand shape.</summary>
+    public FingerprintOperandKind Kind { get; }
+
+    /// <summary>One cell operand.</summary>
+    public static FingerprintOperand Cell => new(FingerprintOperandKind.Cell);
+    /// <summary>One vector operand.</summary>
+    public static FingerprintOperand Vector => new(FingerprintOperandKind.Vector);
+    /// <summary>One 0-terminated string operand.</summary>
+    public static FingerprintOperand String0 => new(FingerprintOperandKind.String0);
+    /// <summary>One count-prefixed cells operand.</summary>
+    public static FingerprintOperand CountedCells => new(FingerprintOperandKind.CountedCells);
+    /// <summary>One whole-stack operand.</summary>
+    public static FingerprintOperand WholeStack => new(FingerprintOperandKind.WholeStack);
+
+    /// <inheritdoc/>
+    public bool Equals(FingerprintOperand other) => Kind == other.Kind;
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is FingerprintOperand other && Equals(other);
+    /// <inheritdoc/>
+    public override int GetHashCode() => (int)Kind;
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(FingerprintOperand left, FingerprintOperand right) => left.Equals(right);
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(FingerprintOperand left, FingerprintOperand right) => !left.Equals(right);
+}
+
+/// <summary>
+/// Static metadata for one fingerprint instruction: the operands it pops
+/// (in pop order) and the side effects it may perform. A descriptor is
+/// bundled with its handler in <see cref="FingerprintInstructionDefinition"/>
+/// so the two cannot drift apart when semantics are loaded, unloaded, or
+/// moved between letters (FING).
+/// </summary>
+public sealed class FingerprintInstructionDescriptor : IEquatable<FingerprintInstructionDescriptor>
+{
+    /// <summary>
+    /// The conservative descriptor for instructions registered without
+    /// metadata: operand shape unknown, every effect assumed possible.
+    /// Hosts must treat such instructions as needing input and as
+    /// gateable on any effect.
+    /// </summary>
+    public static FingerprintInstructionDescriptor Unknown { get; } =
+        new([], FingerprintEffects.All, isUnknown: true);
+
+    /// <summary>Creates a descriptor.</summary>
+    /// <param name="operands">Operands in pop order; copied defensively.</param>
+    /// <param name="effects">Declared side effects.</param>
+    public FingerprintInstructionDescriptor(
+        IEnumerable<FingerprintOperand> operands,
+        FingerprintEffects effects = FingerprintEffects.None)
+        : this([.. operands ?? throw new ArgumentNullException(nameof(operands))], effects, isUnknown: false)
+    {
+    }
+
+    FingerprintInstructionDescriptor(
+        FingerprintOperand[] operands,
+        FingerprintEffects effects,
+        bool isUnknown)
+    {
+        if (!isUnknown && operands.Any(static o => o.Kind == FingerprintOperandKind.Unknown))
+            throw new ArgumentException(
+                "Operands must not contain FingerprintOperandKind.Unknown; use the Unknown descriptor instead.",
+                nameof(operands));
+        Operands = Array.AsReadOnly(operands);
+        Effects = effects;
+        IsUnknown = isUnknown;
+    }
+
+    /// <summary>Gets the declared operands, in pop order.</summary>
+    public IReadOnlyList<FingerprintOperand> Operands { get; }
+
+    /// <summary>Gets the declared side effects.</summary>
+    public FingerprintEffects Effects { get; }
+
+    /// <summary>
+    /// Gets whether this descriptor is the conservative
+    /// <see cref="Unknown"/> placeholder rather than a real declaration.
+    /// </summary>
+    public bool IsUnknown { get; }
+
+    /// <summary>
+    /// Gets whether the instruction may wait for input. Unknown
+    /// descriptors answer <see langword="true"/> conservatively.
+    /// </summary>
+    public bool MayWaitForInput =>
+        (Effects & (FingerprintEffects.InputChar | FingerprintEffects.InputInt
+            | FingerprintEffects.InputLine)) != 0;
+
+    /// <inheritdoc/>
+    public bool Equals(FingerprintInstructionDescriptor? other) =>
+        other is not null && IsUnknown == other.IsUnknown && Effects == other.Effects
+        && Operands.SequenceEqual(other.Operands);
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) =>
+        obj is FingerprintInstructionDescriptor other && Equals(other);
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        var hash = (IsUnknown, Effects).GetHashCode();
+        foreach (var operand in Operands)
+            hash = hash * 31 + operand.GetHashCode();
+        return hash;
+    }
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(
+        FingerprintInstructionDescriptor? left, FingerprintInstructionDescriptor? right) =>
+        left is null ? right is null : left.Equals(right);
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(
+        FingerprintInstructionDescriptor? left, FingerprintInstructionDescriptor? right) =>
+        !(left == right);
+}
+
+/// <summary>
+/// A fingerprint instruction handler bundled with its static descriptor.
+/// Semantics stacks hold definitions (not bare delegates) so metadata
+/// travels with the handler through load/unload and FING swap/copy.
+/// </summary>
+public readonly struct FingerprintInstructionDefinition : IEquatable<FingerprintInstructionDefinition>
+{
+    /// <summary>Creates a definition from a handler and its descriptor.</summary>
+    /// <param name="handler">The instruction handler.</param>
+    /// <param name="descriptor">Static metadata; defaults to
+    /// <see cref="FingerprintInstructionDescriptor.Unknown"/>.</param>
+    public FingerprintInstructionDefinition(
+        Func<IFungeExecutionContext, ValueTask> handler,
+        FingerprintInstructionDescriptor? descriptor = null)
+    {
+        _handler = handler ?? throw new ArgumentNullException(nameof(handler));
+        _descriptor = descriptor ?? FingerprintInstructionDescriptor.Unknown;
+    }
+
+    readonly Func<IFungeExecutionContext, ValueTask>? _handler;
+    readonly FingerprintInstructionDescriptor? _descriptor;
+
+    /// <summary>
+    /// Gets the instruction handler. A <see langword="default"/> definition
+    /// reflects, so it is safe to dispatch.
+    /// </summary>
+    public Func<IFungeExecutionContext, ValueTask> Handler =>
+        _handler ?? ReflectHandler;
+
+    /// <summary>
+    /// Gets the static metadata for this instruction. A
+    /// <see langword="default"/> definition reports
+    /// <see cref="FingerprintInstructionDescriptor.Unknown"/>.
+    /// </summary>
+    public FingerprintInstructionDescriptor Descriptor =>
+        _descriptor ?? FingerprintInstructionDescriptor.Unknown;
+
+    static readonly Func<IFungeExecutionContext, ValueTask> ReflectHandler =
+        static ctx => { ctx.Reflect(); return default; };
+
+    /// <summary>
+    /// Wraps a bare handler with the conservative
+    /// <see cref="FingerprintInstructionDescriptor.Unknown"/> descriptor.
+    /// </summary>
+    public static implicit operator FingerprintInstructionDefinition(
+        Func<IFungeExecutionContext, ValueTask> handler) => new(handler);
+
+    /// <inheritdoc/>
+    public bool Equals(FingerprintInstructionDefinition other) =>
+        Handler == other.Handler && Descriptor.Equals(other.Descriptor);
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) =>
+        obj is FingerprintInstructionDefinition other && Equals(other);
+    /// <inheritdoc/>
+    public override int GetHashCode() => (Handler, Descriptor).GetHashCode();
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(
+        FingerprintInstructionDefinition left, FingerprintInstructionDefinition right) =>
+        left.Equals(right);
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(
+        FingerprintInstructionDefinition left, FingerprintInstructionDefinition right) =>
+        !left.Equals(right);
+}

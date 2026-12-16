@@ -1,4 +1,3 @@
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 namespace Esolang.Funge;
 
 /// <summary>
@@ -16,7 +15,7 @@ public interface IFingerprint
 
     /// <summary>
     /// Gets the mapping of uppercase letter instructions (<c>'A'</c>–<c>'Z'</c>)
-    /// to their handler delegates.
+    /// to their handler definitions (handler plus static descriptor).
     /// </summary>
-    IReadOnlyDictionary<char, FingerprintInstruction> Instructions { get; }
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
 }

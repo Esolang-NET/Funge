@@ -1,5 +1,4 @@
 using Esolang.Funge.Parser;
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Processor;
 
@@ -36,5 +35,5 @@ record FungeFingerprintExecutionContextFactory(IFungeExecutionContext ExecutionC
     /// </summary>
     /// <param name="function"></param>
     /// <returns></returns>
-    public FungeFingerprintExecutionContext CreateContext(FingerprintInstruction function) => FungeFingerprintExecutionContext.Create(function, ExecutionContext, InstructionPointerContext, StackContext, VectorContext, SpaceContext, StorageOffsetContext, RandomContext, PositionContext, SemanticsContext, ModeContext, DisabledOutput, DisabledInput);
+    public FungeFingerprintExecutionContext CreateContext(FingerprintInstructionDefinition function) => FungeFingerprintExecutionContext.Create(function, ExecutionContext, InstructionPointerContext, StackContext, VectorContext, SpaceContext, StorageOffsetContext, RandomContext, PositionContext, SemanticsContext, ModeContext, DisabledOutput, DisabledInput);
 }

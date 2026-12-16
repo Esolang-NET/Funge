@@ -5,7 +5,7 @@ namespace Esolang.Funge.Fingerprints.Fing;
 sealed class TestContext : IFungeExecutionContext, IFungeSemanticsContext
 {
     readonly Stack<int> _stack = new();
-    readonly Dictionary<char, Stack<FingerprintInstruction>> _semantics = [];
+    readonly Dictionary<char, Stack<FingerprintInstructionDefinition>> _semantics = [];
 
     public bool Reflected { get; set; }
 
@@ -14,18 +14,18 @@ sealed class TestContext : IFungeExecutionContext, IFungeSemanticsContext
     public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
     public void Reflect() => Reflected = true;
 
-    public void PushSemantic(char letter, FingerprintInstruction instruction)
+    public void PushSemantic(char letter, FingerprintInstructionDefinition instruction)
     {
         if (!_semantics.TryGetValue(letter, out var stack))
-            _semantics[letter] = stack = new Stack<FingerprintInstruction>();
+            _semantics[letter] = stack = new Stack<FingerprintInstructionDefinition>();
         stack.Push(instruction);
     }
 
-    public FingerprintInstruction? PopSemantic(char letter)
-        => _semantics.TryGetValue(letter, out var stack) && stack.Count > 0 ? stack.Pop() : null;
+    public FingerprintInstructionDefinition? PopSemantic(char letter)
+        => _semantics.TryGetValue(letter, out var stack) && stack.Count > 0 ? stack.Pop() : (FingerprintInstructionDefinition?)null;
 
-    public FingerprintInstruction? PeekSemantic(char letter)
-        => _semantics.TryGetValue(letter, out var stack) && stack.Count > 0 ? stack.Peek() : null;
+    public FingerprintInstructionDefinition? PeekSemantic(char letter)
+        => _semantics.TryGetValue(letter, out var stack) && stack.Count > 0 ? stack.Peek() : (FingerprintInstructionDefinition?)null;
 }
 
 sealed class CoreOnlyContext : IFungeExecutionContext
@@ -43,8 +43,7 @@ public class FingerprintSemanticsFingerprintTests
     static async Task<FingerprintInstruction> Instruction(FingerprintSemanticsFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     [Test]
@@ -60,8 +59,8 @@ public class FingerprintSemanticsFingerprintTests
 
         static ValueTask Push1(IFungeExecutionContext c) { c.Push(1); return default; }
         static ValueTask Push2(IFungeExecutionContext c) { c.Push(2); return default; }
-        ctx.PushSemantic('A', Push1);
-        ctx.PushSemantic('B', Push2);
+        ctx.PushSemantic('A', new FingerprintInstructionDefinition(Push1));
+        ctx.PushSemantic('B', new FingerprintInstructionDefinition(Push2));
 
         // Swap 'A' (0) and 'B' ('B')
         ctx.Push('B');
@@ -69,9 +68,9 @@ public class FingerprintSemanticsFingerprintTests
         await swap(ctx);
 
         await Assert.That(ctx.Reflected).IsFalse();
-        await ctx.PeekSemantic('A')!(ctx);
+        await ctx.PeekSemantic('A')!.Value.Handler(ctx);
         await Assert.That(ctx.Pop()).IsEqualTo(2);
-        await ctx.PeekSemantic('B')!(ctx);
+        await ctx.PeekSemantic('B')!.Value.Handler(ctx);
         await Assert.That(ctx.Pop()).IsEqualTo(1);
     }
 
@@ -83,17 +82,17 @@ public class FingerprintSemanticsFingerprintTests
         var ctx = new TestContext();
 
         static ValueTask Push42(IFungeExecutionContext c) { c.Push(42); return default; }
-        ctx.PushSemantic('A', Push42);
+        ctx.PushSemantic('A', new FingerprintInstructionDefinition(Push42));
 
         ctx.Push('C');
         ctx.Push('A');
         await swap(ctx);
 
         await Assert.That(ctx.Reflected).IsFalse();
-        await ctx.PeekSemantic('C')!(ctx);
+        await ctx.PeekSemantic('C')!.Value.Handler(ctx);
         await Assert.That(ctx.Pop()).IsEqualTo(42);
 
-        await ctx.PeekSemantic('A')!(ctx);
+        await ctx.PeekSemantic('A')!.Value.Handler(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
     }
 
@@ -106,14 +105,14 @@ public class FingerprintSemanticsFingerprintTests
 
         static ValueTask Push1(IFungeExecutionContext c) { c.Push(1); return default; }
         static ValueTask Push2(IFungeExecutionContext c) { c.Push(2); return default; }
-        ctx.PushSemantic('A', Push1);
-        ctx.PushSemantic('A', Push2);
+        ctx.PushSemantic('A', new FingerprintInstructionDefinition(Push1));
+        ctx.PushSemantic('A', new FingerprintInstructionDefinition(Push2));
 
         ctx.Push('A');
         await drop(ctx);
 
         await Assert.That(ctx.Reflected).IsFalse();
-        await ctx.PeekSemantic('A')!(ctx);
+        await ctx.PeekSemantic('A')!.Value.Handler(ctx);
         await Assert.That(ctx.Pop()).IsEqualTo(1);
     }
 
@@ -125,7 +124,7 @@ public class FingerprintSemanticsFingerprintTests
         var ctx = new TestContext();
 
         static ValueTask Push99(IFungeExecutionContext c) { c.Push(99); return default; }
-        ctx.PushSemantic('A', Push99);
+        ctx.PushSemantic('A', new FingerprintInstructionDefinition(Push99));
 
         // Stack: src dst Z
         ctx.Push('A');
@@ -133,9 +132,9 @@ public class FingerprintSemanticsFingerprintTests
         await copy(ctx);
 
         await Assert.That(ctx.Reflected).IsFalse();
-        await ctx.PeekSemantic('D')!(ctx);
+        await ctx.PeekSemantic('D')!.Value.Handler(ctx);
         await Assert.That(ctx.Pop()).IsEqualTo(99);
-        await ctx.PeekSemantic('A')!(ctx);
+        await ctx.PeekSemantic('A')!.Value.Handler(ctx);
         await Assert.That(ctx.Pop()).IsEqualTo(99);
     }
 

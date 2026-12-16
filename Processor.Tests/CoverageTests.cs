@@ -7,7 +7,8 @@ namespace Esolang.Funge.Processor.Tests;
 file sealed class CoverageFingerprint(string name, IReadOnlyDictionary<char, FingerprintInstruction> instructions) : IFingerprint
 {
     public int Handprint { get; } = FingerprintHandprint.Compute(name);
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions { get; } = instructions;
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; } =
+        instructions.ToDictionary(static kv => kv.Key, static kv => new FingerprintInstructionDefinition(kv.Value));
 }
 
 public class CoverageTests
@@ -476,11 +477,11 @@ public class CoverageTests
     {
         var fp = Pest(ctx =>
         {
-            ((IFungeSemanticsContext)ctx).PushSemantic('B', c =>
+            ((IFungeSemanticsContext)ctx).PushSemantic('B', new FingerprintInstructionDefinition(c =>
             {
                 c.Push(9);
                 return default;
-            });
+            }));
             return default;
         });
         var output = await Run(
@@ -689,9 +690,9 @@ public class CoverageTests
     public async Task InstructionPointer_CreateChildCopiesSemantics()
     {
         static ValueTask Instruction(IFungeExecutionContext _) => default;
-        FingerprintInstruction instruction = Instruction;
+        FingerprintInstructionDefinition instruction = new(Instruction);
         var parent = new InstructionPointer(1);
-        parent.Semantics['A'] = new Stack<FingerprintInstruction>([instruction]);
+        parent.Semantics['A'] = new Stack<FingerprintInstructionDefinition>([instruction]);
 
         var child = parent.CreateChild(2);
 
@@ -711,7 +712,7 @@ public class CoverageTests
         await Assert.That(execution.Peek()).IsEqualTo(5);
 
         static ValueTask Instruction(IFungeExecutionContext _) => default;
-        FingerprintInstruction instruction = Instruction;
+        FingerprintInstructionDefinition instruction = new(Instruction);
         var semantics = (IFungeSemanticsContext)ip;
         semantics.PushSemantic('Z', instruction);
         await Assert.That(semantics.PeekSemantic('Z') == instruction).IsTrue();

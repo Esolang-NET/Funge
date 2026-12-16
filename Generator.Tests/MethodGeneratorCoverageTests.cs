@@ -608,8 +608,8 @@ public class MethodGeneratorCoverageTests
                 sealed class PestFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>();
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>();
                 }
             }
             """;
@@ -646,14 +646,14 @@ public class MethodGeneratorCoverageTests
                 sealed class ThrowFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['A'] = async ctx =>
+                            ['A'] = new FingerprintInstructionDefinition(async ctx =>
                             {
                                 await Task.Yield();
                                 throw new InvalidOperationException("boom");
-                            },
+                            }),
                         };
                 }
             }

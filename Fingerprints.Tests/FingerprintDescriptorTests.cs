@@ -1,0 +1,265 @@
+namespace Esolang.Funge.Fingerprints;
+
+/// <summary>
+/// Verifies fingerprint instruction descriptors: generated declarations for
+/// migrated fingerprints, the conservative Unknown wrap for builder
+/// registration, and that declared operand shapes match actual stack
+/// consumption (metadata-rot guard).
+/// </summary>
+public class FingerprintDescriptorTests
+{
+    sealed class CountingContext : IFungeExecutionContext, IFungeVectorContext, IFungeStackContext
+    {
+        public List<int> Stack { get; } = [];
+        public int Pops { get; private set; }
+        public int Pushes { get; private set; }
+        public bool Reflected { get; private set; }
+        public int StackDepth => Stack.Count;
+
+        public void Push(int value)
+        {
+            Pushes++;
+            Stack.Add(value);
+        }
+
+        public int Pop()
+        {
+            Pops++;
+            if (Stack.Count == 0)
+                return 0;
+            var value = Stack[^1];
+            Stack.RemoveAt(Stack.Count - 1);
+            return value;
+        }
+
+        public int Peek() => Stack.Count == 0 ? 0 : Stack[^1];
+        public void Reflect() => Reflected = true;
+
+        public (int X, int Y, int Z) PopVector()
+        {
+            var z = Pop();
+            var y = Pop();
+            var x = Pop();
+            return (x, y, z);
+        }
+
+        public void PushVector(int x, int y, int z)
+        {
+            Push(x);
+            Push(y);
+            Push(z);
+        }
+    }
+
+    [Test]
+    public async Task Bool_DescriptorsDeclareCellOperands()
+    {
+        var instructions = new Bool.BoolFingerprint().Instructions;
+        await Assert.That(instructions.Count).IsEqualTo(4);
+        foreach (var definition in instructions.Values)
+        {
+            await Assert.That(definition.Descriptor.IsUnknown).IsFalse();
+            await Assert.That(definition.Descriptor.Effects).IsEqualTo(FingerprintEffects.None);
+            await Assert.That(definition.Descriptor.MayWaitForInput).IsFalse();
+        }
+        await Assert.That(instructions['A'].Descriptor.Operands.Count).IsEqualTo(2);
+        await Assert.That(instructions['A'].Descriptor.Operands[0])
+            .IsEqualTo(FingerprintOperand.Cell);
+        await Assert.That(instructions['N'].Descriptor.Operands.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Roma_DescriptorsDeclareNoOperands()
+    {
+        var instructions = new Roma.RomanFingerprint().Instructions;
+        await Assert.That(instructions.Count).IsEqualTo(7);
+        foreach (var definition in instructions.Values)
+        {
+            await Assert.That(definition.Descriptor.IsUnknown).IsFalse();
+            await Assert.That(definition.Descriptor.Operands.Count).IsEqualTo(0);
+        }
+    }
+
+    [Test]
+    public async Task DeclaredOperands_MatchActualConsumption()
+    {
+        // Metadata-rot guard: for every migrated instruction, the number of
+        // cells popped by the generated adapter must equal the declared
+        // fixed operand cell count.
+        foreach (var fingerprint in new IFingerprint[]
+            { new Bool.BoolFingerprint(), new Roma.RomanFingerprint() })
+        {
+            foreach (var definition in fingerprint.Instructions.Values)
+            {
+                var expected = definition.Descriptor.Operands.Sum(static o => o.Kind switch
+                {
+                    FingerprintOperandKind.Cell => 1,
+                    FingerprintOperandKind.Vector => 3,
+                    _ => 0,
+                });
+                var ctx = new CountingContext();
+                ctx.Stack.AddRange(Enumerable.Repeat(1, 16));
+                await definition.Handler(ctx);
+                await Assert.That(ctx.Pops).IsEqualTo(expected);
+                await Assert.That(ctx.Reflected).IsFalse();
+            }
+        }
+    }
+
+    [Test]
+    public async Task BuilderWithoutDescriptor_IsUnknownAndConservative()
+    {
+        var instructions = new FingerprintBuilder()
+            .Add('A', static ctx => ctx.Push(1))
+            .Add('B', static ctx => { })
+            .BuildInstructions();
+        foreach (var definition in instructions.Values)
+        {
+            await Assert.That(definition.Descriptor.IsUnknown).IsTrue();
+            await Assert.That(definition.Descriptor.Effects).IsEqualTo(FingerprintEffects.All);
+            await Assert.That(definition.Descriptor.MayWaitForInput).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task BuilderWithDescriptor_KeepsDeclaration()
+    {
+        var descriptor = new FingerprintInstructionDescriptor(
+            [FingerprintOperand.String0, FingerprintOperand.CountedCells],
+            FingerprintEffects.InputLine | FingerprintEffects.Output);
+        var instructions = new FingerprintBuilder()
+            .Add('A', descriptor, static ctx => { })
+            .Add('B', new FingerprintInstructionDefinition(
+                static ctx => default, descriptor))
+            .BuildInstructions();
+        await Assert.That(instructions['A'].Descriptor).IsSameReferenceAs(descriptor);
+        await Assert.That(instructions['B'].Descriptor).IsSameReferenceAs(descriptor);
+        await Assert.That(descriptor.MayWaitForInput).IsTrue();
+        await Assert.That(descriptor.Operands[0].Kind)
+            .IsEqualTo(FingerprintOperandKind.String0);
+        await Assert.That(descriptor.Operands[1].Kind)
+            .IsEqualTo(FingerprintOperandKind.CountedCells);
+    }
+
+    [Test]
+    public async Task Null_DeclaresMayReflectOnly()
+    {
+        foreach (var definition in NullFingerprint.Instance.Instructions.Values)
+        {
+            await Assert.That(definition.Descriptor.IsUnknown).IsFalse();
+            await Assert.That(definition.Descriptor.Effects)
+                .IsEqualTo(FingerprintEffects.MayReflect);
+            await Assert.That(definition.Descriptor.Operands.Count).IsEqualTo(0);
+        }
+    }
+
+    [Test]
+    public async Task Fing_DescriptorsDeclareSemanticsEffect()
+    {
+        var instructions = new Fing.FingerprintSemanticsFingerprint().Instructions;
+        foreach (var definition in instructions.Values)
+        {
+            await Assert.That(definition.Descriptor.IsUnknown).IsFalse();
+            await Assert.That(definition.Descriptor.Effects)
+                .IsEqualTo(FingerprintEffects.Semantics | FingerprintEffects.MayReflect);
+        }
+        await Assert.That(instructions['X'].Descriptor.Operands.Count).IsEqualTo(2);
+        await Assert.That(instructions['Y'].Descriptor.Operands.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task OperandAndVectorEquality()
+    {
+        await Assert.That(FingerprintOperand.Cell == new FingerprintOperand(FingerprintOperandKind.Cell)).IsTrue();
+        await Assert.That(FingerprintOperand.Cell != FingerprintOperand.Vector).IsTrue();
+        await Assert.That(FingerprintOperand.Cell.Equals((object)FingerprintOperand.Cell)).IsTrue();
+        await Assert.That(FingerprintOperand.Cell.Equals("x")).IsFalse();
+        await Assert.That(FingerprintOperand.Cell.GetHashCode())
+            .IsEqualTo(new FingerprintOperand(FingerprintOperandKind.Cell).GetHashCode());
+        await Assert.That(FingerprintOperand.WholeStack.Kind)
+            .IsEqualTo(FingerprintOperandKind.WholeStack);
+
+        var vector = new VectorOperand(1, 2, 3);
+        await Assert.That(vector == new VectorOperand(1, 2, 3)).IsTrue();
+        await Assert.That(vector != new VectorOperand(1, 2, 4)).IsTrue();
+        await Assert.That(vector.Equals((object)vector)).IsTrue();
+        await Assert.That(vector.Equals("x")).IsFalse();
+        await Assert.That(vector.GetHashCode()).IsEqualTo(new VectorOperand(1, 2, 3).GetHashCode());
+        await Assert.That((vector.X, vector.Y, vector.Z)).IsEqualTo((1, 2, 3));
+
+        await Assert.That(new CountedCells([4, 5]).Cells.Count).IsEqualTo(2);
+        await Assert.That(new WholeStack([6]).Cells[0]).IsEqualTo(6);
+
+        var attribute = new FingerprintInstructionAttribute('A')
+        {
+            Effects = FingerprintEffects.Output,
+        };
+        await Assert.That(attribute.Letter).IsEqualTo('A');
+        await Assert.That(attribute.Effects).IsEqualTo(FingerprintEffects.Output);
+    }
+
+    [Test]
+    public async Task DefinitionEqualityAndImplicitConversion()
+    {
+        static ValueTask Handler(IFungeExecutionContext ctx) => default;
+        FingerprintInstructionDefinition implicitDefinition =
+            (Func<IFungeExecutionContext, ValueTask>)Handler;
+        await Assert.That(implicitDefinition.Descriptor.IsUnknown).IsTrue();
+        var same = new FingerprintInstructionDefinition(Handler);
+        await Assert.That(implicitDefinition == same).IsTrue();
+        await Assert.That(implicitDefinition != same).IsFalse();
+        await Assert.That(implicitDefinition.Equals((object)same)).IsTrue();
+        await Assert.That(implicitDefinition.Equals("x")).IsFalse();
+        await Assert.That(implicitDefinition.GetHashCode()).IsEqualTo(same.GetHashCode());
+    }
+
+    [Test]
+    public async Task DescriptorRejectsNullOperands()
+    {
+        await Assert.That(() => new FingerprintInstructionDescriptor(null!))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => new FingerprintInstructionDefinition(null!))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => new FingerprintInstructionDescriptor(
+                [default]))
+            .Throws<ArgumentException>();
+        await Assert.That(() => new CountedCells(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => new WholeStack(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => new FingerprintBuilder().Add('A', (Action<IFungeExecutionContext>)null!))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => new FingerprintBuilder().Add(
+                'A', FingerprintInstructionDescriptor.Unknown, (Action<IFungeExecutionContext>)null!))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => new FingerprintBuilder().Add(
+                'A', null!, static ctx => default))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => new FingerprintBuilder().Add(
+                'A', FingerprintInstructionDescriptor.Unknown,
+                (Func<IFungeExecutionContext, ValueTask>)null!))
+            .Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task DescriptorEqualityAndDefaultDefinition()
+    {
+        var left = new FingerprintInstructionDescriptor(
+            [FingerprintOperand.Cell], FingerprintEffects.Output);
+        var right = new FingerprintInstructionDescriptor(
+            [FingerprintOperand.Cell], FingerprintEffects.Output);
+        await Assert.That(left == right).IsTrue();
+        await Assert.That(left != right).IsFalse();
+        await Assert.That(left.Equals((object)right)).IsTrue();
+        await Assert.That(left.Equals("x")).IsFalse();
+        await Assert.That(left.GetHashCode()).IsEqualTo(right.GetHashCode());
+        FingerprintInstructionDescriptor? none = null;
+        await Assert.That(none == null).IsTrue();
+        await Assert.That(left == null).IsFalse();
+        await Assert.That(left != null).IsTrue();
+
+        var definition = default(FingerprintInstructionDefinition);
+        await Assert.That(definition.Descriptor.IsUnknown).IsTrue();
+        var ctx = new CountingContext();
+        await definition.Handler(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+}

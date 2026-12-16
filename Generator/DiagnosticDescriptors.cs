@@ -140,4 +140,34 @@ public static class DiagnosticDescriptors
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    /// <summary>FG0013: Fingerprint instruction letter is not A-Z.</summary>
+    public static readonly DiagnosticDescriptor FingerprintInvalidLetter = new(
+        id: "FG0013", title: "Invalid fingerprint instruction letter",
+        messageFormat: "The fingerprint instruction method '{0}' declares letter '{1}', which is not in 'A'-'Z'",
+        category: Category, defaultSeverity: DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    /// <summary>FG0014: Duplicate fingerprint instruction letter.</summary>
+    public static readonly DiagnosticDescriptor FingerprintDuplicateLetter = new(
+        id: "FG0014", title: "Duplicate fingerprint instruction letter",
+        messageFormat: "The fingerprint instruction method '{0}' duplicates letter '{1}' already declared in the same fingerprint class",
+        category: Category, defaultSeverity: DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    /// <summary>FG0015: Unsupported fingerprint instruction signature.</summary>
+    public static readonly DiagnosticDescriptor FingerprintUnsupportedSignature = new(
+        id: "FG0015", title: "Unsupported fingerprint instruction signature",
+        messageFormat: "The fingerprint instruction method '{0}' uses unsupported type '{1}'",
+        category: Category, defaultSeverity: DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    /// <summary>FG0016: Fingerprint class must be partial.</summary>
+    public static readonly DiagnosticDescriptor FingerprintTypeNotPartial = new(
+        id: "FG0016", title: "Fingerprint class must be partial",
+        messageFormat: "The fingerprint class '{0}' must be declared partial (standard form: partial sealed class) so the generator can emit Instructions",
+        category: Category, defaultSeverity: DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    /// <summary>FG0017: Fingerprint class must not be nested.</summary>
+    public static readonly DiagnosticDescriptor FingerprintTypeNested = new(
+        id: "FG0017", title: "Fingerprint class must not be nested",
+        messageFormat: "The fingerprint class '{0}' must not be nested",
+        category: Category, defaultSeverity: DiagnosticSeverity.Error, isEnabledByDefault: true);
 }
