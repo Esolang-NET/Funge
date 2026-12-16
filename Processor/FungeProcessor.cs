@@ -959,34 +959,29 @@ public sealed partial class FungeProcessor
     }
 
     static int ExecuteSystemCommand(string command)
+        => ExecuteSystemCommand(
+            command,
+            OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh",
+            OperatingSystem.IsWindows() ? "/c" : "-c");
+
+    // The shell is a parameter so tests can point it at a missing executable
+    // and deterministically exercise the failure path.
+    internal static int ExecuteSystemCommand(string command, string shell, string shellArgument)
     {
         try
         {
             var processStartInfo = new ProcessStartInfo
             {
+                FileName = shell,
                 UseShellExecute = false,
                 RedirectStandardOutput = false,
                 RedirectStandardError = false,
                 CreateNoWindow = true,
             };
+            processStartInfo.ArgumentList.Add(shellArgument);
+            processStartInfo.ArgumentList.Add(command);
 
-            if (OperatingSystem.IsWindows())
-            {
-                processStartInfo.FileName = "cmd.exe";
-                processStartInfo.ArgumentList.Add("/c");
-                processStartInfo.ArgumentList.Add(command);
-            }
-            else
-            {
-                processStartInfo.FileName = "/bin/sh";
-                processStartInfo.ArgumentList.Add("-c");
-                processStartInfo.ArgumentList.Add(command);
-            }
-
-            using var process = Process.Start(processStartInfo);
-            if (process is null)
-                return -1;
-
+            using var process = Process.Start(processStartInfo)!;
             process.WaitForExit();
             return process.ExitCode;
         }
@@ -1110,15 +1105,9 @@ public sealed partial class FungeProcessor
         if (!ip.SwitchMode || overrideCell is not null)
             return;
 
-        _space[ip.Position] = cell switch
-        {
-            '[' => ']',
-            ']' => '[',
-            '{' => '}',
-            '}' => '{',
-            '(' => ')',
-            ')' => '(',
-            _ => cell,
-        };
+        // Callers only pass one of the six bracket cells, so the matching
+        // opposite bracket is the neighbouring character in this list.
+        const string brackets = "[]{}()";
+        _space[ip.Position] = brackets[brackets.IndexOf((char)cell) ^ 1];
     }
 }
