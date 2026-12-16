@@ -699,6 +699,136 @@ public class MethodGeneratorCoverageTests
         await Assert.That(generated).Contains("// Generated from: outside.b98");
     }
 
+    [Test]
+    [Timeout(Timeout)]
+    public async Task GeneratedDeclarations_CarryGeneratedCodeAttribute(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            using Microsoft.Extensions.Logging;
+            using System.Collections.Generic;
+            using System.IO.Pipelines;
+            using System.Threading.Tasks;
+            namespace TestProject;
+            public static partial class TestClass
+            {
+                public static IEnumerable<IFingerprint> GetFingerprints()
+                    => new IFingerprint[0];
+
+                [GenerateFungeMethod(InlineSource = "@", FingerprintsProvider = "GetFingerprints")]
+                public static partial void RunVoid(ILogger logger);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial string RunString();
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial Task RunTaskPipeWriter(PipeWriter output);
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag, cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        // Several generated methods in one partial type must not
+        // duplicate the attribute on the type or fail to compile.
+        _ = await EmitAsync(comp, cancellationToken);
+
+        var generated = GeneratedText(comp);
+        var informationalVersion = typeof(MethodGenerator).Assembly
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        // Computed independently of the production normalization:
+        // the assembly must carry a real informational version (not
+        // the "0.0.0" fallback), stripped of "+<commit>" metadata.
+        var expectedVersion = informationalVersion?.Split('+')[0].Trim();
+        await Assert.That(string.IsNullOrEmpty(expectedVersion)).IsFalse();
+        await Assert.That(expectedVersion).IsNotEqualTo("0.0.0");
+        var expectedAttribute =
+            $"[global::System.CodeDom.Compiler.GeneratedCodeAttribute(\"Esolang.Funge.Generator\", \"{expectedVersion}\")]";
+        await Assert.That(MethodGenerator.GeneratedCodeAttributeSource).IsEqualTo(expectedAttribute);
+        await Assert.That(generated).Contains(expectedAttribute);
+        await Assert.That(expectedAttribute).DoesNotContain("+");
+
+        var lines = generated.Split('\n').Select(static line => line.Trim()).ToArray();
+        bool Attributed(string declaration)
+            => lines.Zip(lines.Skip(1), static (previous, current) => (previous, current))
+                .Any(pair => pair.current.Contains(declaration, StringComparison.Ordinal)
+                    && pair.previous == expectedAttribute);
+        string[] declarations =
+        [
+            "internal sealed class GenerateFungeMethodAttribute",
+            "public static partial void RunVoid(",
+            "public static partial string RunString()",
+            "public static partial global::System.Threading.Tasks.Task RunTaskPipeWriter(",
+            "async global::System.Threading.Tasks.Task __RunTaskWithPipeWriter()",
+            "static class FungeRuntime",
+            "internal static int RunSync(",
+            "internal static string RunString(",
+            "private static class Log",
+            "private sealed class RuntimeRandomSource",
+            "private sealed class RuntimeStackStack",
+            "private sealed class RuntimeIp",
+            "private class RuntimeFungeExecutionContext",
+            "private sealed class RuntimeFungeInputExecutionContext",
+            "private sealed class RuntimeFungeOutputExecutionContext",
+            "private sealed class RuntimeFungeIoExecutionContext",
+            "private static RuntimeFungeExecutionContext CreateRuntimeFungeExecutionContext(",
+            "private static int RunCore(",
+            "private static int Execute(",
+            "void ExecuteInstruction(",
+            "void NotifyInstructionPointerCloned(",
+        ];
+        foreach (var declaration in declarations)
+            await Assert.That(Attributed(declaration)).IsTrue().Because(declaration);
+        // The user's partial containing type is not attributed:
+        // attributes on partial parts would merge onto user code and
+        // duplicate across generated methods.
+        await Assert.That(Attributed("partial class TestClass")).IsFalse();
+    }
+
+    [Test]
+    public async Task NormalizeGeneratorVersion_StripsBuildMetadata()
+    {
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion(null)).IsEqualTo("0.0.0");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("")).IsEqualTo("0.0.0");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("  ")).IsEqualTo("0.0.0");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("3.2.2")).IsEqualTo("3.2.2");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("3.2.2+abc123")).IsEqualTo("3.2.2");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion(" 3.2.2+abc123 ")).IsEqualTo("3.2.2");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("3.2.2-preview.1+abc123")).IsEqualTo("3.2.2-preview.1");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("3.2.2 +abc123")).IsEqualTo("3.2.2");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("+abc123")).IsEqualTo("0.0.0");
+        // Plain version string out; escaping for generated source
+        // is SymbolDisplay.FormatLiteral's job at the attribute site.
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("1.0\"x")).IsEqualTo("1.0\"x");
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task GeneratedMethod_DefiningDeclarationAlreadyHasGeneratedCode_NotDuplicated(CancellationToken cancellationToken)
+    {
+        // Attributes merge across partial declarations and
+        // GeneratedCodeAttribute is AllowMultiple=false, so a
+        // defining declaration that already carries one (for
+        // example it was generated by another tool) must not get
+        // a second on the implementing declaration (CS0579).
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            public static partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "@")]
+                [System.CodeDom.Compiler.GeneratedCode("OtherTool", "1.0")]
+                public static partial string RunString();
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag, cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        _ = await EmitAsync(comp, cancellationToken);
+
+        var lines = GeneratedText(comp).Split('\n').Select(static line => line.Trim()).ToArray();
+        var declarationIndex = Array.FindIndex(lines, static line => line.Contains("public static partial string RunString()", StringComparison.Ordinal));
+        await Assert.That(declarationIndex).IsGreaterThan(0);
+        await Assert.That(lines[declarationIndex - 1]).IsNotEqualTo(MethodGenerator.GeneratedCodeAttributeSource);
+    }
+
     sealed class TestAnalyzerConfigOptionsProvider(string projectDirectory) : AnalyzerConfigOptionsProvider
     {
         readonly AnalyzerConfigOptions options = new TestAnalyzerConfigOptions(projectDirectory);

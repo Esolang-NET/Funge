@@ -42,6 +42,7 @@ static class Names
     public const string OSPlatform = "global::System.Runtime.InteropServices.OSPlatform";
     public const string Process = "global::System.Diagnostics.Process";
     public const string EditorBrowsable = "global::System.ComponentModel.EditorBrowsable";
+    public const string GeneratedCode = "global::System.CodeDom.Compiler.GeneratedCodeAttribute";
     public const string EditorBrowsableState = "global::System.ComponentModel.EditorBrowsableState";
     public const string Encoding = "global::System.Text.Encoding";
     public const string ConcurrentQueue = "global::System.Collections.Concurrent.ConcurrentQueue";
