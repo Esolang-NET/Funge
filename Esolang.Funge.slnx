@@ -88,6 +88,7 @@
   </Folder>
   <Project Path="Abstractions/Esolang.Funge.Abstractions.csproj" />
   <Project Path="Generator.Tests/Esolang.Funge.Generator.Tests.csproj" />
+  <Project Path="Generator.CoverageProbe/Esolang.Funge.Generator.CoverageProbe.csproj" />
   <Project Path="Generator/Esolang.Funge.Generator.csproj" />
   <Project Path="Interpreter.Tests/Esolang.Funge.Interpreter.Tests.csproj" />
   <Project Path="Interpreter/Esolang.Funge.Interpreter.csproj" />

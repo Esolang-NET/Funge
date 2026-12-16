@@ -12,6 +12,16 @@ sealed class TestContext : IFungeExecutionContext, IFungeInstructionPointerConte
     public void Reflect() => Reflected = true;
 }
 
+sealed class CoreOnlyContext : IFungeExecutionContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+}
+
 public class TimeFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(TimeFingerprint fp, char ch)
@@ -166,4 +176,18 @@ public class TimeFingerprintTests
         await (await Instruction(fp, 'Y'))(ctx);
         await Assert.That(ctx.Pop()).IsEqualTo(DateTime.Now.Year);
     }
+
+    [Test]
+    [Arguments('G')]
+    [Arguments('L')]
+    public async Task ModeSwitchWithoutIpContext_Reflects(char instruction)
+    {
+        var fp = new TimeFingerprint();
+        var ctx = new CoreOnlyContext();
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

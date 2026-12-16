@@ -300,4 +300,86 @@ public class StringFingerprintTests
 
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    [Test]
+    [Arguments('G')]
+    [Arguments('P')]
+    public async Task MissingSpaceContexts_Reflect(char instruction)
+    {
+        var fp = new StringFingerprint();
+        var ctx = new CoreOnlyContext();
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task I_NoInputCapability_Reflects()
+    {
+        var fp = new StringFingerprint();
+        var ctx = new CoreOnlyContext();
+
+        await (await Instruction(fp, 'I'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task I_Eof_Reflects()
+    {
+        var fp = new StringFingerprint();
+        var ctx = new TestContext();
+
+        await (await Instruction(fp, 'I'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    [Arguments('L')]
+    [Arguments('R')]
+    public async Task NegativeLength_Reflects(char instruction)
+    {
+        var fp = new StringFingerprint();
+        var ctx = new TestContext();
+        ctx.PushString("hello");
+        ctx.Push(-1);
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task M_InvalidSlice_Reflects()
+    {
+        var fp = new StringFingerprint();
+        var ctx = new TestContext();
+        ctx.PushString("hello");
+        ctx.Push(99); // start
+        ctx.Push(1); // count
+
+        await (await Instruction(fp, 'M'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    [Arguments("  -42", -42)]
+    [Arguments("+7", 7)]
+    [Arguments("9999999999", int.MaxValue)]
+    [Arguments("-9999999999", int.MinValue)]
+    public async Task V_StringToNumber_SignWhitespaceAndSaturation(string input, int expected)
+    {
+        var fp = new StringFingerprint();
+        var ctx = new TestContext();
+        ctx.PushString(input);
+
+        await (await Instruction(fp, 'V'))(ctx);
+
+        await Assert.That(ctx.Pop()).IsEqualTo(expected);
+        await Assert.That(ctx.Reflected).IsFalse();
+    }
+
 }

@@ -1,7 +1,7 @@
 using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 namespace Esolang.Funge.Fingerprints.Toys;
 
-sealed class TestContext : IFungeExecutionContext, IFungeVectorContext, IFungeSpaceContext, IFungePositionContext, IFungeStackContext
+sealed class TestContext : IFungeExecutionContext, IFungeVectorContext, IFungeSpaceContext, IFungePositionContext, IFungeStackContext, IFungeRandomContext
 {
     readonly Stack<int> _stack = new();
     readonly Dictionary<(int, int, int), int> _space = [];
@@ -13,7 +13,12 @@ sealed class TestContext : IFungeExecutionContext, IFungeVectorContext, IFungeSp
     public void Reflect() => Reflected = true;
 
     public int StackDepth => _stack.Count;
-    public int Dimensions => 2;
+    public int Dimensions { get; set; } = 2;
+    public uint NextPick { get; set; }
+    public uint NextUInt32(uint exclusiveUpperBound) => NextPick % exclusiveUpperBound;
+    public float NextSingle() => 0f;
+    public void Reseed(uint seed) { }
+    public void Reseed() { }
     public int GetCell(int x, int y, int z) => _space.TryGetValue((x, y, z), out var v) ? v : 0;
     public void SetCell(int x, int y, int z, int value) => _space[(x, y, z)] = value;
 
@@ -38,6 +43,40 @@ sealed class BasicContext : IFungeExecutionContext
     public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
     public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
     public void Reflect() => Reflected = true;
+}
+
+// Space without vector/position capabilities (for W's second reflect path).
+sealed class SpaceOnlyContext : IFungeExecutionContext, IFungeSpaceContext
+{
+    readonly Stack<int> _stack = new();
+    readonly Dictionary<(int, int, int), int> _space = [];
+    public bool Reflected { get; set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public int Dimensions => 2;
+    public int GetCell(int x, int y, int z) => _space.TryGetValue((x, y, z), out var v) ? v : 0;
+    public void SetCell(int x, int y, int z, int value) => _space[(x, y, z)] = value;
+}
+
+// Random + position without space (for U's dimension fallback).
+sealed class RandomPositionContext : IFungeExecutionContext, IFungePositionContext, IFungeRandomContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public uint NextPick { get; set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public (int X, int Y, int Z) Position { get; set; }
+    public (int X, int Y, int Z) Delta { get; set; } = (1, 0, 0);
+    public void SuppressAdvance() { }
+    public uint NextUInt32(uint exclusiveUpperBound) => NextPick % exclusiveUpperBound;
+    public float NextSingle() => 0f;
+    public void Reseed(uint seed) { }
+    public void Reseed() { }
 }
 
 public class ToysFingerprintTests
@@ -221,5 +260,257 @@ public class ToysFingerprintTests
         var ctx = new BasicContext();
         await (await Instruction(fp, 'E'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
+    }
+    static void PushBlockArgs(TestContext ctx, (int X, int Y) src, (int X, int Y) size, (int X, int Y) dest)
+    {
+        ctx.PushVector(src.X, src.Y, 0);
+        ctx.PushVector(size.X, size.Y, 0);
+        ctx.PushVector(dest.X, dest.Y, 0);
+    }
+
+    static void SeedBlock(TestContext ctx)
+    {
+        ctx.SetCell(0, 0, 0, 'a');
+        ctx.SetCell(1, 0, 0, 'b');
+        ctx.SetCell(0, 1, 0, 'c');
+        ctx.SetCell(1, 1, 0, 'd');
+    }
+
+    [Test]
+    [Arguments('C')]
+    [Arguments('K')]
+    public async Task Instruction_CK_CopyBlock(char ch)
+    {
+        var fp = new ToysFingerprint();
+        var ctx = new TestContext();
+        SeedBlock(ctx);
+        PushBlockArgs(ctx, (0, 0), (2, 2), (10, 10));
+        await (await Instruction(fp, ch))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.GetCell(10, 10, 0)).IsEqualTo('a');
+        await Assert.That(ctx.GetCell(11, 10, 0)).IsEqualTo('b');
+        await Assert.That(ctx.GetCell(10, 11, 0)).IsEqualTo('c');
+        await Assert.That(ctx.GetCell(11, 11, 0)).IsEqualTo('d');
+        // Source is left intact for copies.
+        await Assert.That(ctx.GetCell(0, 0, 0)).IsEqualTo('a');
+    }
+
+    [Test]
+    public async Task Instruction_C_OneDimensionalSpace_Reflects()
+    {
+        var fp = new ToysFingerprint();
+        var ctx = new TestContext { Dimensions = 1 };
+        PushBlockArgs(ctx, (0, 0), (2, 2), (10, 10));
+        await (await Instruction(fp, 'C'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    [Arguments('M')]
+    [Arguments('V')]
+    public async Task Instruction_MV_MoveBlock_ClearsSource(char ch)
+    {
+        var fp = new ToysFingerprint();
+        var ctx = new TestContext();
+        SeedBlock(ctx);
+        PushBlockArgs(ctx, (0, 0), (2, 2), (10, 10));
+        await (await Instruction(fp, ch))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.GetCell(10, 10, 0)).IsEqualTo('a');
+        await Assert.That(ctx.GetCell(11, 11, 0)).IsEqualTo('d');
+        await Assert.That(ctx.GetCell(0, 0, 0)).IsEqualTo(' ');
+        await Assert.That(ctx.GetCell(1, 1, 0)).IsEqualTo(' ');
+    }
+
+    [Test]
+    public async Task Instruction_F_FillFromStack()
+    {
+        var fp = new ToysFingerprint();
+        var ctx = new TestContext();
+        // Cells in row-major order below n, m, and the destination vector.
+        ctx.Push('a'); ctx.Push('b'); ctx.Push('c'); ctx.Push('d');
+        ctx.Push(2); // n (columns)
+        ctx.Push(2); // m (rows)
+        ctx.PushVector(10, 10, 0);
+        await (await Instruction(fp, 'F'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.GetCell(10, 10, 0)).IsEqualTo('a');
+        await Assert.That(ctx.GetCell(11, 10, 0)).IsEqualTo('b');
+        await Assert.That(ctx.GetCell(10, 11, 0)).IsEqualTo('c');
+        await Assert.That(ctx.GetCell(11, 11, 0)).IsEqualTo('d');
+    }
+
+    [Test]
+    [Arguments(-1, 2)]
+    [Arguments(2, -1)]
+    [Arguments(2000, 2000)]
+    public async Task Instruction_F_InvalidSize_Reflects(int n, int m)
+    {
+        var fp = new ToysFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(n);
+        ctx.Push(m);
+        ctx.PushVector(0, 0, 0);
+        await (await Instruction(fp, 'F'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_G_GetToStack()
+    {
+        var fp = new ToysFingerprint();
+        var ctx = new TestContext();
+        SeedBlock(ctx);
+        ctx.Push(2); // n
+        ctx.Push(2); // m
+        ctx.PushVector(0, 0, 0);
+        await (await Instruction(fp, 'G'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.Pop()).IsEqualTo('d');
+        await Assert.That(ctx.Pop()).IsEqualTo('c');
+        await Assert.That(ctx.Pop()).IsEqualTo('b');
+        await Assert.That(ctx.Pop()).IsEqualTo('a');
+    }
+
+    [Test]
+    public async Task Instruction_H_ShiftRightAndZero()
+    {
+        var fp = new ToysFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(16);
+        ctx.Push(-2);
+        await (await Instruction(fp, 'H'))(ctx);
+        await Assert.That(ctx.Pop()).IsEqualTo(4);
+
+        ctx.Push(16);
+        ctx.Push(0);
+        await (await Instruction(fp, 'H'))(ctx);
+        await Assert.That(ctx.Pop()).IsEqualTo(16);
+        await Assert.That(ctx.Reflected).IsFalse();
+    }
+
+    [Test]
+    public async Task Instruction_J_ShiftColumn()
+    {
+        var fp = new ToysFingerprint();
+        var ctx = new TestContext { Position = (5, 5, 0), Delta = (1, 0, 0) };
+        ctx.SetCell(5, 5, 0, 'x');
+        ctx.Push(3);
+        await (await Instruction(fp, 'J'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.GetCell(5, 8, 0)).IsEqualTo('x');
+        await Assert.That(ctx.GetCell(5, 5, 0)).IsEqualTo(' ');
+    }
+
+    [Test]
+    public async Task Instruction_O_ShiftRow()
+    {
+        var fp = new ToysFingerprint();
+        var ctx = new TestContext { Position = (5, 5, 0), Delta = (1, 0, 0) };
+        ctx.SetCell(5, 5, 0, 'y');
+        ctx.Push(-2);
+        await (await Instruction(fp, 'O'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.GetCell(3, 5, 0)).IsEqualTo('y');
+        await Assert.That(ctx.GetCell(5, 5, 0)).IsEqualTo(' ');
+    }
+
+    [Test]
+    public async Task Instruction_T_SetDirection()
+    {
+        var fp = new ToysFingerprint();
+        var setDirection = await Instruction(fp, 'T');
+
+        async Task<(int, int, int)> Run((int, int, int) delta, int dimension, int a)
+        {
+            var ctx = new TestContext { Delta = delta };
+            ctx.Push(dimension);
+            ctx.Push(a);
+            await setDirection(ctx);
+            await Assert.That(ctx.Reflected).IsFalse();
+            return ctx.Delta;
+        }
+
+        await Assert.That(await Run((1, 0, 0), 0, 1)).IsEqualTo((1, 0, 0));
+        await Assert.That(await Run((1, 0, 0), 0, 0)).IsEqualTo((-1, 0, 0));
+        await Assert.That(await Run((1, 0, 0), 1, 1)).IsEqualTo((1, 1, 0));
+        await Assert.That(await Run((0, 1, 0), 1, 0)).IsEqualTo((0, -1, 0));
+        await Assert.That(await Run((1, 0, 0), 2, 1)).IsEqualTo((1, 0, 1));
+        await Assert.That(await Run((0, 0, 1), 2, 0)).IsEqualTo((0, 0, -1));
+
+        var invalid = new TestContext();
+        invalid.Push(9);
+        invalid.Push(1);
+        await setDirection(invalid);
+        await Assert.That(invalid.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_U_RandomDirection_AllPicks()
+    {
+        var fp = new ToysFingerprint();
+        var randomDirection = await Instruction(fp, 'U');
+        (int, int, int)[] expected = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)];
+        for (var pick = 0; pick < expected.Length; pick++)
+        {
+            var ctx = new TestContext { Dimensions = 3, NextPick = (uint)pick };
+            await randomDirection(ctx);
+            await Assert.That(ctx.Reflected).IsFalse();
+            await Assert.That(ctx.Delta).IsEqualTo(expected[pick]);
+        }
+
+        // Without a space context the dimension count falls back to 2.
+        var noSpace = new RandomPositionContext { NextPick = 1 };
+        await randomDirection(noSpace);
+        await Assert.That(noSpace.Reflected).IsFalse();
+        await Assert.That(noSpace.Delta).IsEqualTo((-1, 0, 0));
+    }
+
+    [Test]
+    public async Task Instruction_W_Wait_MatchAndMismatch()
+    {
+        var fp = new ToysFingerprint();
+        var wait = await Instruction(fp, 'W');
+
+        var match = new TestContext();
+        match.SetCell(3, 4, 0, 99);
+        match.PushVector(3, 4, 0);
+        match.Push(99);
+        await wait(match);
+        await Assert.That(match.Reflected).IsFalse();
+
+        var mismatch = new TestContext();
+        mismatch.SetCell(3, 4, 0, 99);
+        mismatch.PushVector(3, 4, 0);
+        mismatch.Push(1);
+        await wait(mismatch);
+        await Assert.That(mismatch.Reflected).IsTrue();
+
+        // Space but no vector capability.
+        var spaceOnly = new SpaceOnlyContext();
+        await wait(spaceOnly);
+        await Assert.That(spaceOnly.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_Z_IncrementZ()
+    {
+        var fp = new ToysFingerprint();
+        var ctx = new TestContext { Position = (3, 4, 5) };
+        await (await Instruction(fp, 'Z'))(ctx);
+        await Assert.That(ctx.Position).IsEqualTo((3, 4, 6));
+        await Assert.That(ctx.Reflected).IsFalse();
+    }
+
+    [Test]
+    public async Task MissingCapabilities_Reflect()
+    {
+        var fp = new ToysFingerprint();
+        foreach (var ch in "CFGJKLMOPQRSTUVWXYZ")
+        {
+            var ctx = new BasicContext();
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+        }
     }
 }

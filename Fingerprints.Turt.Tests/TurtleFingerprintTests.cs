@@ -165,5 +165,108 @@ public class TurtleFingerprintTests
         ctx2.Push(-1);
         await display(ctx2);
         await Assert.That(ctx2.Reflected).IsTrue();
+    }
+    [Test]
+    public async Task PenStateAndColorProperties_ReflectState()
+    {
+        var fp = new TurtleFingerprint();
+        var ctx = new TestContext();
+        await Assert.That(fp.IsPenDown).IsFalse();
+        await Assert.That(fp.PenColor).IsEqualTo(0u);
+
+        ctx.Push(0x00FF00);
+        await (await Instruction(fp, 'C'))(ctx);
+        ctx.Push(1);
+        await (await Instruction(fp, 'P'))(ctx);
+        await Assert.That(fp.IsPenDown).IsTrue();
+        await Assert.That(fp.PenColor).IsEqualTo(0x00FF00u);
+
+        // Pen up again (P with 0).
+        ctx.Push(0);
+        await (await Instruction(fp, 'P'))(ctx);
+        await Assert.That(fp.IsPenDown).IsFalse();
+        await (await Instruction(fp, 'E'))(ctx);
+        await Assert.That(ctx.Pop()).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task MoveWithPenUp_DoesNotDraw_AndDisplayZeroIsNoOp()
+    {
+        string? capturedSvg = null;
+        var fp = new TurtleFingerprint(name: null, outputPath: null, onPrintSvg: svg => capturedSvg = svg);
+        var ctx = new TestContext();
+
+        ctx.Push(7);
+        await (await Instruction(fp, 'F'))(ctx);
+        await Assert.That((fp.X, fp.Y)).IsEqualTo((7, 0));
+
+        ctx.Push(0);
+        await (await Instruction(fp, 'D'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+
+        await (await Instruction(fp, 'I'))(ctx);
+        await Assert.That(capturedSvg).IsNotNull();
+        await Assert.That(capturedSvg!).DoesNotContain("<path");
+        await Assert.That(capturedSvg!).DoesNotContain("<circle");
+    }
+
+    [Test]
+    public async Task NegativeHeading_Normalizes_AndCoordinatesClamp()
+    {
+        var fp = new TurtleFingerprint();
+        var ctx = new TestContext();
+
+        ctx.Push(-90);
+        await (await Instruction(fp, 'H'))(ctx);
+        await Assert.That(fp.HeadingDegrees).IsEqualTo(270);
+
+        // Teleport beyond the valid range clamps to the bounds (y on top, x below).
+        ctx.Push(2_000_000_000);
+        ctx.Push(-2_000_000_000);
+        await (await Instruction(fp, 'T'))(ctx);
+        await Assert.That(fp.X).IsEqualTo(TurtleFingerprint.MaxCoordinate);
+        await Assert.That(fp.Y).IsEqualTo(TurtleFingerprint.MinCoordinate);
+    }
+
+    [Test]
+    public async Task DotAtSamePosition_IsRecoloredNotDuplicated()
+    {
+        string? capturedSvg = null;
+        var fp = new TurtleFingerprint(name: null, outputPath: null, onPrintSvg: svg => capturedSvg = svg);
+        var ctx = new TestContext();
+
+        ctx.Push(0xFF0000);
+        await (await Instruction(fp, 'C'))(ctx);
+        ctx.Push(1);
+        await (await Instruction(fp, 'P'))(ctx);
+        // Drop a dot at the origin, then change colour without moving:
+        // the existing dot is recoloured in place.
+        ctx.Push(1);
+        await (await Instruction(fp, 'D'))(ctx);
+        ctx.Push(0x0000FF);
+        await (await Instruction(fp, 'C'))(ctx);
+
+        // A second dot elsewhere is appended, not merged with the first.
+        ctx.Push(5);
+        ctx.Push(5);
+        await (await Instruction(fp, 'T'))(ctx);
+        ctx.Push(1);
+        await (await Instruction(fp, 'D'))(ctx);
+
+        await (await Instruction(fp, 'I'))(ctx);
+        await Assert.That(capturedSvg).IsNotNull();
+        await Assert.That(capturedSvg!).Contains("#0000ff");
+        await Assert.That(capturedSvg!).DoesNotContain("#ff0000");
+    }
+
+    [Test]
+    public async Task PrintDrawing_ToUnwritablePath_Reflects()
+    {
+        var badPath = Path.Combine(Path.GetTempPath(), $"funge_turt_missing_{Guid.NewGuid():N}", "out.svg");
+        var fp = new TurtleFingerprint(name: null, outputPath: badPath, onPrintSvg: null);
+        var ctx = new TestContext();
+
+        await (await Instruction(fp, 'I'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
     }
 }

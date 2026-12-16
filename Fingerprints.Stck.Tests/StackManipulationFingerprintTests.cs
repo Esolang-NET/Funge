@@ -57,6 +57,16 @@ sealed class TestContext : IFungeExecutionContext, IFungeStackContext, IFungeVec
     public string Output => _output.ToString();
 }
 
+sealed class CoreOnlyContext : IFungeExecutionContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; private set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+}
+
 public class StackManipulationFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(StackManipulationFingerprint fingerprint, char instruction)
@@ -301,4 +311,76 @@ public class StackManipulationFingerprintTests
         await Assert.That(PopAll(context)).IsEquivalentTo((int[])[0, 'a', 'b', 'c'], CollectionOrdering.Matching);
         await Assert.That(context.Reflected).IsFalse();
     }
+
+    [Test]
+    [Arguments('B')]
+    [Arguments('C')]
+    [Arguments('G')]
+    [Arguments('K')]
+    [Arguments('P')]
+    [Arguments('R')]
+    [Arguments('U')]
+    [Arguments('W')]
+    [Arguments('Z')]
+    public async Task MissingCapability_Reflects(char instruction)
+    {
+        var fingerprint = new StackManipulationFingerprint();
+        var context = new CoreOnlyContext();
+        context.Push(1);
+        context.Push(0);
+
+        await (await Instruction(fingerprint, instruction))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+    }
+
+    [Test]
+    [Arguments('D')]
+    [Arguments('N')]
+    public async Task NegativeCount_Reflects(char instruction)
+    {
+        var fingerprint = new StackManipulationFingerprint();
+        var context = CreateContext(-1);
+
+        await (await Instruction(fingerprint, instruction))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task G_ReflectsOnNegativeCount()
+    {
+        var fingerprint = new StackManipulationFingerprint();
+        var context = CreateContext(1, -1);
+        context.PushVector(1, 0, 0);
+        context.PushVector(0, 0, 0);
+
+        await (await Instruction(fingerprint, 'G'))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Z_OnEmptyStack_PushesZero()
+    {
+        var fingerprint = new StackManipulationFingerprint();
+        var context = CreateContext();
+
+        await (await Instruction(fingerprint, 'Z'))(context);
+
+        await Assert.That(context.Reflected).IsFalse();
+        await Assert.That(PopAll(context)).IsEquivalentTo((int[])[0], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Z_ReflectsWhenTopIsNotZero()
+    {
+        var fingerprint = new StackManipulationFingerprint();
+        var context = CreateContext(0, 'a');
+
+        await (await Instruction(fingerprint, 'Z'))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+    }
+
 }

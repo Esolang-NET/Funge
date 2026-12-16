@@ -34,6 +34,16 @@ sealed class TestContext : IFungeExecutionContext, IFungeInputContext, IFungeOut
     public string Output => _output.ToString();
 }
 
+sealed class CoreOnlyContext : IFungeExecutionContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+}
+
 public class BaseFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(BaseFingerprint fp, char ch)
@@ -140,4 +150,33 @@ public class BaseFingerprintTests
         await Assert.That(ctx.Pop()).IsEqualTo(0);
         await Assert.That(ctx.Reflected).IsFalse();
     }
+
+    [Test]
+    public async Task MissingCapabilities_AllInstructionsReflect()
+    {
+        var fp = new BaseFingerprint();
+        foreach (var ch in new[] { 'B', 'H', 'I', 'N', 'O' })
+        {
+            var ctx = new CoreOnlyContext();
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+        }
+    }
+
+    [Test]
+    [Arguments("zz", 2)]
+    [Arguments("10", 3)]
+    public async Task Instruction_I_InvalidInput_PushesZero(string input, int baseVal)
+    {
+        var fp = new BaseFingerprint();
+        var ctx = new TestContext();
+        ctx.EnqueueInput(input);
+        ctx.Push(baseVal);
+
+        await (await Instruction(fp, 'I'))(ctx);
+
+        await Assert.That(ctx.Pop()).IsEqualTo(0);
+        await Assert.That(ctx.Reflected).IsFalse();
+    }
+
 }

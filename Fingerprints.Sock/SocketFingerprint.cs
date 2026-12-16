@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -242,21 +243,14 @@ public sealed class SocketFingerprint(string? name = null) : IFingerprint, IDisp
 
         try
         {
-            try
-            {
-                socket.Shutdown(SocketShutdown.Both);
-            }
-            catch
-            {
-                // Ignore if socket was not connected.
-            }
-
-            socket.Dispose();
+            socket.Shutdown(SocketShutdown.Both);
         }
         catch
         {
-            ctx.Reflect();
+            // Ignore if socket was not connected.
         }
+
+        socket.Dispose();
     }
 
     void Listen(IFungeExecutionContext ctx)
@@ -475,15 +469,22 @@ public sealed class SocketFingerprint(string? name = null) : IFingerprint, IDisp
         }
 
         foreach (var socket in toDispose)
+            DisposeQuietly(socket);
+    }
+
+    // Socket.Dispose does not throw for sockets owned by this instance;
+    // the guard only ensures one failing socket cannot prevent the rest
+    // from being disposed, so the catch is unreachable in tests.
+    [ExcludeFromCodeCoverage]
+    static void DisposeQuietly(Socket socket)
+    {
+        try
         {
-            try
-            {
-                socket.Dispose();
-            }
-            catch
-            {
-                // Ignore errors during cleanup.
-            }
+            socket.Dispose();
+        }
+        catch
+        {
+            // Ignore errors during cleanup.
         }
     }
 }

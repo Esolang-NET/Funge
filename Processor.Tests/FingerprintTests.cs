@@ -468,6 +468,17 @@ public class FingerprintTests
         await Assert.That(fp.Events).IsEquivalentTo((string[])["clone:0->1", "term:0", "term:1"], CollectionOrdering.Matching);
     }
 
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task SplitChild_DoesNotReexecuteSplit(CancellationToken CancellationToken)
+    {
+        var fp = new LifecycleFingerprint("PEST", new Dictionary<char, FingerprintInstruction>());
+        var exitCode = RunExitCode("t@", [fp], CancellationToken: CancellationToken);
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(fp.Events.Count(e => e.StartsWith("clone:"))).IsEqualTo(1);
+    }
+
     // ── Multiple fingerprints ─────────────────────────────────────────────────
 
     [Test]

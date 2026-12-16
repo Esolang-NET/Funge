@@ -155,4 +155,138 @@ public class FormattedPrintFingerprintTests
         await Assert.That(ctx.Reflected).IsFalse();
         await Assert.That(Pop0gnirts(ctx)).IsEqualTo("00042");
     }
+
+    [Test]
+    [Arguments("%o", 8, "10")]
+    [Arguments("%u", -1, "4294967295")]
+    [Arguments("%X", 255, "FF")]
+    [Arguments("%f", 42, "42")]
+    [Arguments("%+d", 42, "42")]
+    [Arguments("%-5d", 42, "42   ")]
+    [Arguments("%5d", 42, "   42")]
+    public async Task Instruction_I_FormatVariants(string fmt, int value, string expected)
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(value);
+        Push0gnirts(ctx, fmt);
+
+        await (await Instruction(fp, 'I'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(Pop0gnirts(ctx)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("%.2e", "3.14e")]
+    [Arguments("%.2E", "3.14E")]
+    [Arguments("%.2g", "3.1")]
+    public async Task Instruction_F_FormatVariants(string fmt, string expectedPrefix)
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(SingleToInt32Bits(3.14f));
+        Push0gnirts(ctx, fmt);
+
+        await (await Instruction(fp, 'F'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(Pop0gnirts(ctx)).StartsWith(expectedPrefix, StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task Instruction_F_NoSpecifier_Reflects()
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(SingleToInt32Bits(3.14f));
+        Push0gnirts(ctx, "no specifier");
+
+        await (await Instruction(fp, 'F'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    static void PushDouble(TestContext ctx, double value)
+    {
+        var bits = BitConverter.DoubleToInt64Bits(value);
+        ctx.Push(unchecked((int)(bits & 0xFFFFFFFFL)));
+        ctx.Push(unchecked((int)(bits >> 32)));
+    }
+
+    [Test]
+    [Arguments("%.2f", "3.14")]
+    [Arguments("%.2e", "3.14e")]
+    [Arguments("%.2E", "3.14E")]
+    [Arguments("%.2g", "3.1")]
+    public async Task Instruction_D_FormatDouble(string fmt, string expectedPrefix)
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        PushDouble(ctx, 3.14);
+        Push0gnirts(ctx, fmt);
+
+        await (await Instruction(fp, 'D'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(Pop0gnirts(ctx)).StartsWith(expectedPrefix, StringComparison.Ordinal);
+    }
+
+    [Test]
+    [Arguments("no specifier")]
+    [Arguments("%.1001f")]
+    public async Task Instruction_D_InvalidFormat_Reflects(string fmt)
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        PushDouble(ctx, 3.14);
+        Push0gnirts(ctx, fmt);
+
+        await (await Instruction(fp, 'D'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_L_FormatLong()
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(2); // low
+        ctx.Push(1); // high
+        Push0gnirts(ctx, "%d");
+
+        await (await Instruction(fp, 'L'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(Pop0gnirts(ctx)).IsEqualTo("4294967298");
+    }
+
+    [Test]
+    public async Task Instruction_L_NoSpecifier_Reflects()
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(2);
+        ctx.Push(1);
+        Push0gnirts(ctx, "no specifier");
+
+        await (await Instruction(fp, 'L'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_S_NoSpecifier_Reflects()
+    {
+        var fp = new FormattedPrintFingerprint();
+        var ctx = new TestContext();
+        Push0gnirts(ctx, "world");
+        Push0gnirts(ctx, "no specifier");
+
+        await (await Instruction(fp, 'S'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

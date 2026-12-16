@@ -40,8 +40,6 @@ static class FloatHelper
     internal static float Pow(float x, float y) => (float)Math.Pow(x, y);
     internal static float Abs(float x) => Math.Abs(x);
     internal static float Truncate(float x) => (float)Math.Truncate(x);
-    internal static float Atan2(float y, float x) => (float)Math.Atan2(y, x);
-    internal static float Pi() => (float)Math.PI;
 #else
     internal static float Sin(float x) => MathF.Sin(x);
     internal static float Cos(float x) => MathF.Cos(x);
@@ -56,7 +54,5 @@ static class FloatHelper
     internal static float Pow(float x, float y) => MathF.Pow(x, y);
     internal static float Abs(float x) => MathF.Abs(x);
     internal static float Truncate(float x) => MathF.Truncate(x);
-    internal static float Atan2(float y, float x) => MathF.Atan2(y, x);
-    internal static float Pi() => MathF.PI;
 #endif
 }

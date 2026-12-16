@@ -2,7 +2,41 @@ using TUnit.Assertions.Enums;
 using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 namespace Esolang.Funge.Fingerprints.Sets;
 
-sealed class TestContext : IFungeExecutionContext
+sealed class TestContext : IFungeExecutionContext, IFungeVectorContext, IFungeSpaceContext, IFungeOutputContext
+{
+    readonly Stack<int> _stack = new();
+    readonly Dictionary<(int, int, int), int> _space = [];
+    public bool Reflected { get; set; }
+    public System.Text.StringBuilder Output { get; } = new();
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+
+    public int Dimensions => 3;
+    public int GetCell(int x, int y, int z) => _space.TryGetValue((x, y, z), out var v) ? v : 0;
+    public void SetCell(int x, int y, int z, int value) => _space[(x, y, z)] = value;
+
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop(); var y = Pop(); var x = Pop();
+        return (x, y, z);
+    }
+
+    public void PushVector(int x, int y, int z) { Push(x); Push(y); Push(z); }
+
+    public Task WriteStringAsync(string value)
+    {
+        Output.Append(value);
+        return Task.CompletedTask;
+    }
+
+    public Task WriteLineAsync(string value) => throw new NotImplementedException();
+    public Task WriteCharAsync(char value) => throw new NotImplementedException();
+    public Task WriteIntAsync(int value) => throw new NotImplementedException();
+}
+
+sealed class BasicContext : IFungeExecutionContext
 {
     readonly Stack<int> _stack = new();
     public bool Reflected { get; set; }
@@ -181,5 +215,196 @@ public class SetOperationsFingerprintTests
         var bottom = PopSet(ctx);
         await Assert.That(top).IsEquivalentTo((int[])[1, 2], CollectionOrdering.Any);
         await Assert.That(bottom).IsEquivalentTo((int[])[3, 4], CollectionOrdering.Any);
+    }
+    [Test]
+    public async Task Instruction_C_Count_KeepsSetAndPushesCount()
+    {
+        var fp = new SetOperationsFingerprint();
+        var ctx = new TestContext();
+        PushSet(ctx, 10, 20, 30);
+        await (await Instruction(fp, 'C'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.Pop()).IsEqualTo(3);
+        var result = PopSet(ctx);
+        await Assert.That(result).IsEquivalentTo((int[])[10, 20, 30], CollectionOrdering.Any);
+    }
+
+    [Test]
+    [Arguments(-1)]
+    [Arguments(1_000_001)]
+    public async Task Instruction_C_InvalidCount_Reflects(int count)
+    {
+        var fp = new SetOperationsFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(count);
+        await (await Instruction(fp, 'C'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_P_Print_WritesSetNotation()
+    {
+        var fp = new SetOperationsFingerprint();
+        var print = await Instruction(fp, 'P');
+
+        var single = new TestContext();
+        PushSet(single, 42);
+        await print(single);
+        await Assert.That(single.Reflected).IsFalse();
+        await Assert.That(single.Output.ToString()).IsEqualTo("{42}");
+
+        var empty = new TestContext();
+        PushSet(empty);
+        await print(empty);
+        await Assert.That(empty.Output.ToString()).IsEqualTo("{}");
+
+        var multi = new TestContext();
+        PushSet(multi, 1, 2);
+        await print(multi);
+        var text = multi.Output.ToString();
+        await Assert.That(text).Contains("1");
+        await Assert.That(text).Contains("2");
+        await Assert.That(text).Contains(", ");
+    }
+
+    [Test]
+    public async Task Instruction_P_NoOutputContext_Reflects()
+    {
+        var fp = new SetOperationsFingerprint();
+        var ctx = new BasicContext();
+        ctx.Push(0);
+        await (await Instruction(fp, 'P'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_G_GetFromSpace_ReadsSetAlongDelta()
+    {
+        var fp = new SetOperationsFingerprint();
+        var ctx = new TestContext();
+        // Count at (10, 0, 0), elements stepping by delta (0, 1, 0).
+        ctx.SetCell(10, 0, 0, 3);
+        ctx.SetCell(10, 1, 0, 7);
+        ctx.SetCell(10, 2, 0, 8);
+        ctx.SetCell(10, 3, 0, 9);
+        ctx.PushVector(0, 1, 0);   // delta (below)
+        ctx.PushVector(10, 0, 0);  // source (on top)
+        await (await Instruction(fp, 'G'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        var result = PopSet(ctx);
+        await Assert.That(result).IsEquivalentTo((int[])[7, 8, 9], CollectionOrdering.Any);
+    }
+
+    [Test]
+    public async Task Instruction_G_InvalidSpaceContents_Reflect()
+    {
+        var fp = new SetOperationsFingerprint();
+        var get = await Instruction(fp, 'G');
+
+        // Negative count stored in space.
+        var negative = new TestContext();
+        negative.SetCell(0, 0, 0, -1);
+        negative.PushVector(1, 0, 0);
+        negative.PushVector(0, 0, 0);
+        await get(negative);
+        await Assert.That(negative.Reflected).IsTrue();
+
+        // Duplicate elements stored in space.
+        var duplicate = new TestContext();
+        duplicate.SetCell(0, 0, 0, 2);
+        duplicate.SetCell(1, 0, 0, 5);
+        duplicate.SetCell(2, 0, 0, 5);
+        duplicate.PushVector(1, 0, 0);
+        duplicate.PushVector(0, 0, 0);
+        await get(duplicate);
+        await Assert.That(duplicate.Reflected).IsTrue();
+
+        // Missing vector/space capabilities.
+        var basic = new BasicContext();
+        await get(basic);
+        await Assert.That(basic.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_W_WriteToSpace_WritesSetAlongDeltaAndKeepsIt()
+    {
+        var fp = new SetOperationsFingerprint();
+        var ctx = new TestContext();
+        PushSet(ctx, 11, 22);
+        ctx.PushVector(1, 0, 0);   // delta
+        ctx.PushVector(20, 5, 0);  // destination (on top)
+        await (await Instruction(fp, 'W'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.GetCell(20, 5, 0)).IsEqualTo(2);
+        var written = new HashSet<int> { ctx.GetCell(21, 5, 0), ctx.GetCell(22, 5, 0) };
+        await Assert.That(written).IsEquivalentTo((int[])[11, 22], CollectionOrdering.Any);
+        var kept = PopSet(ctx);
+        await Assert.That(kept).IsEquivalentTo((int[])[11, 22], CollectionOrdering.Any);
+    }
+
+    [Test]
+    public async Task Instruction_W_NoSpaceContext_Reflects()
+    {
+        var fp = new SetOperationsFingerprint();
+        var ctx = new BasicContext();
+        await (await Instruction(fp, 'W'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task InvalidSets_ReflectForEveryInstruction()
+    {
+        var fp = new SetOperationsFingerprint();
+
+        // Each case leaves an invalid set (negative count) where the
+        // instruction expects to pop one, plus any operand it pops first.
+        async Task Check(char ch, Action<TestContext> arrange)
+        {
+            var ctx = new TestContext();
+            arrange(ctx);
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+        }
+
+        static void InvalidSet(TestContext ctx) => ctx.Push(-1);
+
+        await Check('A', ctx => { InvalidSet(ctx); ctx.Push(1); });
+        await Check('D', InvalidSet);
+        await Check('I', InvalidSet);
+        await Check('M', InvalidSet);
+        await Check('P', InvalidSet);
+        await Check('R', ctx => { InvalidSet(ctx); ctx.Push(1); });
+        await Check('S', InvalidSet);
+        await Check('U', InvalidSet);
+        await Check('X', InvalidSet);
+        await Check('Z', InvalidSet);
+        await Check('W', ctx =>
+        {
+            InvalidSet(ctx);
+            ctx.PushVector(1, 0, 0);
+            ctx.PushVector(0, 0, 0);
+        });
+    }
+
+    [Test]
+    public async Task DuplicateElementsInSet_Reflect()
+    {
+        var fp = new SetOperationsFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(5);
+        ctx.Push(5);
+        ctx.Push(2);
+        await (await Instruction(fp, 'Z'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task OversizedSetCount_Reflects()
+    {
+        var fp = new SetOperationsFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(1_000_001);
+        await (await Instruction(fp, 'Z'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
     }
 }

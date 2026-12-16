@@ -357,7 +357,7 @@ public sealed partial class FungeProcessor
                 ip.Position = _space.Advance(ip.Position, ip.Delta);
                 break;
 
-            case 'j': // Jump Forward s cells (suppressAdvance: sets position directly)
+            case 'j': // Jump Forward: move s cells, then the normal advance (1j acts like #)
                 {
                     var s = ip.StackStack.Pop();
                     CheckInstructionCount(Math.Abs((long)s));
@@ -368,7 +368,6 @@ public sealed partial class FungeProcessor
                         CheckCancellationPeriodic(ref jumpCounter, cancellationToken);
                         ip.Position = _space.Advance(ip.Position, dir);
                     }
-                    state.SuppressAdvance = true;
                     break;
                 }
 
@@ -570,6 +569,10 @@ public sealed partial class FungeProcessor
                     if (_options.MaxInstructionPointers is { } maxIps && ips.Count >= maxIps)
                         throw new FungeResourceLimitException(nameof(FungeProcessorOptions.MaxInstructionPointers), maxIps);
                     var child = ip.CreateChild(_nextIpId++);
+                    // The child starts moving from the 't' cell in its
+                    // reflected direction; without this step it would
+                    // execute 't' again and split forever.
+                    child.Position = _space.Advance(child.Position, child.Delta);
                     NotifyInstructionPointerCloned(ip.Id, child.Id);
                     ips.AddAfter(ipNode, child);
                     break;
@@ -959,34 +962,29 @@ public sealed partial class FungeProcessor
     }
 
     static int ExecuteSystemCommand(string command)
+        => ExecuteSystemCommand(
+            command,
+            OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh",
+            OperatingSystem.IsWindows() ? "/c" : "-c");
+
+    // The shell is a parameter so tests can point it at a missing executable
+    // and deterministically exercise the failure path.
+    internal static int ExecuteSystemCommand(string command, string shell, string shellArgument)
     {
         try
         {
             var processStartInfo = new ProcessStartInfo
             {
+                FileName = shell,
                 UseShellExecute = false,
                 RedirectStandardOutput = false,
                 RedirectStandardError = false,
                 CreateNoWindow = true,
             };
+            processStartInfo.ArgumentList.Add(shellArgument);
+            processStartInfo.ArgumentList.Add(command);
 
-            if (OperatingSystem.IsWindows())
-            {
-                processStartInfo.FileName = "cmd.exe";
-                processStartInfo.ArgumentList.Add("/c");
-                processStartInfo.ArgumentList.Add(command);
-            }
-            else
-            {
-                processStartInfo.FileName = "/bin/sh";
-                processStartInfo.ArgumentList.Add("-c");
-                processStartInfo.ArgumentList.Add(command);
-            }
-
-            using var process = Process.Start(processStartInfo);
-            if (process is null)
-                return -1;
-
+            using var process = Process.Start(processStartInfo)!;
             process.WaitForExit();
             return process.ExitCode;
         }
@@ -1110,15 +1108,9 @@ public sealed partial class FungeProcessor
         if (!ip.SwitchMode || overrideCell is not null)
             return;
 
-        _space[ip.Position] = cell switch
-        {
-            '[' => ']',
-            ']' => '[',
-            '{' => '}',
-            '}' => '{',
-            '(' => ')',
-            ')' => '(',
-            _ => cell,
-        };
+        // Callers only pass one of the six bracket cells, so the matching
+        // opposite bracket is the neighbouring character in this list.
+        const string brackets = "[]{}()";
+        _space[ip.Position] = brackets[brackets.IndexOf((char)cell) ^ 1];
     }
 }

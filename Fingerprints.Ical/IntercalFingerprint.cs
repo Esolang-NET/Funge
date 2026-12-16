@@ -31,12 +31,7 @@ public sealed class IntercalFingerprint(string? name = null) : IFingerprint, IFu
             .BuildInstructions();
 
     static int DetermineWidth(int value)
-    {
-        var u = unchecked((uint)value);
-        if (u <= 0xFFFF) return 16;
-        if (u <= 0xFFFFFFFF) return 32;
-        return 64;
-    }
+        => unchecked((uint)value) <= 0xFFFF ? 16 : 32;
 
     static int RotateRight(int value, int bitWidth)
     {

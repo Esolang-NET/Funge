@@ -131,14 +131,7 @@ partial class MethodGenerator
     static string BuildInterfaceList(params string?[] interfaceNames)
     {
         var names = interfaceNames.Where(static name => !string.IsNullOrWhiteSpace(name)).ToArray();
-        if (names.Length == 0)
-            return string.Empty;
-
-        var sb = new StringBuilder(" : ");
-        sb.Append(names[0]);
-        for (var i = 1; i < names.Length; i++)
-            sb.AppendLine(",").Append("                      ").Append(names[i]);
-        return sb.ToString();
+        return " : " + string.Join(",\n                      ", names);
     }
 
     static string BuildImplementedInterfaceSuffix(params string?[] interfaceNames)
@@ -410,9 +403,7 @@ partial class MethodGenerator
                                          if (ip.Semantics.TryGetValue(__letter, out __semStack) && __semStack.Count > 0) {
                                             var __ctx = CreateRuntimeFungeExecutionContext(ip, input, hasInput, hasOutput, writeOutputChar, GetCell, SetCell, rng);
                                             var task = __semStack.Peek()(__ctx);
-                                            if (!task.IsCompleted) {
-                                                task.AsTask().Wait();
-                                            }
+                                            task.AsTask().GetAwaiter().GetResult();
                                             if (__ctx.SuppressAdvanceRequested)
                                                 suppressAdvance = true;
 
@@ -967,16 +958,8 @@ partial class MethodGenerator
                     void TrySwitchBracket(RuntimeIp ip, int cell, int? overrideCell)
                     {
                         if (!ip.SwitchMode || overrideCell != null) return;
-                        int switched = cell switch
-                        {
-                            '[' => ']',
-                            ']' => '[',
-                            '{' => '}',
-                            '}' => '{',
-                            '(' => ')',
-                            ')' => '(',
-                            _ => cell
-                        };
+                        int switched = cell == '(' ? ')' : cell == ')' ? '('
+                            : cell + (cell is '[' or '{' ? 2 : -2);
                         SetCell(ip.Position.X, ip.Position.Y, ip.Position.Z, switched);
                     }
 
@@ -1198,7 +1181,8 @@ partial class MethodGenerator
                                     int count = {{Names.Math}}.Abs(s);
                                     for (int i = 0; i < count; i++)
                                         ip.Position = Advance(ip.Position, step);
-                                    suppressAdvance = true;
+                                    // Jump over count cells; the normal advance
+                                    // then moves one more (1j acts like #).
                                     break;
                                 }
                             case ';':
@@ -1345,6 +1329,10 @@ partial class MethodGenerator
                             case 't':
                                 {
                                     var child = ip.CreateChild(ips.Count);
+                                    // The child starts moving from the 't' cell in
+                                    // its reflected direction; without this step it
+                                    // would execute 't' again and split forever.
+                                    child.Position = Advance(child.Position, child.Delta);
         {{(fingerprintSupport && fungeTypes.IFungeInstructionPointerLifecycle is not null ? """
                                     NotifyInstructionPointerCloned(ip.Id, child.Id);
         """ : "")}}

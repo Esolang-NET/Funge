@@ -158,4 +158,20 @@ public class FingerprintSemanticsFingerprintTests
             await Assert.That(core.Reflected).IsTrue();
         }
     }
+
+    [Test]
+    [Arguments('X')]
+    [Arguments('Z')]
+    public async Task InvalidSpecifier_ReflectsForSwapAndCopy(char instruction)
+    {
+        var fp = new FingerprintSemanticsFingerprint();
+        var ctx = new TestContext();
+        ctx.Push('A');
+        ctx.Push(999);
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

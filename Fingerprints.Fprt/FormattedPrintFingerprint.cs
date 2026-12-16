@@ -178,19 +178,19 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         return fmt.Replace(spec, result);
     }
 
-    static string FormatLong(string fmt, long value)
+    static string? FormatLong(string fmt, long value)
     {
         if (!TryGetSingleSpecifier(fmt, out var m))
-            return string.Empty;
+            return null;
 
         var spec = m.Value;
         return fmt.Replace(spec, value.ToString(CultureInfo.InvariantCulture));
     }
 
-    static string FormatStringValue(string fmt, string value)
+    static string? FormatStringValue(string fmt, string value)
     {
         if (!TryGetSingleSpecifier(fmt, out var m))
-            return string.Empty;
+            return null;
 
         var spec = m.Value;
         return fmt.Replace(spec, value);
@@ -200,12 +200,6 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
     {
         var fmt = Pop0gnirts(ctx);
         var value = ctx.Pop();
-        if (!TryGetSingleSpecifier(fmt, out _))
-        {
-            ctx.Reflect();
-            return;
-        }
-
         if (FormatInteger(fmt, value) is not { } formatted)
         {
             ctx.Reflect();
@@ -218,12 +212,6 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
     {
         var fmt = Pop0gnirts(ctx);
         var value = Int32ToSingle(ctx.Pop());
-        if (!TryGetSingleSpecifier(fmt, out _))
-        {
-            ctx.Reflect();
-            return;
-        }
-
         if (FormatFloat(fmt, value) is not { } formatted)
         {
             ctx.Reflect();
@@ -247,12 +235,6 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         var lower = ctx.Pop();
         var bits = ((long)upper << 32) | unchecked((uint)lower);
         var value = BitConverter.Int64BitsToDouble(bits);
-        if (!TryGetSingleSpecifier(fmt, out _))
-        {
-            ctx.Reflect();
-            return;
-        }
-
         if (FormatDouble(fmt, value) is not { } formatted)
         {
             ctx.Reflect();
@@ -268,25 +250,25 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         var high = ctx.Pop();
         var low = ctx.Pop();
         var value = ((long)high << 32) | unchecked((uint)low);
-        if (!TryGetSingleSpecifier(fmt, out _))
+        if (FormatLong(fmt, value) is not { } formatted)
         {
             ctx.Reflect();
             return;
         }
 
-        Push0gnirts(ctx, FormatLong(fmt, value));
+        Push0gnirts(ctx, formatted);
     }
 
     static void FormatString(IFungeExecutionContext ctx)
     {
         var fmt = Pop0gnirts(ctx);
         var value = Pop0gnirts(ctx);
-        if (!TryGetSingleSpecifier(fmt, out _))
+        if (FormatStringValue(fmt, value) is not { } formatted)
         {
             ctx.Reflect();
             return;
         }
 
-        Push0gnirts(ctx, FormatStringValue(fmt, value));
+        Push0gnirts(ctx, formatted);
     }
 }

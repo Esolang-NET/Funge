@@ -252,10 +252,8 @@ public sealed class StringFingerprint(string? name = null) : IFingerprint
         while (i < s.Length && char.IsDigit(s[i]))
         {
             foundDigit = true;
-            var digit = s[i] - '0';
-            if (value > (long.MaxValue - digit) / 10)
-                return sign > 0 ? int.MaxValue : int.MinValue;
-            value = value * 10 + digit;
+            // Saturation below bounds value, so this cannot overflow long.
+            value = value * 10 + (s[i] - '0');
             if (sign > 0 && value >= int.MaxValue)
                 return int.MaxValue;
             if (sign < 0 && -value <= int.MinValue)
@@ -266,11 +264,7 @@ public sealed class StringFingerprint(string? name = null) : IFingerprint
         if (!foundDigit)
             return 0;
 
-        value *= sign;
-        if (value > int.MaxValue)
-            return int.MaxValue;
-        if (value < int.MinValue)
-            return int.MinValue;
-        return (int)value;
+        // Saturation in the digit loop already bounds the magnitude.
+        return (int)(value * sign);
     }
 }

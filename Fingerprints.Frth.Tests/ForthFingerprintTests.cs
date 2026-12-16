@@ -19,6 +19,16 @@ sealed class TestContext : IFungeExecutionContext, IFungeStackContext
     public void Reflect() => Reflected = true;
 }
 
+sealed class CoreOnlyContext : IFungeExecutionContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; private set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+}
+
 public class ForthFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(ForthFingerprint fingerprint, char instruction)
@@ -168,4 +178,32 @@ public class ForthFingerprintTests
         await Assert.That(PopAll(context)).IsEquivalentTo((int[])[3, 0, 0, 1, 2], CollectionOrdering.Matching);
         await Assert.That(context.Reflected).IsFalse();
     }
+
+    [Test]
+    [Arguments('D')]
+    [Arguments('P')]
+    [Arguments('L')]
+    public async Task MissingStackCapability_Reflects(char instruction)
+    {
+        var fp = new ForthFingerprint();
+        var ctx = new CoreOnlyContext();
+        ctx.Push(0);
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task L_OnEmptyStack_PushesZero()
+    {
+        var fp = new ForthFingerprint();
+        var ctx = CreateContext(0);
+
+        await (await Instruction(fp, 'L'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(PopAll(ctx)).IsEquivalentTo((int[])[0], CollectionOrdering.Matching);
+    }
+
 }
