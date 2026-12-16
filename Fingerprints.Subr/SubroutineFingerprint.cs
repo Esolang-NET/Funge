@@ -21,19 +21,7 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
     // any host limit applies. Oversized requests reflect.
     const int MaxBulkCells = 1_000_000;
 
-
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', SetAbsoluteMode)
-            .Add('C', Call)
-            .Add('J', Jump)
-            .Add('O', SetRelativeMode)
-            .Add('R', Return)
-            .BuildInstructions();
-
+    [FingerprintInstruction('A', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
     void SetAbsoluteMode(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerId(ctx, out var id))
@@ -42,6 +30,7 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
         _isRelativeByInstructionPointer[id] = false;
     }
 
+    [FingerprintInstruction('O', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
     void SetRelativeMode(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerId(ctx, out var id))
@@ -50,19 +39,29 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
         _isRelativeByInstructionPointer[id] = true;
     }
 
-    void Call(IFungeExecutionContext ctx)
+    // The operand shape (count, target vector, then that many argument
+    // cells) cannot be declared as a parameter sequence, so the whole
+    // stack is declared and the cells below the arguments are restored.
+    // Reflecting restores exactly the cells the original handler had
+    // not yet popped at that point.
+    [FingerprintInstruction('C', Effects = FingerprintEffects.IpControl)]
+    void Call(WholeStack whole, IFungeExecutionContext ctx)
     {
+        var cells = whole.Cells;
         if (ctx is not IFungePositionContext pos
             || ctx is not IFungeVectorContext vector
-            || !TryGetInstructionPointerId(ctx, out var id))
+            || ctx is not IFungeInstructionPointerContext instructionPointer)
         {
+            RestoreCells(ctx, cells, skipTop: 0);
             ctx.Reflect();
             return;
         }
 
-        var n = ctx.Pop();
+        var id = instructionPointer.InstructionPointerId;
+        var n = ValueAtOrZero(cells, 0);
         if (n is < 0 or > MaxBulkCells)
         {
+            RestoreCells(ctx, cells, skipTop: 1);
             ctx.Reflect();
             return;
         }
@@ -73,13 +72,17 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
         {
             if (ctx is not IFungeStorageOffsetContext offset)
             {
+                RestoreCells(ctx, cells, skipTop: 1);
                 ctx.Reflect();
                 return;
             }
             offsetContext = offset;
         }
 
-        var target = vector.PopVector();
+        // Cells are in pop order: count, target z/y/x, then arguments
+        // top-first. Missing cells read as 0, as popping an empty
+        // stack does.
+        var target = (X: ValueAtOrZero(cells, 3), Y: ValueAtOrZero(cells, 2), Z: ValueAtOrZero(cells, 1));
         if (offsetContext is not null)
         {
             var (ox, oy, oz) = offsetContext.StorageOffset;
@@ -88,7 +91,9 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
 
         var args = n > 0 ? new int[n] : [];
         for (var i = 0; i < n; i++)
-            args[i] = ctx.Pop();
+            args[i] = ValueAtOrZero(cells, 4 + i);
+
+        RestoreCells(ctx, cells, skipTop: 4 + n);
 
         var (origPosX, origPosY, origPosZ) = pos.Position;
         var (origDeltaX, origDeltaY, origDeltaZ) = pos.Delta;
@@ -103,67 +108,79 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
         pos.SuppressAdvance();
     }
 
-    void Jump(IFungeExecutionContext ctx)
+    [FingerprintInstruction('J', Effects = FingerprintEffects.IpControl)]
+    void Jump(VectorOperand target, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos
-            || ctx is not IFungeVectorContext vector
-            || !TryGetInstructionPointerId(ctx, out var id))
+            || ctx is not IFungeInstructionPointerContext instructionPointer)
         {
+            PushVectorCells(ctx, target);
             ctx.Reflect();
             return;
         }
 
+        var id = instructionPointer.InstructionPointerId;
         var isRelative = _isRelativeByInstructionPointer.TryGetValue(id, out var rel) && rel;
-        IFungeStorageOffsetContext? offsetContext = null;
+        var destination = (target.X, target.Y, target.Z);
         if (isRelative)
         {
             if (ctx is not IFungeStorageOffsetContext offset)
             {
+                PushVectorCells(ctx, target);
                 ctx.Reflect();
                 return;
             }
-            offsetContext = offset;
+
+            var (ox, oy, oz) = offset.StorageOffset;
+            destination = (destination.X + ox, destination.Y + oy, destination.Z + oz);
         }
 
-        var target = vector.PopVector();
-        if (offsetContext is not null)
-        {
-            var (ox, oy, oz) = offsetContext.StorageOffset;
-            target = (target.X + ox, target.Y + oy, target.Z + oz);
-        }
-
-        pos.Position = target;
+        pos.Position = destination;
         pos.Delta = (1, 0, 0);
         pos.SuppressAdvance();
     }
 
-    static void Return(IFungeExecutionContext ctx)
+    [FingerprintInstruction('R', Effects = FingerprintEffects.IpControl)]
+    static void Return(
+        CountedCells counted,
+        VectorOperand delta,
+        VectorOperand position,
+        IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungePositionContext pos || ctx is not IFungeVectorContext vector)
+        if (ctx is not IFungePositionContext pos)
         {
+            // Restore the popped operands so reflecting leaves the
+            // stack unchanged.
+            PushVectorCells(ctx, position);
+            PushVectorCells(ctx, delta);
+            for (var i = counted.Cells.Count - 1; i >= 0; i--)
+                ctx.Push(counted.Cells[i]);
+            ctx.Push(counted.Cells.Count);
             ctx.Reflect();
             return;
         }
 
-        var n = ctx.Pop();
-        if (n is < 0 or > MaxBulkCells)
-        {
-            ctx.Reflect();
-            return;
-        }
+        for (var i = counted.Cells.Count - 1; i >= 0; i--)
+            ctx.Push(counted.Cells[i]);
 
-        var values = n > 0 ? new int[n] : [];
-        for (var i = 0; i < n; i++)
-            values[i] = ctx.Pop();
+        pos.Position = (position.X, position.Y, position.Z);
+        pos.Delta = (delta.X, delta.Y, delta.Z);
+    }
 
-        var origDelta = vector.PopVector();
-        var origPos = vector.PopVector();
+    static int ValueAtOrZero(IReadOnlyList<int> cells, int index)
+        => index < cells.Count ? cells[index] : 0;
 
-        for (var i = n - 1; i >= 0; i--)
-            ctx.Push(values[i]);
+    static void RestoreCells(IFungeExecutionContext ctx, IReadOnlyList<int> cells, int skipTop)
+    {
+        for (var i = cells.Count - 1; i >= skipTop; i--)
+            ctx.Push(cells[i]);
+    }
 
-        pos.Position = origPos;
-        pos.Delta = origDelta;
+    static void PushVectorCells(IFungeExecutionContext ctx, VectorOperand vector)
+    {
+        ctx.Push(vector.X);
+        ctx.Push(vector.Y);
+        ctx.Push(vector.Z);
     }
 
     static bool TryGetInstructionPointerId(IFungeExecutionContext ctx, out int instructionPointerId)

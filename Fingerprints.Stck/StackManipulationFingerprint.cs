@@ -15,26 +15,6 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('B', Bury)
-            .Add('C', Count)
-            .Add('D', DuplicateTopValues)
-            .Add('G', GetFromSpace)
-            .Add('K', MoveBlockToTop)
-            .Add('N', ReverseTopValues)
-            .Add('P', PrintStack)
-            .Add('R', ReverseAll)
-            .Add('S', DuplicateSecond)
-            .Add('T', SwapSecondAndThird)
-            .Add('U', DropUntilFound)
-            .Add('W', WriteToSpace)
-            .Add('Z', ReverseZeroTerminatedString)
-            .BuildInstructions();
-
     static bool TryGetStackContext(IFungeExecutionContext ctx, out IFungeStackContext stack)
     {
         if (ctx is not IFungeStackContext foundStack)
@@ -48,39 +28,19 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         return true;
     }
 
-    static bool TryGetOutputStackContext(IFungeExecutionContext ctx, out IFungeOutputContext output, out IFungeStackContext stack)
-    {
-        if (ctx is not IFungeOutputContext foundOutput || ctx is not IFungeStackContext foundStack)
-        {
-            output = null!;
-            stack = null!;
-            ctx.Reflect();
-            return false;
-        }
-
-        output = foundOutput;
-        stack = foundStack;
-        return true;
-    }
-
-    static bool TryGetOffsetSpaceVectorContexts(
+    static bool TryGetSpaceOffsetContexts(
         IFungeExecutionContext ctx,
-        out IFungeVectorContext vector,
         out IFungeSpaceContext space,
         out IFungeStorageOffsetContext offset)
     {
-        if (ctx is not IFungeVectorContext foundVector
-            || ctx is not IFungeSpaceContext foundSpace
+        if (ctx is not IFungeSpaceContext foundSpace
             || ctx is not IFungeStorageOffsetContext foundOffset)
         {
-            vector = null!;
             space = null!;
             offset = null!;
-            ctx.Reflect();
             return false;
         }
 
-        vector = foundVector;
         space = foundSpace;
         offset = foundOffset;
         return true;
@@ -110,11 +70,16 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
     static int ValueAtOrZero(IReadOnlyList<int> values, int index)
         => index < values.Count ? values[index] : 0;
 
-    static void Bury(IFungeExecutionContext ctx)
+    static void PushVectorCells(IFungeExecutionContext ctx, VectorOperand vector)
     {
-        var depth = ctx.Pop();
-        var value = ctx.Pop();
+        ctx.Push(vector.X);
+        ctx.Push(vector.Y);
+        ctx.Push(vector.Z);
+    }
 
+    [FingerprintInstruction('B', Effects = FingerprintEffects.MayReflect)]
+    static void Bury(int depth, int value, IFungeExecutionContext ctx)
+    {
         if (depth < 0)
         {
             ctx.Push(value);
@@ -137,6 +102,7 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ReplaceTopStack(ctx, stack.StackDepth, values);
     }
 
+    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect)]
     static void Count(IFungeExecutionContext ctx)
     {
         if (!TryGetStackContext(ctx, out var stack))
@@ -145,19 +111,10 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ctx.Push(stack.StackDepth);
     }
 
-    static void DuplicateTopValues(IFungeExecutionContext ctx)
+    [FingerprintInstruction('D')]
+    static void DuplicateTopValues(CountedCells counted, IFungeExecutionContext ctx)
     {
-        var count = ctx.Pop();
-        if (count < 0)
-        {
-            ctx.Reflect();
-            return;
-        }
-
-        List<int> values = [];
-        for (var i = 0; i < count; i++)
-            values.Add(ctx.Pop());
-
+        var values = counted.Cells;
         for (var i = values.Count - 1; i >= 0; i--)
         {
             ctx.Push(values[i]);
@@ -165,14 +122,24 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         }
     }
 
-    static void GetFromSpace(IFungeExecutionContext ctx)
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead)]
+    static void GetFromSpace(
+        VectorOperand position,
+        VectorOperand delta,
+        int count,
+        IFungeExecutionContext ctx)
     {
-        if (!TryGetOffsetSpaceVectorContexts(ctx, out var vector, out var space, out var offset))
+        if (!TryGetSpaceOffsetContexts(ctx, out var space, out var offset))
+        {
+            // The operands were popped before the capability check could
+            // run; restore them so reflecting leaves the stack unchanged.
+            ctx.Push(count);
+            PushVectorCells(ctx, delta);
+            PushVectorCells(ctx, position);
+            ctx.Reflect();
             return;
+        }
 
-        var (x, y, z) = vector.PopVector();
-        var (dx, dy, dz) = vector.PopVector();
-        var count = ctx.Pop();
         if (count < 0)
         {
             ctx.Reflect();
@@ -182,16 +149,18 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         var (offsetX, offsetY, offsetZ) = offset.StorageOffset;
         var values = new int[count];
         for (var i = 0; i < count; i++)
-            values[i] = space.GetCell(x + offsetX + dx * i, y + offsetY + dy * i, z + offsetZ + dz * i);
+            values[i] = space.GetCell(
+                position.X + offsetX + delta.X * i,
+                position.Y + offsetY + delta.Y * i,
+                position.Z + offsetZ + delta.Z * i);
 
         for (var i = values.Length - 1; i >= 0; i--)
             ctx.Push(values[i]);
     }
 
-    static void MoveBlockToTop(IFungeExecutionContext ctx)
+    [FingerprintInstruction('K', Effects = FingerprintEffects.MayReflect)]
+    static void MoveBlockToTop(int end, int start, IFungeExecutionContext ctx)
     {
-        var end = ctx.Pop();
-        var start = ctx.Pop();
         if (start < 0 || end < 0 || end > start)
         {
             ctx.Reflect();
@@ -216,67 +185,59 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ReplaceTopStack(ctx, stack.StackDepth, newValues);
     }
 
-    static void ReverseTopValues(IFungeExecutionContext ctx)
+    [FingerprintInstruction('N')]
+    static void ReverseTopValues(CountedCells counted, IFungeExecutionContext ctx)
     {
-        var count = ctx.Pop();
-        if (count < 0)
+        foreach (var value in counted.Cells)
+            ctx.Push(value);
+    }
+
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Output)]
+    static async ValueTask PrintStack(WholeStack whole, IFungeExecutionContext ctx)
+    {
+        var values = whole.Cells;
+
+        // Restore the stack before printing so reflecting (no output
+        // capability) and output failures leave it unchanged.
+        for (var i = values.Count - 1; i >= 0; i--)
+            ctx.Push(values[i]);
+
+        if (ctx is not IFungeOutputContext output)
         {
             ctx.Reflect();
             return;
         }
 
-        List<int> values = [];
-        for (var i = 0; i < count; i++)
-            values.Add(ctx.Pop());
+        for (var i = values.Count - 1; i >= 0; i--)
+            await output.WriteStringAsync($"{values[i].ToString(CultureInfo.InvariantCulture)} ");
+    }
 
-        foreach (var value in values)
+    [FingerprintInstruction('R')]
+    static void ReverseAll(WholeStack whole, IFungeExecutionContext ctx)
+    {
+        foreach (var value in whole.Cells)
             ctx.Push(value);
     }
 
-    static async ValueTask PrintStack(IFungeExecutionContext ctx)
+    [FingerprintInstruction('S')]
+    static void DuplicateSecond(int top, int second, IFungeExecutionContext ctx)
     {
-        if (!TryGetOutputStackContext(ctx, out var output, out var stack))
-            return;
-
-        var values = SnapshotTopStack(ctx, stack.StackDepth);
-        for (var i = values.Count - 1; i >= 0; i--)
-        {
-            await output.WriteStringAsync($"{values[i].ToString(CultureInfo.InvariantCulture)} ");
-        }
-    }
-
-    static void ReverseAll(IFungeExecutionContext ctx)
-    {
-        if (!TryGetStackContext(ctx, out var stack))
-            return;
-
-        var values = SnapshotTopStack(ctx, stack.StackDepth);
-        values.Reverse();
-        ReplaceTopStack(ctx, stack.StackDepth, values);
-    }
-
-    static void DuplicateSecond(IFungeExecutionContext ctx)
-    {
-        var top = ctx.Pop();
-        var second = ctx.Pop();
         ctx.Push(second);
         ctx.Push(second);
         ctx.Push(top);
     }
 
-    static void SwapSecondAndThird(IFungeExecutionContext ctx)
+    [FingerprintInstruction('T')]
+    static void SwapSecondAndThird(int top, int second, int third, IFungeExecutionContext ctx)
     {
-        var top = ctx.Pop();
-        var second = ctx.Pop();
-        var third = ctx.Pop();
         ctx.Push(second);
         ctx.Push(third);
         ctx.Push(top);
     }
 
-    static void DropUntilFound(IFungeExecutionContext ctx)
+    [FingerprintInstruction('U', Effects = FingerprintEffects.MayReflect)]
+    static void DropUntilFound(int target, IFungeExecutionContext ctx)
     {
-        var target = ctx.Pop();
         if (!TryGetStackContext(ctx, out var stack))
             return;
 
@@ -292,39 +253,49 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ReplaceTopStack(ctx, stack.StackDepth, newValues);
     }
 
-    static void WriteToSpace(IFungeExecutionContext ctx)
+    [FingerprintInstruction('W', Effects = FingerprintEffects.SpaceWrite)]
+    static void WriteToSpace(
+        VectorOperand position,
+        VectorOperand delta,
+        CountedCells counted,
+        IFungeExecutionContext ctx)
     {
-        if (!TryGetOffsetSpaceVectorContexts(ctx, out var vector, out var space, out var offset))
-            return;
-
-        var (x, y, z) = vector.PopVector();
-        var (dx, dy, dz) = vector.PopVector();
-        var count = ctx.Pop();
-        if (count < 0)
+        if (!TryGetSpaceOffsetContexts(ctx, out var space, out var offset))
         {
+            // Restore the popped operands so reflecting leaves the
+            // stack unchanged.
+            for (var i = counted.Cells.Count - 1; i >= 0; i--)
+                ctx.Push(counted.Cells[i]);
+            ctx.Push(counted.Cells.Count);
+            PushVectorCells(ctx, delta);
+            PushVectorCells(ctx, position);
             ctx.Reflect();
             return;
         }
 
         var (offsetX, offsetY, offsetZ) = offset.StorageOffset;
-        for (var i = 0; i < count; i++)
-            space.SetCell(x + offsetX + dx * i, y + offsetY + dy * i, z + offsetZ + dz * i, ctx.Pop());
+        for (var i = 0; i < counted.Cells.Count; i++)
+            space.SetCell(
+                position.X + offsetX + delta.X * i,
+                position.Y + offsetY + delta.Y * i,
+                position.Z + offsetZ + delta.Z * i,
+                counted.Cells[i]);
     }
 
-    static void ReverseZeroTerminatedString(IFungeExecutionContext ctx)
+    [FingerprintInstruction('Z')]
+    static void ReverseZeroTerminatedString(WholeStack whole, IFungeExecutionContext ctx)
     {
-        if (!TryGetStackContext(ctx, out var stack))
-            return;
-
-        if (stack.StackDepth == 0)
+        var values = whole.Cells.ToList();
+        if (values.Count == 0)
         {
             ctx.Push(0);
             return;
         }
 
-        var values = SnapshotTopStack(ctx, stack.StackDepth);
         if (values[0] != 0)
         {
+            for (var i = values.Count - 1; i >= 0; i--)
+                ctx.Push(values[i]);
             ctx.Reflect();
             return;
         }
@@ -333,6 +304,7 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         var segmentEndExclusive = nextTerminator >= 0 ? nextTerminator : values.Count;
         var segment = values.Take(segmentEndExclusive).ToList();
         var converted = segment.Skip(1).Append(0).Concat(values.Skip(segmentEndExclusive)).ToList();
-        ReplaceTopStack(ctx, stack.StackDepth, converted);
+        for (var i = converted.Count - 1; i >= 0; i--)
+            ctx.Push(converted[i]);
     }
 }

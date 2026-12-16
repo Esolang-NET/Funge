@@ -67,6 +67,41 @@ sealed class CoreOnlyContext : IFungeExecutionContext
     public void Reflect() => Reflected = true;
 }
 
+sealed class VectorOnlyContext : IFungeExecutionContext, IFungeVectorContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; private set; }
+    public int StackDepth => _stack.Count;
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop();
+        var y = Pop();
+        var x = Pop();
+        return (x, y, z);
+    }
+    public void PushVector(int x, int y, int z)
+    {
+        Push(x);
+        Push(y);
+        Push(z);
+    }
+}
+
+sealed class StackOnlyContext : IFungeExecutionContext, IFungeStackContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; private set; }
+    public int StackDepth => _stack.Count;
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+}
+
 public class StackManipulationFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(StackManipulationFingerprint fingerprint, char instruction)
@@ -130,6 +165,7 @@ public class StackManipulationFingerprintTests
         await (await Instruction(fingerprint, 'B'))(context);
 
         await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(PopAll(context)).IsEquivalentTo((int[])[1, 2], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -202,6 +238,7 @@ public class StackManipulationFingerprintTests
         await (await Instruction(fingerprint, 'K'))(context);
 
         await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(PopAll(context)).IsEquivalentTo((int[])[1, 2], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -284,6 +321,7 @@ public class StackManipulationFingerprintTests
         await (await Instruction(fingerprint, 'U'))(context);
 
         await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(PopAll(context)).IsEquivalentTo((int[])[1, 2, 3], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -380,6 +418,97 @@ public class StackManipulationFingerprintTests
         await (await Instruction(fingerprint, 'Z'))(context);
 
         await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(PopAll(context)).IsEquivalentTo((int[])[0, 'a'], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments('G')]
+    [Arguments('W')]
+    public async Task SpaceAccessWithoutSpaceCapability_RestoresOperandsAndReflects(char instruction)
+    {
+        var fingerprint = new StackManipulationFingerprint();
+        var context = new VectorOnlyContext();
+        context.Push(9);
+        if (instruction == 'W')
+            context.Push(30);
+        context.Push(1);
+        context.PushVector(1, 0, 0);
+        context.PushVector(2, 0, 0);
+
+        await (await Instruction(fingerprint, instruction))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(context.PopVector()).IsEqualTo((2, 0, 0));
+        await Assert.That(context.PopVector()).IsEqualTo((1, 0, 0));
+        await Assert.That(context.Pop()).IsEqualTo(1);
+        if (instruction == 'W')
+            await Assert.That(context.Pop()).IsEqualTo(30);
+        await Assert.That(context.Pop()).IsEqualTo(9);
+        await Assert.That(context.StackDepth).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task P_WithoutOutputCapability_RestoresStackAndReflects()
+    {
+        var fingerprint = new StackManipulationFingerprint();
+        var context = new StackOnlyContext();
+        context.Push(1);
+        context.Push(2);
+        context.Push(3);
+
+        await (await Instruction(fingerprint, 'P'))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(context.Pop()).IsEqualTo(3);
+        await Assert.That(context.Pop()).IsEqualTo(2);
+        await Assert.That(context.Pop()).IsEqualTo(1);
+        await Assert.That(context.StackDepth).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments('D')]
+    [Arguments('N')]
+    public async Task OversizedCount_ReflectsAndKeepsBelowCells(char instruction)
+    {
+        var fingerprint = new StackManipulationFingerprint();
+        var context = CreateContext(7, 1_000_001);
+
+        await (await Instruction(fingerprint, instruction))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(PopAll(context)).IsEquivalentTo((int[])[7], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fingerprint = new StackManipulationFingerprint();
+        (char Letter, string Operands, FingerprintEffects Effects)[] expected =
+        [
+            ('B', "Cell,Cell", FingerprintEffects.MayReflect),
+            ('C', "", FingerprintEffects.MayReflect),
+            ('D', "CountedCells", FingerprintEffects.MayReflect),
+            ('G', "Vector,Vector,Cell", FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect),
+            ('K', "Cell,Cell", FingerprintEffects.MayReflect),
+            ('N', "CountedCells", FingerprintEffects.MayReflect),
+            ('P', "WholeStack", FingerprintEffects.Output | FingerprintEffects.MayReflect),
+            ('R', "WholeStack", FingerprintEffects.MayReflect),
+            ('S', "Cell,Cell", FingerprintEffects.None),
+            ('T', "Cell,Cell,Cell", FingerprintEffects.None),
+            ('U', "Cell", FingerprintEffects.MayReflect),
+            ('W', "Vector,Vector,CountedCells", FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect),
+            ('Z', "WholeStack", FingerprintEffects.MayReflect),
+        ];
+
+        await Assert.That(fingerprint.Instructions.Count).IsEqualTo(expected.Length);
+        foreach (var (letter, operands, effects) in expected)
+        {
+            var descriptor = fingerprint.Instructions[letter].Descriptor;
+            await Assert.That(descriptor.IsUnknown).IsFalse();
+            await Assert.That(string.Join(",", descriptor.Operands.Select(static o => o.Kind)))
+                .IsEqualTo(operands);
+            await Assert.That(descriptor.Effects).IsEqualTo(effects);
+        }
     }
 
 }

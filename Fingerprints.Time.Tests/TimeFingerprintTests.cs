@@ -189,4 +189,44 @@ public class TimeFingerprintTests
         await Assert.That(ctx.Reflected).IsTrue();
     }
 
+    [Test]
+    public async Task GetterWithoutIpContext_ReflectsButStillPushesLocalValue()
+    {
+        var fp = new TimeFingerprint();
+        var ctx = new CoreOnlyContext();
+
+        await (await Instruction(fp, 'Y'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(DateTime.Now.Year);
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new TimeFingerprint();
+        (char Letter, FingerprintEffects Effects)[] expected =
+        [
+            ('D', FingerprintEffects.Clock | FingerprintEffects.MayReflect),
+            ('F', FingerprintEffects.Clock | FingerprintEffects.MayReflect),
+            ('G', FingerprintEffects.Mode | FingerprintEffects.MayReflect),
+            ('H', FingerprintEffects.Clock | FingerprintEffects.MayReflect),
+            ('L', FingerprintEffects.Mode | FingerprintEffects.MayReflect),
+            ('M', FingerprintEffects.Clock | FingerprintEffects.MayReflect),
+            ('O', FingerprintEffects.Clock | FingerprintEffects.MayReflect),
+            ('S', FingerprintEffects.Clock | FingerprintEffects.MayReflect),
+            ('W', FingerprintEffects.Clock | FingerprintEffects.MayReflect),
+            ('Y', FingerprintEffects.Clock | FingerprintEffects.MayReflect),
+        ];
+
+        await Assert.That(fp.Instructions.Count).IsEqualTo(expected.Length);
+        foreach (var (letter, effects) in expected)
+        {
+            var descriptor = fp.Instructions[letter].Descriptor;
+            await Assert.That(descriptor.IsUnknown).IsFalse();
+            await Assert.That(descriptor.Operands.Count).IsEqualTo(0);
+            await Assert.That(descriptor.Effects).IsEqualTo(effects);
+        }
+    }
+
 }
