@@ -152,7 +152,7 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         for (var i = 0; i < method.Parameters.Length; i++)
         {
             var parameter = method.Parameters[i];
-            var typeName = parameter.Type.ToDisplayString();
+            var typeName = parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "");
             if (parameter.RefKind != RefKind.None)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -205,7 +205,7 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
             arguments.Add(arg);
         }
 
-        var returnName = method.ReturnType.ToDisplayString();
+        var returnName = method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "");
         if (method.ReturnType.NullableAnnotation == NullableAnnotation.Annotated)
         {
             context.ReportDiagnostic(Diagnostic.Create(
