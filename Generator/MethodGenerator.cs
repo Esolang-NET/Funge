@@ -3,6 +3,7 @@ using Esolang.Generator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using System.Reflection;
 using System.Text;
 using static Esolang.Generator.BindingError;
 
@@ -25,6 +26,50 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
     /// <summary>The source file name used to aggregate generated methods.</summary>
     public const string GeneratedMethodsFileName = "GenerateFungeMethod.g.cs";
+
+    static readonly string GeneratorVersion = NormalizeGeneratorVersion(
+        typeof(MethodGenerator).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+
+    /// <summary>
+    /// The <c>GeneratedCodeAttribute</c> applied to every generated
+    /// declaration (the attribute class, each generated partial
+    /// method and its local functions, the runtime type, its nested
+    /// types and its methods), so coverage and analysis tools can
+    /// include or exclude the emitted code by attribute instead of
+    /// by file name. Members of a generated nested type rely on the
+    /// type-level attribute. The user's partial containing type is
+    /// deliberately not attributed: attributes on partial parts merge
+    /// onto the whole type, which would mark user code as generated
+    /// and duplicate the attribute when several methods are generated
+    /// into the same type. The version comes from this assembly's
+    /// informational version, never a hardcoded literal, so it cannot
+    /// drift from the package version. Fully qualified because the
+    /// generated partial method lands inside the user's namespace,
+    /// where a plain <c>System</c> could be shadowed;
+    /// <c>System.CodeDom.Compiler.GeneratedCodeAttribute</c> is part
+    /// of netstandard2.0 and .NET Framework, so no extra reference is
+    /// needed on supported targets.
+    /// </summary>
+    internal static readonly string GeneratedCodeAttributeSource =
+        $"[{Names.GeneratedCode}(\"Esolang.Funge.Generator\", \"{GeneratorVersion}\")]";
+
+    // Strip SemVer build metadata ("+<commit>"): it changes per build
+    // and would churn the generated source without identifying a
+    // different generator release (the shipped package also sets
+    // IncludeSourceRevisionInInformationalVersion=false, so this is
+    // belt and braces for local builds). A missing informational
+    // version falls back to "0.0.0" rather than failing generation
+    // in the consumer's build.
+    internal static string NormalizeGeneratorVersion(string? informationalVersion)
+    {
+        if (string.IsNullOrWhiteSpace(informationalVersion))
+            return "0.0.0";
+        var trimmed = informationalVersion!.Trim();
+        var plusIndex = trimmed.IndexOf('+');
+        var version = plusIndex > 0 ? trimmed[..plusIndex] : trimmed;
+        return version.Replace("\\", "\\\\").Replace("\"", "\\\"");
+    }
 
     // FullyQualifiedFormat alone drops nullable annotations, which
     // would make the generated partial declaration mismatch a
@@ -68,6 +113,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 namespace {{NameSpaceName}} {
                     [Conditional("COMPILE_TIME_ONLY")]
                     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
+                    {{GeneratedCodeAttributeSource}}
                     internal sealed class {{AttributeName}} : Attribute
                     {
                         /// <summary>
@@ -505,6 +551,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
             sb.AppendLine("{");
         }
         sb.AppendLine($"    // Generated from: {relPath}");
+        sb.Append("    ").AppendLine(GeneratedCodeAttributeSource);
         sb.Append("    ").Append(accessibility).Append(staticMod).Append(asyncMod)
             .Append(" partial ").Append(returnTypeSyntax).Append(' ')
             .Append(symbol.Name).Append(methodTypeParameters).Append('(').Append(paramList).AppendLine(")");
@@ -610,6 +657,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                         sb.AppendLine($$"""
                 return __RunTaskWithPipeWriter();
 
+                {{GeneratedCodeAttributeSource}}
                 async {{Names.Task}} __RunTaskWithPipeWriter()
                 {
                     using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
@@ -637,6 +685,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     sb.AppendLine($$"""
                 return __RunTaskIntWithPipeWriter();
 
+                {{GeneratedCodeAttributeSource}}
                 async {{Names.Task}}<int> __RunTaskIntWithPipeWriter()
                 {
                     using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
@@ -670,6 +719,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 sb.AppendLine($$"""
                 return __RunTaskNullableString();
 
+                {{GeneratedCodeAttributeSource}}
                 async {{Names.Task}}<string?> __RunTaskNullableString()
                     => await {{Names.FungeRuntime}}.RunTaskString(
                         __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
@@ -683,6 +733,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                         sb.AppendLine($$"""
                 return __RunValueTaskWithPipeWriter();
 
+                {{GeneratedCodeAttributeSource}}
                 async {{Names.ValueTask}} __RunValueTaskWithPipeWriter()
                 {
                     using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
@@ -710,6 +761,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     sb.AppendLine($$"""
                 return __RunValueTaskIntWithPipeWriter();
         
+                {{GeneratedCodeAttributeSource}}
                 async {{Names.ValueTask}}<int> __RunValueTaskIntWithPipeWriter()
                 {
                     using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
@@ -741,6 +793,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 sb.AppendLine($$"""
                 return __RunValueTaskNullableString();
 
+                {{GeneratedCodeAttributeSource}}
                 async {{Names.ValueTask}}<string?> __RunValueTaskNullableString()
                     => await {{Names.FungeRuntime}}.RunValueTaskString(
                         __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);

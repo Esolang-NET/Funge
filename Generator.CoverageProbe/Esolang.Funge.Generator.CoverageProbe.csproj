@@ -13,6 +13,9 @@
     references it (net11.0 only, matching the coverage job) and calls
     the generated methods; the coverage gate then measures the
     generated file of this assembly separately from product code.
+    The emitted declarations carry GeneratedCodeAttribute, which the
+    coverage collector does not exclude by default, so the probe
+    stays measured without a coverage settings file.
   -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>

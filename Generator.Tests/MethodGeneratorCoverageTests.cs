@@ -699,6 +699,96 @@ public class MethodGeneratorCoverageTests
         await Assert.That(generated).Contains("// Generated from: outside.b98");
     }
 
+    [Test]
+    [Timeout(Timeout)]
+    public async Task GeneratedDeclarations_CarryGeneratedCodeAttribute(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            using Microsoft.Extensions.Logging;
+            using System.Collections.Generic;
+            using System.IO.Pipelines;
+            using System.Threading.Tasks;
+            namespace TestProject;
+            public static partial class TestClass
+            {
+                public static IEnumerable<IFingerprint> GetFingerprints()
+                    => new IFingerprint[0];
+
+                [GenerateFungeMethod(InlineSource = "@", FingerprintsProvider = "GetFingerprints")]
+                public static partial void RunVoid(ILogger logger);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial string RunString();
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial Task RunTaskPipeWriter(PipeWriter output);
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag, cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        // Several generated methods in one partial type must not
+        // duplicate the attribute on the type or fail to compile.
+        _ = await EmitAsync(comp, cancellationToken);
+
+        var generated = GeneratedText(comp);
+        var informationalVersion = typeof(MethodGenerator).Assembly
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var expectedAttribute =
+            $"[global::System.CodeDom.Compiler.GeneratedCodeAttribute(\"Esolang.Funge.Generator\", \"{MethodGenerator.NormalizeGeneratorVersion(informationalVersion)}\")]";
+        await Assert.That(MethodGenerator.GeneratedCodeAttributeSource).IsEqualTo(expectedAttribute);
+        await Assert.That(generated).Contains(expectedAttribute);
+        await Assert.That(expectedAttribute).DoesNotContain("+");
+
+        var lines = generated.Split('\n').Select(static line => line.Trim()).ToArray();
+        bool Attributed(string declaration)
+            => lines.Zip(lines.Skip(1), static (previous, current) => (previous, current))
+                .Any(pair => pair.current.Contains(declaration, StringComparison.Ordinal)
+                    && pair.previous == expectedAttribute);
+        string[] declarations =
+        [
+            "internal sealed class GenerateFungeMethodAttribute",
+            "public static partial void RunVoid(",
+            "public static partial string RunString()",
+            "async global::System.Threading.Tasks.Task __RunTaskWithPipeWriter()",
+            "static class FungeRuntime",
+            "internal static int RunSync(",
+            "internal static string RunString(",
+            "private static class Log",
+            "private sealed class RuntimeRandomSource",
+            "private sealed class RuntimeStackStack",
+            "private sealed class RuntimeIp",
+            "private class RuntimeFungeExecutionContext",
+            "private sealed class RuntimeFungeInputExecutionContext",
+            "private sealed class RuntimeFungeOutputExecutionContext",
+            "private sealed class RuntimeFungeIoExecutionContext",
+            "private static RuntimeFungeExecutionContext CreateRuntimeFungeExecutionContext(",
+            "private static int RunCore(",
+            "private static int Execute(",
+            "void ExecuteInstruction(",
+            "void NotifyInstructionPointerCloned(",
+        ];
+        foreach (var declaration in declarations)
+            await Assert.That(Attributed(declaration)).IsTrue().Because(declaration);
+        // The user's partial containing type is not attributed:
+        // attributes on partial parts would merge onto user code and
+        // duplicate across generated methods.
+        await Assert.That(Attributed("partial class TestClass")).IsFalse();
+    }
+
+    [Test]
+    public async Task NormalizeGeneratorVersion_StripsBuildMetadata()
+    {
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion(null)).IsEqualTo("0.0.0");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("")).IsEqualTo("0.0.0");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("  ")).IsEqualTo("0.0.0");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("3.2.2")).IsEqualTo("3.2.2");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("3.2.2+abc123")).IsEqualTo("3.2.2");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion(" 3.2.2+abc123 ")).IsEqualTo("3.2.2");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("+abc123")).IsEqualTo("+abc123");
+        await Assert.That(MethodGenerator.NormalizeGeneratorVersion("1.0\"x")).IsEqualTo("1.0\\\"x");
+    }
+
     sealed class TestAnalyzerConfigOptionsProvider(string projectDirectory) : AnalyzerConfigOptionsProvider
     {
         readonly AnalyzerConfigOptions options = new TestAnalyzerConfigOptions(projectDirectory);

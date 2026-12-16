@@ -290,7 +290,17 @@ jobs:
       # ratchet floor. The generator coverage probe assembly is
       # measured separately: it contains the emitted runtime, so its
       # generated sources get their own ratchet floor instead of
-      # being excluded like other generated code.
+      # being excluded like other generated code. The emitted
+      # declarations carry GeneratedCodeAttribute, but
+      # Microsoft.Testing.Extensions.CodeCoverage does not exclude
+      # that attribute by default (verified with 18.8.0: the probe
+      # assembly stays in the report), so no coverage settings file
+      # is needed to keep the probe measured; if a future collector
+      # starts excluding it, the --min-generated-lines floor and the
+      # missing-assembly check fail loudly instead of passing
+      # vacuously. Cobertura reports carry no attribute information,
+      # so check_coverage.py keeps separating generated sources by
+      # file name and assembly.
       #
       # Reports go to the solution-level TestResults directory via an
       # absolute --results-directory. --coverage-output is a file

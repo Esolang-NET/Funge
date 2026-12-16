@@ -14,6 +14,7 @@ The format is based on Keep a Changelog.
 
 ### Changed
 
+- `Esolang.Funge.Generator`: generated declarations (the `GenerateFungeMethodAttribute` class, each generated partial method and its local functions, and the `FungeRuntime` type with its nested types and methods) now carry `[GeneratedCode("Esolang.Funge.Generator", "<version>")]`, with the version taken from the generator assembly's informational version, so coverage and analysis tools can include or exclude the emitted code by attribute instead of by file name. The user's partial containing type is deliberately not attributed, since attributes on partial parts would merge onto user code.
 - CI now enforces 100% product line coverage (union over all test projects on net11.0) with a branch ratchet, reports coverage in the job summary and a single updated PR comment, and measures the generator's emitted runtime separately through `Generator.CoverageProbe`. Deterministic-build PathMap moved from `Directory.Build.props` to `Directory.Build.targets` so implicit Debug builds no longer rewrite PDB source paths and silently break coverage collection.
 
 ## [3.2.2] - 2026-12-15

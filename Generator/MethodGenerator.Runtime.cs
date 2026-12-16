@@ -44,12 +44,14 @@ partial class MethodGenerator
         if ((features & RuntimeFacadeFeatures.RunSync) != 0)
             sb.Append($$"""
                 [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                {{GeneratedCodeAttributeSource}}
                 internal static int RunSync({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                     => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
         """);
         if ((features & RuntimeFacadeFeatures.RunString) != 0)
             sb.Append($$"""
                 [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                {{GeneratedCodeAttributeSource}}
                 internal static string RunString({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                 {
                     using var output = new {{Names.StringWriter}}();
@@ -60,6 +62,7 @@ partial class MethodGenerator
         if ((features & RuntimeFacadeFeatures.RunEnumerable) != 0)
             sb.Append($$"""
                 [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                {{GeneratedCodeAttributeSource}}
                 internal static {{Names.IEnumerable}}<byte> RunEnumerable({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                 {
                     foreach (var b in RunCoreEnumerable(cells, minX, minY, minZ, maxX, maxY, maxZ, input, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}))
@@ -69,6 +72,7 @@ partial class MethodGenerator
         if ((features & RuntimeFacadeFeatures.RunAsyncEnumerable) != 0)
             sb.Append($$"""
                 [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                {{GeneratedCodeAttributeSource}}
                 internal static async {{Names.IAsyncEnumerable}}<byte> RunAsyncEnumerable({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, [{{Names.EnumeratorCancellation}}] {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                 {
                     await foreach (var b in RunCoreAsyncEnumerable(cells, minX, minY, minZ, maxX, maxY, maxZ, input, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}))
@@ -78,18 +82,21 @@ partial class MethodGenerator
         if ((features & RuntimeFacadeFeatures.RunTask) != 0)
             sb.Append($$"""
                 [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                {{GeneratedCodeAttributeSource}}
                 internal static {{Names.Task}} RunTask({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                     => {{Names.Task}}.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct);
         """);
         if ((features & RuntimeFacadeFeatures.RunTaskInt) != 0)
             sb.Append($$"""
                 [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                {{GeneratedCodeAttributeSource}}
                 internal static {{Names.Task}}<int> RunTaskInt({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                     => {{Names.Task}}.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct);
         """);
         if ((features & RuntimeFacadeFeatures.RunTaskString) != 0)
             sb.Append($$"""
                 [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                {{GeneratedCodeAttributeSource}}
                 internal static {{Names.Task}}<string> RunTaskString({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                 {
                     return {{Names.Task}}.Run(() =>
@@ -103,18 +110,21 @@ partial class MethodGenerator
         if ((features & RuntimeFacadeFeatures.RunValueTask) != 0)
             sb.Append($$"""
                 [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                {{GeneratedCodeAttributeSource}}
                 internal static {{Names.ValueTask}} RunValueTask({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                     => new({{Names.Task}}.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct));
         """);
         if ((features & RuntimeFacadeFeatures.RunValueTaskInt) != 0)
             sb.Append($$"""
                 [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                {{GeneratedCodeAttributeSource}}
                 internal static {{Names.ValueTask}}<int> RunValueTaskInt({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                     => new({{Names.Task}}.Run(() => RunCore(cells, minX, minY, minZ, maxX, maxY, maxZ, input, output, hasInput, hasOutput, ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}}), ct));
         """);
         if ((features & RuntimeFacadeFeatures.RunValueTaskString) != 0)
             sb.Append($$"""
                 [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+                {{GeneratedCodeAttributeSource}}
                 internal static {{Names.ValueTask}}<string> RunValueTaskString({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct = default, {{Names.IEnumerable}}<string>? args = null, {{Names.IEnumerable}}<string>? envs = null{{loggingArgument}}{{fingerprintArgument}})
                 {
                     return new {{Names.ValueTask}}<string>({{Names.Task}}.Run(() =>
@@ -169,6 +179,7 @@ partial class MethodGenerator
         """ : "";
 
         var logMessages = runWithLogging ? $$"""
+                {{GeneratedCodeAttributeSource}}
                 private static class Log
                 {
                     private static readonly {{Names.Action}}<{{Names.ILogger}}, int, char, int, int, int, {{Names.Exception}}?> _instructionExecuted =
@@ -252,6 +263,7 @@ partial class MethodGenerator
             fungeTypes.IFungeInputContext is not null ? "global::Esolang.Funge.IFungeInputContext" : null,
             fungeTypes.IFungeOutputContext is not null ? "global::Esolang.Funge.IFungeOutputContext" : null);
         var lifecycleHelpers = fingerprintSupport && fungeTypes.IFungeInstructionPointerLifecycle is not null ? $$"""
+                    {{GeneratedCodeAttributeSource}}
                     void NotifyInstructionPointerCloned(int parentInstructionPointerId, int childInstructionPointerId)
                     {
                         foreach (var __fingerprint in __fingerprintMap.Values)
@@ -259,6 +271,7 @@ partial class MethodGenerator
                                 __lifecycle.OnInstructionPointerCloned(parentInstructionPointerId, childInstructionPointerId);
                     }
 
+                    {{GeneratedCodeAttributeSource}}
                     void NotifyInstructionPointerTerminated(int instructionPointerId)
                     {
                         foreach (var __fingerprint in __fingerprintMap.Values)
@@ -414,6 +427,7 @@ partial class MethodGenerator
             : "                                 if (cell >= 'A' && cell <= 'Z') ip.Delta = (-ip.Delta.X, -ip.Delta.Y, -ip.Delta.Z);";
 
         var runtimeRandomSource = $$"""
+                {{GeneratedCodeAttributeSource}}
                 private sealed class RuntimeRandomSource
                 {
                     private readonly object _sync = new object();
@@ -464,6 +478,7 @@ partial class MethodGenerator
         """;
 
         var runtimeExecutionContext = fingerprintSupport ? $$"""
+                {{GeneratedCodeAttributeSource}}
                 private static RuntimeFungeExecutionContext CreateRuntimeFungeExecutionContext(RuntimeIp ip, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.Action}}<int> writeOutputChar, {{Names.Func}}<int, int, int, int> getCell, {{Names.Action}}<int, int, int, int> setCell, RuntimeRandomSource rng)
                 {
                     if (hasInput && hasOutput)
@@ -475,6 +490,7 @@ partial class MethodGenerator
                     return new RuntimeFungeExecutionContext(ip, getCell, setCell, rng);
                 }
 
+                {{GeneratedCodeAttributeSource}}
                 private class RuntimeFungeExecutionContext{{runtimeExecutionContextInterfaces}}
                 {
                     readonly RuntimeIp _ip;
@@ -534,6 +550,7 @@ partial class MethodGenerator
                     public void Reflect() => _ip.Delta = (-_ip.Delta.X, -_ip.Delta.Y, -_ip.Delta.Z);
                 }
 
+                {{GeneratedCodeAttributeSource}}
                 private sealed class RuntimeFungeInputExecutionContext : RuntimeFungeExecutionContext{{runtimeInputContextSuffix}}
                 {
                     readonly {{Names.TextReader}} _input;
@@ -551,6 +568,7 @@ partial class MethodGenerator
                     }
                 }
 
+                {{GeneratedCodeAttributeSource}}
                 private sealed class RuntimeFungeOutputExecutionContext : RuntimeFungeExecutionContext{{runtimeOutputContextSuffix}}
                 {
                     readonly {{Names.Action}}<int> _writeOutputChar;
@@ -570,6 +588,7 @@ partial class MethodGenerator
                     public {{Names.Task}} WriteIntAsync(int value) => WriteStringAsync(value.ToString());
                 }
 
+                {{GeneratedCodeAttributeSource}}
                 private sealed class RuntimeFungeIoExecutionContext : RuntimeFungeExecutionContext{{runtimeIoContextSuffix}}
                 {
                     readonly {{Names.TextReader}} _input;
@@ -612,11 +631,13 @@ partial class MethodGenerator
         namespace Esolang.Funge.__Generated
         {
             [{{Names.EditorBrowsable}}({{Names.EditorBrowsableState}}.Never)]
+            {{GeneratedCodeAttributeSource}}
             {{toplevelModifiers}} static class FungeRuntime
             {
         {{BuildRuntimeFacadeMethods(features)}}
         {{logMessages}}
         {{runtimeRandomSource}}
+                {{GeneratedCodeAttributeSource}}
                 private sealed class RuntimeStackStack
                 {
                     private readonly {{Names.LinkedList}}<{{Names.LinkedList}}<int>> _stacks = new {{Names.LinkedList}}<{{Names.LinkedList}}<int>>();
@@ -682,6 +703,7 @@ partial class MethodGenerator
                     internal RuntimeStackStack Clone() => new RuntimeStackStack(_stacks, InvertMode, QueueMode);
                 }
 
+                {{GeneratedCodeAttributeSource}}
                 private sealed class RuntimeIp
                 {
                     internal RuntimeIp(int id) { Id = id; Delta = (1, 0, 0); StackStack = new RuntimeStackStack(); }
@@ -712,11 +734,13 @@ partial class MethodGenerator
                     }
                 }
 
+                {{GeneratedCodeAttributeSource}}
                 private static int RunCore({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, {{Names.TextWriter}} output, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct, {{Names.IEnumerable}}<string>? args, {{Names.IEnumerable}}<string>? envs{{loggingArgument}}{{fingerprintArgument}})
                 {
                     return Execute(cells, minX, minY, minZ, maxX, maxY, maxZ, input, hasInput, hasOutput, (v) => output.Write(v.ToString()), (c) => output.Write((char)c), ct, args, envs{{withLoggingArgument}}{{withFingerprintArgument}});
                 }
 
+                {{GeneratedCodeAttributeSource}}
                 private static {{Names.IEnumerable}}<byte> RunCoreEnumerable({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.CancellationToken}} ct, {{Names.IEnumerable}}<string>? args, {{Names.IEnumerable}}<string>? envs{{loggingArgument}}{{fingerprintArgument}})
                 {
                     var output = new {{Names.List}}<byte>();
@@ -724,6 +748,7 @@ partial class MethodGenerator
                     return output;
                 }
 
+                {{GeneratedCodeAttributeSource}}
                 private static async {{Names.IAsyncEnumerable}}<byte> RunCoreAsyncEnumerable({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, [{{Names.EnumeratorCancellation}}] {{Names.CancellationToken}} ct, {{Names.IEnumerable}}<string>? args, {{Names.IEnumerable}}<string>? envs{{loggingArgument}}{{fingerprintArgument}})
                 {
                     var buffer = new {{Names.ConcurrentQueue}}<byte>();
@@ -743,6 +768,7 @@ partial class MethodGenerator
                     await tcs.Task;
                 }
 
+                {{GeneratedCodeAttributeSource}}
                 private static int Execute({{Names.Dictionary}}<(int, int, int), int> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, {{Names.TextReader}} input, bool hasInput, bool hasOutput, {{Names.Action}}<int> writeOutputInt, {{Names.Action}}<int> writeOutputChar, {{Names.CancellationToken}} ct, {{Names.IEnumerable}}<string>? args, {{Names.IEnumerable}}<string>? envs{{loggingArgument}}{{fingerprintArgument}})
                 {
         {{loggingCasts}}
@@ -759,8 +785,10 @@ partial class MethodGenerator
 
                     bool quit = false;
 
+                    {{GeneratedCodeAttributeSource}}
                     int GetCell(int x, int y, int z) => cells.TryGetValue((x, y, z), out var value) ? value : ' ';
 
+                    {{GeneratedCodeAttributeSource}}
                     void SetCell(int x, int y, int z, int value)
                     {
                         if (value == ' ')
@@ -769,6 +797,7 @@ partial class MethodGenerator
                             cells[(x, y, z)] = value;
                     }
 
+                    {{GeneratedCodeAttributeSource}}
                     (int X, int Y, int Z) Advance((int X, int Y, int Z) pos, (int X, int Y, int Z) delta)
                     {
                         int nx = pos.X + delta.X, ny = pos.Y + delta.Y, nz = pos.Z + delta.Z;
@@ -779,17 +808,20 @@ partial class MethodGenerator
                         return (nx, ny, nz);
                     }
 
+                    {{GeneratedCodeAttributeSource}}
                     (int X, int Y, int Z) PopVector(RuntimeStackStack stack)
                     {
                         int z = stack.Pop(), y = stack.Pop(), x = stack.Pop();
                         return (x, y, z);
                     }
 
+                    {{GeneratedCodeAttributeSource}}
                     void PushVector(RuntimeStackStack stack, (int X, int Y, int Z) v)
                     {
                         stack.Push(v.X); stack.Push(v.Y); stack.Push(v.Z);
                     }
 
+                    {{GeneratedCodeAttributeSource}}
                     bool TryPopZeroTerminatedString(RuntimeStackStack stack, out string result)
                     {
                         var chars = new {{Names.List}}<char>();
@@ -802,6 +834,7 @@ partial class MethodGenerator
                         }
                     }
 
+                    {{GeneratedCodeAttributeSource}}
                     void PushSysInfo(RuntimeIp ip, int ipCount, int c)
                     {
                         var items = new {{Names.List}}<int>();
@@ -862,6 +895,7 @@ partial class MethodGenerator
                         }
                     }
 
+                    {{GeneratedCodeAttributeSource}}
                     bool TryInputFile((int X, int Y, int Z) leastPoint, string fileName, bool binaryMode, out (int X, int Y, int Z) size)
                     {
                         size = (0, 0, 0);
@@ -888,6 +922,7 @@ partial class MethodGenerator
                         return true;
                     }
 
+                    {{GeneratedCodeAttributeSource}}
                     bool TryOutputFile((int X, int Y, int Z) leastPoint, (int X, int Y, int Z) size, string fileName, bool linearText)
                     {
                         int sx = {{Names.Math}}.Max(0, size.X), sy = {{Names.Math}}.Max(0, size.Y), sz = {{Names.Math}}.Max(0, size.Z);
@@ -918,6 +953,7 @@ partial class MethodGenerator
                         }
                     }
 
+                    {{GeneratedCodeAttributeSource}}
                     int ExecuteSystemCommand(string command)
                     {
                         try
@@ -964,6 +1000,7 @@ partial class MethodGenerator
                     }
 
                     var ips = new {{Names.LinkedList}}<RuntimeIp>();
+                    {{GeneratedCodeAttributeSource}}
                     void ExecuteInstruction(RuntimeIp ip, {{Names.LinkedListNode}}<RuntimeIp> ipNode, ref bool suppressAdvance, int? overrideCell)
                     {
                         int cell = overrideCell ?? GetCell(ip.Position.X, ip.Position.Y, ip.Position.Z);

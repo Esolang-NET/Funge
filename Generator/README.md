@@ -141,6 +141,10 @@ public partial class MyPrograms(ILogger<MyPrograms> logger)
 }
 ```
 
+## Generated code
+
+Generated declarations (the `GenerateFungeMethodAttribute` class, each generated partial method, and the `FungeRuntime` type with its nested types and methods) carry `[GeneratedCode("Esolang.Funge.Generator", "<version>")]`, where the version is the generator package version. Coverage and analysis tools that filter by attribute can therefore include or exclude the emitted code without relying on file-name patterns. Your partial containing type is not attributed.
+
 ## Diagnostics
 
 | ID | Severity | Description |

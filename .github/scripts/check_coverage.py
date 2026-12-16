@@ -8,8 +8,11 @@ projects), so the gate is evaluated on the line-level union of all
 reports rather than per project.
 
 Generated sources (*.g.cs / *.generated.cs, anything under obj/) are
-excluded from the product totals. The one exception is an assembly
-named with --generated-assembly (the generator coverage probe, whose
+excluded from the product totals. The generator's emitted declarations
+carry GeneratedCodeAttribute for collector/tool-level filtering, but
+cobertura reports contain no attribute information, so this script
+keeps separating generated sources by file name and assembly. The
+one exception is an assembly named with --generated-assembly (the generator coverage probe, whose
 whole point is the emitted runtime compiled into it): its generated
 sources are measured separately, as a union over physical source
 lines, against --min-generated-line. An empty union, or a required
