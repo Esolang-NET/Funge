@@ -170,6 +170,9 @@ public class FingerprintDescriptorTests
             await Assert.That(definition.Descriptor.Effects).IsEqualTo(FingerprintEffects.All);
             await Assert.That(definition.Descriptor.MayWaitForInput).IsTrue();
         }
+        var ctx = new CountingContext();
+        await instructions['B'].Handler(ctx);
+        await Assert.That(ctx.Stack).IsEquivalentTo([2]);
     }
 
     [Test]
