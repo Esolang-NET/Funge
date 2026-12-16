@@ -196,6 +196,7 @@ jobs:
               <Nullable>enable</Nullable>
               <ImplicitUsings>enable</ImplicitUsings>
               <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+              <IsPackable>false</IsPackable>
             </PropertyGroup>
             <ItemGroup>
               <PackageReference Include="Esolang.Funge.Generator" Version="${pkg_version}" PrivateAssets="all" />
@@ -250,6 +251,7 @@ jobs:
             ! -path "./Interpreter/*" \
             ! -path "./Interpreter.Mcp/*" \
             ! -path "./samples/*" \
+            ! -path "./.artifacts/*" \
             ! -path "./Generator.CoverageProbe/*" | sort)
 
       - uses: actions/upload-artifact@v7
