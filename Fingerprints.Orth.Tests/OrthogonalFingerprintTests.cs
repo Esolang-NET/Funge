@@ -238,4 +238,96 @@ public class OrthogonalFingerprintTests
         await Assert.That(ctx.Reflected).IsTrue();
     }
 
+
+    static async Task AssertDescriptor(
+        IFingerprint fingerprint,
+        char letter,
+        FingerprintEffects effects,
+        params FingerprintOperandKind[] operands)
+    {
+        var descriptor = fingerprint.Instructions[letter].Descriptor;
+        await Assert.That(descriptor.IsUnknown).IsFalse();
+        await Assert.That(descriptor.Effects).IsEqualTo(effects);
+        await Assert.That(string.Join(",", descriptor.Operands.Select(static o => o.Kind)))
+            .IsEqualTo(string.Join(",", operands));
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new OrthogonalFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(11);
+        foreach (var letter in "AEO")
+            await AssertDescriptor(fp, letter, FingerprintEffects.None,
+                FingerprintOperandKind.Cell, FingerprintOperandKind.Cell);
+        await AssertDescriptor(fp, 'G',
+            FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect,
+            FingerprintOperandKind.Cell, FingerprintOperandKind.Cell);
+        await AssertDescriptor(fp, 'P',
+            FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+            FingerprintOperandKind.Cell, FingerprintOperandKind.Cell, FingerprintOperandKind.Cell);
+        await AssertDescriptor(fp, 'S',
+            FingerprintEffects.Output | FingerprintEffects.MayReflect,
+            FingerprintOperandKind.String0);
+        foreach (var letter in "VWXYZ")
+            await AssertDescriptor(fp, letter,
+                FingerprintEffects.IpControl | FingerprintEffects.MayReflect,
+                FingerprintOperandKind.Cell);
+    }
+
+    [Test]
+    public async Task MissingCapability_LeavesStackUntouched()
+    {
+        var fp = new OrthogonalFingerprint();
+
+        var get = new BasicContext();
+        get.Push(7); get.Push(3); get.Push(4); // y, x on top
+        await (await Instruction(fp, 'G'))(get);
+        await Assert.That(get.Reflected).IsTrue();
+        await Assert.That(get.Pop()).IsEqualTo(4);
+        await Assert.That(get.Pop()).IsEqualTo(3);
+        await Assert.That(get.Pop()).IsEqualTo(7);
+
+        var put = new BasicContext();
+        put.Push(7); put.Push(3); put.Push(4); put.Push(9); // value on top
+        await (await Instruction(fp, 'P'))(put);
+        await Assert.That(put.Reflected).IsTrue();
+        await Assert.That(put.Pop()).IsEqualTo(9);
+        await Assert.That(put.Pop()).IsEqualTo(4);
+        await Assert.That(put.Pop()).IsEqualTo(3);
+        await Assert.That(put.Pop()).IsEqualTo(7);
+
+        var write = new BasicContext();
+        write.Push(7); write.Push(0); write.Push('A');
+        await (await Instruction(fp, 'S'))(write);
+        await Assert.That(write.Reflected).IsTrue();
+        await Assert.That(write.Pop()).IsEqualTo('A');
+        await Assert.That(write.Pop()).IsEqualTo(0);
+        await Assert.That(write.Pop()).IsEqualTo(7);
+
+        foreach (var letter in "VWXYZ")
+        {
+            var ctx = new BasicContext();
+            ctx.Push(7); ctx.Push(3);
+            await (await Instruction(fp, letter))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+            await Assert.That(ctx.Pop()).IsEqualTo(3);
+            await Assert.That(ctx.Pop()).IsEqualTo(7);
+        }
+    }
+
+    [Test]
+    [Arguments('W')]
+    [Arguments('Y')]
+    public async Task OneDimensionalSpace_LeavesStackUntouched(char instruction)
+    {
+        var fp = new OrthogonalFingerprint();
+        var ctx = new TestContext { Dimensions = 1 };
+        ctx.Push(7);
+        ctx.Push(3);
+        await (await Instruction(fp, instruction))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(3);
+        await Assert.That(ctx.Pop()).IsEqualTo(7);
+    }
 }

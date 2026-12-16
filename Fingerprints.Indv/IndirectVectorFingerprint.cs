@@ -13,35 +13,24 @@ public sealed partial class IndirectVectorFingerprint(string? name = null) : IFi
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('G', GetNumber)
-            .Add('P', PutNumber)
-            .Add('V', GetVector)
-            .Add('W', PutVector)
-            .BuildInstructions();
-
+    // The generated adapter has already verified the vector capability
+    // (reflecting without popping when it is missing) and popped the
+    // declared operands. The space/offset checks preceded every pop
+    // before migration, so callers restore the operands when this
+    // returns false, leaving the stack unchanged while reflecting.
     static bool TryGetRequiredContexts(
         IFungeExecutionContext ctx,
-        out IFungeVectorContext vector,
         out IFungeSpaceContext space,
         out IFungeStorageOffsetContext offset)
     {
-        if (ctx is not IFungeVectorContext foundVector
-            || ctx is not IFungeSpaceContext foundSpace
+        if (ctx is not IFungeSpaceContext foundSpace
             || ctx is not IFungeStorageOffsetContext foundOffset)
         {
-            vector = null!;
             space = null!;
             offset = null!;
-            ctx.Reflect();
             return false;
         }
 
-        vector = foundVector;
         space = foundSpace;
         offset = foundOffset;
         return true;
@@ -87,51 +76,75 @@ public sealed partial class IndirectVectorFingerprint(string? name = null) : IFi
     }
 
     static (int X, int Y, int Z) ResolveIndirectTarget(
-        IFungeVectorContext vector,
+        VectorOperand pointer,
         IFungeSpaceContext space,
         IFungeStorageOffsetContext offset)
     {
-        var pointer = vector.PopVector();
-        var pointerOrigin = Add(pointer, offset.StorageOffset);
+        var pointerOrigin = Add((pointer.X, pointer.Y, pointer.Z), offset.StorageOffset);
         var target = ReadStoredVector(space, pointerOrigin);
         return Add(target, offset.StorageOffset);
     }
 
-    static void GetNumber(IFungeExecutionContext ctx)
+    static void RestorePointer(IFungeExecutionContext ctx, VectorOperand pointer)
     {
-        if (!TryGetRequiredContexts(ctx, out var vector, out var space, out var offset))
-            return;
+        ((IFungeVectorContext)ctx).PushVector(pointer.X, pointer.Y, pointer.Z);
+        ctx.Reflect();
+    }
 
-        var (targetX, targetY, targetZ) = ResolveIndirectTarget(vector, space, offset);
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead)]
+    static void GetNumber(VectorOperand pointer, IFungeExecutionContext ctx)
+    {
+        if (!TryGetRequiredContexts(ctx, out var space, out var offset))
+        {
+            RestorePointer(ctx, pointer);
+            return;
+        }
+
+        var (targetX, targetY, targetZ) = ResolveIndirectTarget(pointer, space, offset);
         ctx.Push(space.GetCell(targetX, targetY, targetZ));
     }
 
-    static void PutNumber(IFungeExecutionContext ctx)
+    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite)]
+    static void PutNumber(VectorOperand pointer, int value, IFungeExecutionContext ctx)
     {
-        if (!TryGetRequiredContexts(ctx, out var vector, out var space, out var offset))
+        if (!TryGetRequiredContexts(ctx, out var space, out var offset))
+        {
+            ctx.Push(value);
+            ((IFungeVectorContext)ctx).PushVector(pointer.X, pointer.Y, pointer.Z);
+            ctx.Reflect();
             return;
+        }
 
-        var (targetX, targetY, targetZ) = ResolveIndirectTarget(vector, space, offset);
-        var value = ctx.Pop();
+        var (targetX, targetY, targetZ) = ResolveIndirectTarget(pointer, space, offset);
         space.SetCell(targetX, targetY, targetZ, value);
     }
 
-    static void GetVector(IFungeExecutionContext ctx)
+    [FingerprintInstruction('V', Effects = FingerprintEffects.SpaceRead)]
+    static void GetVector(VectorOperand pointer, IFungeExecutionContext ctx)
     {
-        if (!TryGetRequiredContexts(ctx, out var vector, out var space, out var offset))
+        if (!TryGetRequiredContexts(ctx, out var space, out var offset))
+        {
+            RestorePointer(ctx, pointer);
             return;
+        }
 
-        var (x, y, z) = ReadStoredVector(space, ResolveIndirectTarget(vector, space, offset));
-        vector.PushVector(x, y, z);
+        var (x, y, z) = ReadStoredVector(space, ResolveIndirectTarget(pointer, space, offset));
+        ((IFungeVectorContext)ctx).PushVector(x, y, z);
     }
 
-    static void PutVector(IFungeExecutionContext ctx)
+    [FingerprintInstruction('W', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite)]
+    static void PutVector(VectorOperand pointer, VectorOperand value, IFungeExecutionContext ctx)
     {
-        if (!TryGetRequiredContexts(ctx, out var vector, out var space, out var offset))
+        if (!TryGetRequiredContexts(ctx, out var space, out var offset))
+        {
+            var vector = (IFungeVectorContext)ctx;
+            vector.PushVector(value.X, value.Y, value.Z);
+            vector.PushVector(pointer.X, pointer.Y, pointer.Z);
+            ctx.Reflect();
             return;
+        }
 
-        var target = ResolveIndirectTarget(vector, space, offset);
-        var value = vector.PopVector();
-        WriteStoredVector(space, target, value);
+        var target = ResolveIndirectTarget(pointer, space, offset);
+        WriteStoredVector(space, target, (value.X, value.Y, value.Z));
     }
 }

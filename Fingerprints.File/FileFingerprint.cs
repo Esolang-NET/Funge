@@ -61,57 +61,11 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('C', CloseFile)
-            .Add('D', DeleteFile)
-            .Add('G', GetString)
-            .Add('L', GetLocation)
-            .Add('O', OpenFile)
-            .Add('P', PutString)
-            .Add('R', ReadBytes)
-            .Add('S', Seek)
-            .Add('W', WriteBytes)
-            .BuildInstructions();
-
-    static string Pop0gnirts(IFungeExecutionContext ctx)
-    {
-        var sb = new System.Text.StringBuilder();
-        int c;
-        while ((c = ctx.Pop()) != 0)
-            sb.Insert(0, (char)c);
-        return sb.ToString();
-    }
-
     static void Push0gnirts(IFungeExecutionContext ctx, string value)
     {
         ctx.Push(0);
         for (var i = 0; i < value.Length; i++)
             ctx.Push(value[i]);
-    }
-
-    static bool TryGetBufferOrigin(
-        IFungeExecutionContext ctx,
-        out int x,
-        out int y,
-        out int z)
-    {
-        if (ctx is not IFungeVectorContext vector || ctx is not IFungeStorageOffsetContext offset)
-        {
-            x = y = z = 0;
-            ctx.Reflect();
-            return false;
-        }
-
-        var (vx, vy, vz) = vector.PopVector();
-        var (ox, oy, oz) = offset.StorageOffset;
-        x = vx + ox;
-        y = vy + oy;
-        z = vz + oz;
-        return true;
     }
 
     static bool TryGetSpaceContext(IFungeExecutionContext ctx, out IFungeSpaceContext space)
@@ -217,26 +171,19 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    static bool TryGetInstructionPointerId(IFungeExecutionContext ctx, out int instructionPointerId)
-    {
-        if (ctx is not IFungeInstructionPointerContext instructionPointer)
-        {
-            instructionPointerId = 0;
-            ctx.Reflect();
-            return false;
-        }
-
-        instructionPointerId = instructionPointer.InstructionPointerId;
-        return true;
-    }
-
+    // Does not reflect on a missing instruction-pointer capability: the
+    // generated adapter has already popped the declared operands, while
+    // the pre-migration handlers checked the capability before popping,
+    // so callers push their operands back before reflecting.
     bool TryGetInstructionPointerState(IFungeExecutionContext ctx, out InstructionPointerFileState state)
     {
-        if (!TryGetInstructionPointerId(ctx, out var instructionPointerId))
+        if (ctx is not IFungeInstructionPointerContext instructionPointer)
         {
             state = null!;
             return false;
         }
+
+        var instructionPointerId = instructionPointer.InstructionPointerId;
 
         if (!_statesByInstructionPointer.TryGetValue(instructionPointerId, out var existingState))
         {
@@ -251,20 +198,37 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         return true;
     }
 
-    void OpenFile(IFungeExecutionContext ctx)
+    // The buffer vector is declared as three cells (z, y, x in pop
+    // order), not VectorOperand: the adapter checks the vector
+    // capability before popping anything, while the pre-migration
+    // handler popped the filename and flags first and only then checked
+    // capabilities, leaving the vector on the stack when reflecting.
+    // Declaring the cells keeps that stack state reproducible by
+    // pushing the vector cells back on the reflect paths below.
+    [FingerprintInstruction('O', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    void OpenFile(string filename, int flags, int bufferZ, int bufferY, int bufferX, IFungeExecutionContext ctx)
     {
-        var filename = Pop0gnirts(ctx);
-        var flags = ctx.Pop();
-        if (!TryGetInstructionPointerState(ctx, out var state))
+        if (!TryGetInstructionPointerState(ctx, out var state)
+            || ctx is not IFungeVectorContext
+            || ctx is not IFungeStorageOffsetContext offset)
+        {
+            ctx.Push(bufferX);
+            ctx.Push(bufferY);
+            ctx.Push(bufferZ);
+            ctx.Reflect();
             return;
-        if (!TryGetBufferOrigin(ctx, out var bufferX, out var bufferY, out var bufferZ))
-            return;
+        }
+
+        var (offsetX, offsetY, offsetZ) = offset.StorageOffset;
+        var originX = bufferX + offsetX;
+        var originY = bufferY + offsetY;
+        var originZ = bufferZ + offsetZ;
 
         try
         {
             var stream = CreateStream(filename, flags, out var appendOnWrite);
             var handle = state.NextHandle++;
-            state.Handles[handle] = new FileHandle(filename, stream, flags, bufferX, bufferY, bufferZ, appendOnWrite);
+            state.Handles[handle] = new FileHandle(filename, stream, flags, originX, originY, originZ, appendOnWrite);
             ctx.Push(handle);
         }
         catch (Exception ex) when (IsRecoverableFileException(ex) || ex is ArgumentOutOfRangeException)
@@ -273,12 +237,16 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    void CloseFile(IFungeExecutionContext ctx)
+    [FingerprintInstruction('C', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    void CloseFile(int handle, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
+        {
+            ctx.Push(handle);
+            ctx.Reflect();
             return;
+        }
 
-        var handle = ctx.Pop();
         if (!state.Handles.TryGetValue(handle, out var fileHandle))
         {
             ctx.Reflect();
@@ -296,10 +264,14 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
+    [FingerprintInstruction('G', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
     void GetString(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
+        {
+            ctx.Reflect();
             return;
+        }
 
         var handle = ctx.Peek();
         if (!state.Handles.TryGetValue(handle, out var fileHandle) || !fileHandle.Stream.CanRead)
@@ -318,10 +290,14 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         ctx.Push(bytes.Length);
     }
 
+    [FingerprintInstruction('L', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
     void GetLocation(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
+        {
+            ctx.Reflect();
             return;
+        }
 
         var handle = ctx.Peek();
         if (!state.Handles.TryGetValue(handle, out var fileHandle) || !fileHandle.Stream.CanSeek)
@@ -340,12 +316,16 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    void PutString(IFungeExecutionContext ctx)
+    [FingerprintInstruction('P', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    void PutString(string value, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
+        {
+            Push0gnirts(ctx, value);
+            ctx.Reflect();
             return;
+        }
 
-        var value = Pop0gnirts(ctx);
         var handle = ctx.Peek();
         if (!state.Handles.TryGetValue(handle, out var fileHandle) || !fileHandle.Stream.CanWrite)
         {
@@ -365,9 +345,9 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    static void DeleteFile(IFungeExecutionContext ctx)
+    [FingerprintInstruction('D', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    static void DeleteFile(string filename, IFungeExecutionContext ctx)
     {
-        var filename = Pop0gnirts(ctx);
         try
         {
             if (!System.IO.File.Exists(filename))
@@ -384,12 +364,16 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    void ReadBytes(IFungeExecutionContext ctx)
+    [FingerprintInstruction('R', Effects = FingerprintEffects.FileSystem | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    void ReadBytes(int count, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
+        {
+            ctx.Push(count);
+            ctx.Reflect();
             return;
+        }
 
-        var count = ctx.Pop();
         var handle = ctx.Peek();
         if (count <= 0 || !state.Handles.TryGetValue(handle, out var fileHandle) || !fileHandle.Stream.CanRead)
         {
@@ -415,13 +399,17 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    void Seek(IFungeExecutionContext ctx)
+    [FingerprintInstruction('S', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    void Seek(int offset, int mode, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
+        {
+            ctx.Push(mode);
+            ctx.Push(offset);
+            ctx.Reflect();
             return;
+        }
 
-        var offset = ctx.Pop();
-        var mode = ctx.Pop();
         var handle = ctx.Peek();
         if (!state.Handles.TryGetValue(handle, out var fileHandle) || !fileHandle.Stream.CanSeek)
         {
@@ -446,12 +434,16 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    void WriteBytes(IFungeExecutionContext ctx)
+    [FingerprintInstruction('W', Effects = FingerprintEffects.FileSystem | FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    void WriteBytes(int count, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
+        {
+            ctx.Push(count);
+            ctx.Reflect();
             return;
+        }
 
-        var count = ctx.Pop();
         var handle = ctx.Peek();
         if (count <= 0 || !state.Handles.TryGetValue(handle, out var fileHandle) || !fileHandle.Stream.CanWrite)
         {

@@ -13,165 +13,153 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
+    // Capability checks below run after the adapter popped the declared
+    // operands; when a check fails, the operands are pushed back before
+    // reflecting so the stack is left exactly as it was.
 
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', BitwiseAnd)
-            .Add('E', BitwiseXor)
-            .Add('G', GetCell)
-            .Add('O', BitwiseOr)
-            .Add('P', PutCell)
-            .Add('S', WriteString)
-            .Add('V', SetDeltaX)
-            .Add('W', SetDeltaY)
-            .Add('X', SetPositionX)
-            .Add('Y', SetPositionY)
-            .Add('Z', SkipIfZero)
-            .BuildInstructions();
+    [FingerprintInstruction('A')]
+    static int BitwiseAnd(int b, int a) => a & b;
 
-    static void BitwiseAnd(IFungeExecutionContext ctx)
-    {
-        var b = ctx.Pop();
-        var a = ctx.Pop();
-        ctx.Push(a & b);
-    }
+    [FingerprintInstruction('E')]
+    static int BitwiseXor(int b, int a) => a ^ b;
 
-    static void BitwiseXor(IFungeExecutionContext ctx)
-    {
-        var b = ctx.Pop();
-        var a = ctx.Pop();
-        ctx.Push(a ^ b);
-    }
-
-    static void BitwiseOr(IFungeExecutionContext ctx)
-    {
-        var b = ctx.Pop();
-        var a = ctx.Pop();
-        ctx.Push(a | b);
-    }
-
-    static void GetCell(IFungeExecutionContext ctx)
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    static void GetCell(int x, int y, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeSpaceContext space)
         {
+            ctx.Push(y);
+            ctx.Push(x);
             ctx.Reflect();
             return;
         }
 
-        var x = ctx.Pop();
-        var y = ctx.Pop();
         ctx.Push(space.GetCell(x, y, 0));
     }
 
-    static void PutCell(IFungeExecutionContext ctx)
+    [FingerprintInstruction('O')]
+    static int BitwiseOr(int b, int a) => a | b;
+
+    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void PutCell(int value, int x, int y, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeSpaceContext space)
         {
+            ctx.Push(y);
+            ctx.Push(x);
+            ctx.Push(value);
             ctx.Reflect();
             return;
         }
 
-        var value = ctx.Pop();
-        var x = ctx.Pop();
-        var y = ctx.Pop();
         space.SetCell(x, y, 0, value);
     }
 
-    static async ValueTask WriteString(IFungeExecutionContext ctx)
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    static async ValueTask WriteString(string value, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
         {
+            Push0gnirts(ctx, value);
             ctx.Reflect();
             return;
         }
 
-        var chars = new List<char>();
-        int c;
-        while ((c = ctx.Pop()) != 0)
-            chars.Insert(0, (char)c);
-        await output.WriteStringAsync(new string([.. chars]));
+        await output.WriteStringAsync(value);
     }
 
-    static void SetDeltaX(IFungeExecutionContext ctx)
+    [FingerprintInstruction('V', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    static void SetDeltaX(int dx, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
         {
+            ctx.Push(dx);
             ctx.Reflect();
             return;
         }
 
-        var dx = ctx.Pop();
         var (_, dy, dz) = pos.Delta;
         pos.Delta = (dx, dy, dz);
     }
 
-    static void SetDeltaY(IFungeExecutionContext ctx)
+    [FingerprintInstruction('W', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    static void SetDeltaY(int dy, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
         {
+            ctx.Push(dy);
             ctx.Reflect();
             return;
         }
 
         if (ctx is IFungeSpaceContext space && space.Dimensions < 2)
         {
+            ctx.Push(dy);
             ctx.Reflect();
             return;
         }
 
-        var dy = ctx.Pop();
         var (dx, _, dz) = pos.Delta;
         pos.Delta = (dx, dy, dz);
     }
 
-    static void SetPositionX(IFungeExecutionContext ctx)
+    [FingerprintInstruction('X', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    static void SetPositionX(int x, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
         {
+            ctx.Push(x);
             ctx.Reflect();
             return;
         }
 
-        var x = ctx.Pop();
         var (_, py, pz) = pos.Position;
         pos.Position = (x, py, pz);
     }
 
-    static void SetPositionY(IFungeExecutionContext ctx)
+    [FingerprintInstruction('Y', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    static void SetPositionY(int y, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
         {
+            ctx.Push(y);
             ctx.Reflect();
             return;
         }
 
         if (ctx is IFungeSpaceContext space && space.Dimensions < 2)
         {
+            ctx.Push(y);
             ctx.Reflect();
             return;
         }
 
-        var y = ctx.Pop();
         var (px, _, pz) = pos.Position;
         pos.Position = (px, y, pz);
     }
 
-    static void SkipIfZero(IFungeExecutionContext ctx)
+    [FingerprintInstruction('Z', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    static void SkipIfZero(int a, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
         {
+            ctx.Push(a);
             ctx.Reflect();
             return;
         }
 
-        var a = ctx.Pop();
         if (a == 0)
         {
             var (px, py, pz) = pos.Position;
             var (dx, dy, dz) = pos.Delta;
             pos.Position = (px + dx, py + dy, pz + dz);
         }
+    }
+
+    static void Push0gnirts(IFungeExecutionContext ctx, string value)
+    {
+        ctx.Push(0);
+        for (var i = 0; i < value.Length; i++)
+            ctx.Push(value[i]);
     }
 }

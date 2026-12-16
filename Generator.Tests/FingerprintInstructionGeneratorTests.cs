@@ -239,4 +239,45 @@ public class FingerprintInstructionGeneratorTests
             """);
         await Assert.That(diagnostics.Any(static d => d.Id == "FG0017")).IsTrue();
     }
+
+    [Test]
+    public async Task StaticFileAndStructContainingTypes_ReportFG0015()
+    {
+        foreach (var source in new[]
+        {
+            """
+            using Esolang.Funge;
+            namespace Sample;
+            public static partial class StaticFingerprint
+            {
+                [FingerprintInstruction('A')]
+                static void One() { }
+            }
+            """,
+            """
+            using Esolang.Funge;
+            namespace Sample;
+            file sealed partial class FileFingerprint : IFingerprint
+            {
+                public int Handprint => 0;
+                [FingerprintInstruction('A')]
+                static void One() { }
+            }
+            """,
+            """
+            using Esolang.Funge;
+            namespace Sample;
+            public partial struct StructFingerprint : IFingerprint
+            {
+                public int Handprint => 0;
+                [FingerprintInstruction('A')]
+                static void One() { }
+            }
+            """,
+        })
+        {
+            var (_, diagnostics) = Run(source);
+            await Assert.That(diagnostics.Any(static d => d.Id == "FG0015")).IsTrue();
+        }
+    }
 }

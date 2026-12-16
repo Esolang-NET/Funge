@@ -170,4 +170,48 @@ public class RandomFingerprintTests
         await Assert.That(ctx.Reflected).IsTrue();
     }
 
+
+    static async Task AssertDescriptor(
+        IFingerprint fingerprint,
+        char letter,
+        FingerprintEffects effects,
+        params FingerprintOperandKind[] operands)
+    {
+        var descriptor = fingerprint.Instructions[letter].Descriptor;
+        await Assert.That(descriptor.IsUnknown).IsFalse();
+        await Assert.That(descriptor.Effects).IsEqualTo(effects);
+        await Assert.That(string.Join(",", descriptor.Operands.Select(static o => o.Kind)))
+            .IsEqualTo(string.Join(",", operands));
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new RandomFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(5);
+        await AssertDescriptor(fp, 'I',
+            FingerprintEffects.Random | FingerprintEffects.MayReflect, FingerprintOperandKind.Cell);
+        await AssertDescriptor(fp, 'M', FingerprintEffects.None);
+        await AssertDescriptor(fp, 'R',
+            FingerprintEffects.Random | FingerprintEffects.MayReflect);
+        await AssertDescriptor(fp, 'S',
+            FingerprintEffects.Random | FingerprintEffects.MayReflect, FingerprintOperandKind.Cell);
+        await AssertDescriptor(fp, 'T',
+            FingerprintEffects.Random | FingerprintEffects.Clock | FingerprintEffects.MayReflect);
+    }
+
+    [Test]
+    [Arguments('I')]
+    [Arguments('S')]
+    public async Task MissingRandomCapability_LeavesStackUntouched(char instruction)
+    {
+        var fp = new RandomFingerprint();
+        var ctx = new CoreOnlyContext();
+        ctx.Push(7);
+        ctx.Push(3);
+        await (await Instruction(fp, instruction))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(3);
+        await Assert.That(ctx.Pop()).IsEqualTo(7);
+    }
 }

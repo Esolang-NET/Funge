@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
 
 namespace Esolang.Funge.Fingerprints.Sock;
 
@@ -23,23 +22,6 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', Accept)
-            .Add('B', Bind)
-            .Add('C', Connect)
-            .Add('I', ParseIpv4Address)
-            .Add('K', Kill)
-            .Add('L', Listen)
-            .Add('O', SetOption)
-            .Add('R', Receive)
-            .Add('S', CreateSocket)
-            .Add('W', Write)
-            .BuildInstructions();
-
     /// <summary>
     /// Attempts to get the local bound port number for an open IP socket handle.
     /// </summary>
@@ -59,15 +41,6 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
 
         port = 0;
         return false;
-    }
-
-    static string Pop0gnirts(IFungeExecutionContext ctx)
-    {
-        var sb = new StringBuilder();
-        int c;
-        while ((c = ctx.Pop()) != 0)
-            sb.Insert(0, (char)c);
-        return sb.ToString();
     }
 
     bool TryGetSocket(int handle, out Socket socket)
@@ -124,9 +97,9 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         return true;
     }
 
-    void Accept(IFungeExecutionContext ctx)
+    [FingerprintInstruction('A', Effects = FingerprintEffects.Network | FingerprintEffects.Blocking | FingerprintEffects.MayReflect)]
+    void Accept(int handle, IFungeExecutionContext ctx)
     {
-        var handle = ctx.Pop();
         if (!TryGetSocket(handle, out var socket))
         {
             ctx.Reflect();
@@ -157,13 +130,9 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    void Bind(IFungeExecutionContext ctx)
+    [FingerprintInstruction('B', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect)]
+    void Bind(int addr, int port, int famValue, int handle, IFungeExecutionContext ctx)
     {
-        var addr = ctx.Pop();
-        var port = ctx.Pop();
-        var famValue = ctx.Pop();
-        var handle = ctx.Pop();
-
         if (!TryGetSocket(handle, out var socket)
             || !TryParseFamily(famValue, out var family)
             || family != AddressFamily.InterNetwork
@@ -184,13 +153,9 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    void Connect(IFungeExecutionContext ctx)
+    [FingerprintInstruction('C', Effects = FingerprintEffects.Network | FingerprintEffects.Blocking | FingerprintEffects.MayReflect)]
+    void Connect(int addr, int port, int famValue, int handle, IFungeExecutionContext ctx)
     {
-        var addr = ctx.Pop();
-        var port = ctx.Pop();
-        var famValue = ctx.Pop();
-        var handle = ctx.Pop();
-
         if (!TryGetSocket(handle, out var socket)
             || !TryParseFamily(famValue, out var family)
             || family != AddressFamily.InterNetwork
@@ -211,9 +176,9 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    static void ParseIpv4Address(IFungeExecutionContext ctx)
+    [FingerprintInstruction('I', Effects = FingerprintEffects.MayReflect)]
+    static void ParseIpv4Address(string text, IFungeExecutionContext ctx)
     {
-        var text = Pop0gnirts(ctx);
         if (text.Split('.').Length != 4
             || !IPAddress.TryParse(text, out var ip)
             || ip.AddressFamily != AddressFamily.InterNetwork)
@@ -226,9 +191,9 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         ctx.Push(BitConverter.ToInt32(bytes, 0));
     }
 
-    void Kill(IFungeExecutionContext ctx)
+    [FingerprintInstruction('K', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect)]
+    void Kill(int handle, IFungeExecutionContext ctx)
     {
-        var handle = ctx.Pop();
         Socket? socket;
         lock (_sync)
         {
@@ -252,10 +217,9 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         socket.Dispose();
     }
 
-    void Listen(IFungeExecutionContext ctx)
+    [FingerprintInstruction('L', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect)]
+    void Listen(int handle, int backlog, IFungeExecutionContext ctx)
     {
-        var handle = ctx.Pop();
-        var backlog = ctx.Pop();
         if (backlog < 0 || !TryGetSocket(handle, out var socket))
         {
             ctx.Reflect();
@@ -272,12 +236,9 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    void SetOption(IFungeExecutionContext ctx)
+    [FingerprintInstruction('O', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect)]
+    void SetOption(int handle, int option, int value, IFungeExecutionContext ctx)
     {
-        var handle = ctx.Pop();
-        var option = ctx.Pop();
-        var value = ctx.Pop();
-
         if (!TryGetSocket(handle, out var socket))
         {
             ctx.Reflect();
@@ -311,19 +272,24 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    void Receive(IFungeExecutionContext ctx)
+    [FingerprintInstruction('R', Effects = FingerprintEffects.Network | FingerprintEffects.SpaceWrite | FingerprintEffects.Blocking | FingerprintEffects.MayReflect)]
+    void Receive(int handle, int size, VectorOperand target, IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungeVectorContext vector
-            || ctx is not IFungeSpaceContext space
+        if (ctx is not IFungeSpaceContext space
             || ctx is not IFungeStorageOffsetContext storageOffset)
         {
+            // The pre-migration handler checked capabilities before
+            // popping; the adapter has already popped the operands (and
+            // required the vector capability), so push them back in
+            // reverse pop order before reflecting.
+            ((IFungeVectorContext)ctx).PushVector(target.X, target.Y, target.Z);
+            ctx.Push(size);
+            ctx.Push(handle);
             ctx.Reflect();
             return;
         }
 
-        var handle = ctx.Pop();
-        var size = ctx.Pop();
-        var (targetX, targetY, targetZ) = vector.PopVector();
+        var (targetX, targetY, targetZ) = (target.X, target.Y, target.Z);
 
         if (size < 0 || !TryGetSocket(handle, out var socket))
         {
@@ -356,12 +322,9 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    void CreateSocket(IFungeExecutionContext ctx)
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect)]
+    void CreateSocket(int protoValue, int typeValue, int famValue, IFungeExecutionContext ctx)
     {
-        var protoValue = ctx.Pop();
-        var typeValue = ctx.Pop();
-        var famValue = ctx.Pop();
-
         if (!TryParseFamily(famValue, out var family))
         {
             ctx.Reflect();
@@ -409,19 +372,24 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    void Write(IFungeExecutionContext ctx)
+    [FingerprintInstruction('W', Effects = FingerprintEffects.Network | FingerprintEffects.SpaceRead | FingerprintEffects.Blocking | FingerprintEffects.MayReflect)]
+    void Write(int handle, int size, VectorOperand source, IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungeVectorContext vector
-            || ctx is not IFungeSpaceContext space
+        if (ctx is not IFungeSpaceContext space
             || ctx is not IFungeStorageOffsetContext storageOffset)
         {
+            // The pre-migration handler checked capabilities before
+            // popping; the adapter has already popped the operands (and
+            // required the vector capability), so push them back in
+            // reverse pop order before reflecting.
+            ((IFungeVectorContext)ctx).PushVector(source.X, source.Y, source.Z);
+            ctx.Push(size);
+            ctx.Push(handle);
             ctx.Reflect();
             return;
         }
 
-        var handle = ctx.Pop();
-        var size = ctx.Pop();
-        var (sourceX, sourceY, sourceZ) = vector.PopVector();
+        var (sourceX, sourceY, sourceZ) = (source.X, source.Y, source.Z);
 
         if (size < 0 || !TryGetSocket(handle, out var socket))
         {

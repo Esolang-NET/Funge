@@ -107,11 +107,62 @@ public class FingerprintDescriptorTests
     }
 
     [Test]
+    public async Task AllStandardInstructions_DeclareDescriptors_322()
+    {
+        using var all = StandardFingerprints.CreateAll();
+        var instructions = all
+            .Where(static fingerprint => fingerprint is not NullFingerprint)
+            .SelectMany(static fingerprint => fingerprint.Instructions.Values)
+            .ToList();
+        await Assert.That(instructions.Count).IsEqualTo(322);
+        foreach (var definition in instructions)
+            await Assert.That(definition.Descriptor.IsUnknown).IsFalse();
+        // Only BASE I and STRN I read from the execution input.
+        await Assert.That(instructions.Count(
+            static definition => definition.Descriptor.MayWaitForInput)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task PureFixedOperandInstructions_MatchActualConsumption()
+    {
+        // Metadata-rot guard across every migrated fingerprint: instructions
+        // whose only possible effect is reflecting and whose operands are
+        // fixed-size must pop exactly the declared number of cells.
+        using var all = StandardFingerprints.CreateAll();
+        var tested = 0;
+        foreach (var fingerprint in all)
+        {
+            foreach (var (letter, definition) in fingerprint.Instructions)
+            {
+                if ((definition.Descriptor.Effects
+                        & ~FingerprintEffects.MayReflect) != 0
+                    || definition.Descriptor.Operands.Any(static operand =>
+                        operand.Kind is not (FingerprintOperandKind.Cell
+                            or FingerprintOperandKind.Vector)))
+                    continue;
+                var expected = definition.Descriptor.Operands.Sum(static o =>
+                    o.Kind == FingerprintOperandKind.Vector ? 3 : 1);
+                var ctx = new CountingContext();
+                ctx.Stack.AddRange(Enumerable.Repeat(1, 64));
+                await definition.Handler(ctx);
+                // Snapshot-style handlers (FRTH L/P) pop and push back the whole
+                // stack, so gross pops may exceed the declaration; net
+                // consumption must not.
+                if (ctx.Pops < expected || ctx.Stack.Count < 64 - expected)
+                    throw new InvalidOperationException(
+                        $"{fingerprint.GetType().Name} {letter}: pops {ctx.Pops}, depth {ctx.Stack.Count}, declared {expected}");
+                tested++;
+            }
+        }
+        await Assert.That(tested).IsGreaterThan(100);
+    }
+
+    [Test]
     public async Task BuilderWithoutDescriptor_IsUnknownAndConservative()
     {
         var instructions = new FingerprintBuilder()
             .Add('A', static ctx => ctx.Push(1))
-            .Add('B', static ctx => { })
+            .Add('B', (Action<IFungeExecutionContext>)(static ctx => ctx.Push(2)))
             .BuildInstructions();
         foreach (var definition in instructions.Values)
         {
@@ -119,6 +170,9 @@ public class FingerprintDescriptorTests
             await Assert.That(definition.Descriptor.Effects).IsEqualTo(FingerprintEffects.All);
             await Assert.That(definition.Descriptor.MayWaitForInput).IsTrue();
         }
+        var ctx = new CountingContext();
+        await instructions['B'].Handler(ctx);
+        await Assert.That(ctx.Stack).IsEquivalentTo([2]);
     }
 
     [Test]

@@ -31,6 +31,16 @@ sealed class TestContext : IFungeExecutionContext, IFungeOutputContext
     public string Output => _output.ToString();
 }
 
+sealed class BasicContext : IFungeExecutionContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; private set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+}
+
 public class LongIntegerFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(LongIntegerFingerprint fingerprint, char instruction)
@@ -243,5 +253,55 @@ public class LongIntegerFingerprintTests
         await (await Instruction(fingerprint, 'Z'))(context);
 
         await Assert.That(context.Reflected).IsTrue();
+    }
+
+    static async Task AssertDescriptor(
+        IFingerprint fingerprint,
+        char letter,
+        FingerprintEffects effects,
+        params FingerprintOperandKind[] operands)
+    {
+        var descriptor = fingerprint.Instructions[letter].Descriptor;
+        await Assert.That(descriptor.IsUnknown).IsFalse();
+        await Assert.That(descriptor.Effects).IsEqualTo(effects);
+        await Assert.That(string.Join(",", descriptor.Operands.Select(static o => o.Kind)))
+            .IsEqualTo(string.Join(",", operands));
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new LongIntegerFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(12);
+        foreach (var letter in "ADMSO")
+            await AssertDescriptor(fp, letter, FingerprintEffects.None,
+                FingerprintOperandKind.Cell, FingerprintOperandKind.Cell,
+                FingerprintOperandKind.Cell, FingerprintOperandKind.Cell);
+        foreach (var letter in "BN")
+            await AssertDescriptor(fp, letter, FingerprintEffects.None,
+                FingerprintOperandKind.Cell, FingerprintOperandKind.Cell);
+        await AssertDescriptor(fp, 'E', FingerprintEffects.None, FingerprintOperandKind.Cell);
+        foreach (var letter in "LR")
+            await AssertDescriptor(fp, letter, FingerprintEffects.None,
+                FingerprintOperandKind.Cell, FingerprintOperandKind.Cell, FingerprintOperandKind.Cell);
+        await AssertDescriptor(fp, 'P',
+            FingerprintEffects.Output | FingerprintEffects.MayReflect,
+            FingerprintOperandKind.Cell, FingerprintOperandKind.Cell);
+        await AssertDescriptor(fp, 'Z', FingerprintEffects.MayReflect, FingerprintOperandKind.String0);
+    }
+
+    [Test]
+    public async Task P_ReflectsAndLeavesStackUntouchedWithoutOutput()
+    {
+        var fp = new LongIntegerFingerprint();
+        var ctx = new BasicContext();
+        ctx.Push(7);
+        ctx.Push(11); // high
+        ctx.Push(13); // low
+        await (await Instruction(fp, 'P'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(13);
+        await Assert.That(ctx.Pop()).IsEqualTo(11);
+        await Assert.That(ctx.Pop()).IsEqualTo(7);
     }
 }

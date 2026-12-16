@@ -18,54 +18,54 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
 
     // Bulk operations size their allocations from stack-controlled counts;
     // cap them so one instruction cannot allocate unbounded memory before
-    // any host limit applies. Oversized requests reflect.
+    // any host limit applies. Oversized requests reflect. (The counted-cells
+    // adapter applies the same cap to stack sets before the handler runs.)
     const int MaxBulkCells = 1_000_000;
 
-
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', AddElement)
-            .Add('C', Count)
-            .Add('D', Duplicate)
-            .Add('G', GetFromSpace)
-            .Add('I', Intersect)
-            .Add('M', Member)
-            .Add('P', Print)
-            .Add('R', RemoveElement)
-            .Add('S', Subtract)
-            .Add('U', Union)
-            .Add('W', WriteToSpace)
-            .Add('X', Exchange)
-            .Add('Z', Discard)
-            .BuildInstructions();
-
-    // Sets on stack: elements (any order) followed by count on top.
-    static bool TryPopSet(IFungeExecutionContext ctx, out HashSet<int> set)
+    // Sets on stack: elements (any order) followed by count on top, which is
+    // exactly the counted-cells operand shape. A negative or oversized count
+    // reflects in the adapter after popping only the count, matching the
+    // original pop order. Duplicate elements reflect here; the adapter has
+    // already popped the whole set by then, so the elements below the first
+    // duplicate (which the original code had not popped yet) are pushed back
+    // to leave the stack in the same state.
+    static bool TryToSet(CountedCells counted, out HashSet<int> set, out int duplicateIndex)
     {
-        var count = ctx.Pop();
-        if (count is < 0 or > MaxBulkCells)
-        {
-            set = null!;
-            ctx.Reflect();
-            return false;
-        }
-
         set = [];
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < counted.Cells.Count; i++)
         {
-            var elem = ctx.Pop();
-            if (!set.Add(elem))
+            if (!set.Add(counted.Cells[i]))
             {
-                // duplicates: reflect
-                ctx.Reflect();
+                duplicateIndex = i;
                 return false;
             }
         }
 
+        duplicateIndex = -1;
         return true;
+    }
+
+    // Pushes back the elements after the first duplicate, restoring the part
+    // of the set that had not been popped when the duplicate was found.
+    static void PushBackTail(IFungeExecutionContext ctx, CountedCells counted, int duplicateIndex)
+    {
+        for (var i = counted.Cells.Count - 1; i > duplicateIndex; i--)
+            ctx.Push(counted.Cells[i]);
+    }
+
+    // Pushes a whole counted set back onto the stack in its original order.
+    static void PushBackCounted(IFungeExecutionContext ctx, CountedCells counted)
+    {
+        for (var i = counted.Cells.Count - 1; i >= 0; i--)
+            ctx.Push(counted.Cells[i]);
+        ctx.Push(counted.Cells.Count);
+    }
+
+    static void PushVector(IFungeExecutionContext ctx, VectorOperand vector)
+    {
+        ctx.Push(vector.X);
+        ctx.Push(vector.Y);
+        ctx.Push(vector.Z);
     }
 
     static void PushSet(IFungeExecutionContext ctx, HashSet<int> set)
@@ -75,57 +75,87 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         ctx.Push(set.Count);
     }
 
-    static void AddElement(IFungeExecutionContext ctx)
+    // Shared shape of the two-set instructions: b is popped first, then a.
+    // When b has a duplicate, a was not popped yet originally, so all of a
+    // (and b's unpopped tail) goes back; when only a has a duplicate, just
+    // a's unpopped tail goes back.
+    static bool TryToSets(
+        IFungeExecutionContext ctx,
+        CountedCells bCounted,
+        CountedCells aCounted,
+        out HashSet<int> b,
+        out HashSet<int> a)
     {
-        var value = ctx.Pop();
-        if (!TryPopSet(ctx, out var set))
+        if (!TryToSet(bCounted, out b, out var bDuplicate))
+        {
+            a = null!;
+            PushBackCounted(ctx, aCounted);
+            PushBackTail(ctx, bCounted, bDuplicate);
+            ctx.Reflect();
+            return false;
+        }
+
+        if (!TryToSet(aCounted, out a, out var aDuplicate))
+        {
+            PushBackTail(ctx, aCounted, aDuplicate);
+            ctx.Reflect();
+            return false;
+        }
+
+        return true;
+    }
+
+    [FingerprintInstruction('A', Effects = FingerprintEffects.MayReflect)]
+    static void AddElement(int value, CountedCells counted, IFungeExecutionContext ctx)
+    {
+        if (!TryToSet(counted, out var set, out var duplicate))
+        {
+            PushBackTail(ctx, counted, duplicate);
+            ctx.Reflect();
             return;
+        }
+
         set.Add(value);
         PushSet(ctx, set);
     }
 
-    static void Count(IFungeExecutionContext ctx)
+    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect)]
+    static void Count(CountedCells counted, IFungeExecutionContext ctx)
     {
-        // Peek at top count without consuming set
-        var count = ctx.Pop();
-        if (count is < 0 or > MaxBulkCells)
+        // Peek at the count without consuming the set: push the set back in
+        // its original order, then push the count again. Duplicates are not
+        // checked here.
+        PushBackCounted(ctx, counted);
+        ctx.Push(counted.Cells.Count);
+    }
+
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    static void Duplicate(CountedCells counted, IFungeExecutionContext ctx)
+    {
+        if (!TryToSet(counted, out var set, out var duplicate))
         {
+            PushBackTail(ctx, counted, duplicate);
             ctx.Reflect();
             return;
         }
 
-        // Collect elements, then re-push
-        var elems = new int[count];
-        for (var i = 0; i < count; i++)
-            elems[i] = ctx.Pop();
-
-        // Push set back
-        for (var i = count - 1; i >= 0; i--)
-            ctx.Push(elems[i]);
-        ctx.Push(count);
-
-        // Push count again
-        ctx.Push(count);
-    }
-
-    static void Duplicate(IFungeExecutionContext ctx)
-    {
-        if (!TryPopSet(ctx, out var set))
-            return;
         PushSet(ctx, set);
         PushSet(ctx, [.. set]);
     }
 
-    static void GetFromSpace(IFungeExecutionContext ctx)
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    static void GetFromSpace(VectorOperand source, VectorOperand delta, IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungeVectorContext vector || ctx is not IFungeSpaceContext space)
+        // The adapter has already reflected (stack untouched) when no vector
+        // context is available; a missing space context is only visible here,
+        // after the vectors were popped, so push them back before reflecting.
+        if (ctx is not IFungeSpaceContext space)
         {
+            PushVector(ctx, delta);
+            PushVector(ctx, source);
             ctx.Reflect();
             return;
         }
-
-        var source = vector.PopVector();
-        var delta = vector.PopVector();
 
         var count = space.GetCell(source.X, source.Y, source.Z);
         if (count is < 0 or > MaxBulkCells)
@@ -135,8 +165,8 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         }
 
         HashSet<int> set = [];
-        var (x, y, z) = source;
-        var (dx, dy, dz) = delta;
+        var (x, y, z) = (source.X, source.Y, source.Z);
+        var (dx, dy, dz) = (delta.X, delta.Y, delta.Z);
         x += dx; y += dy; z += dz;
         for (var i = 0; i < count; i++)
         {
@@ -153,32 +183,46 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, set);
     }
 
-    static void Intersect(IFungeExecutionContext ctx)
+    [FingerprintInstruction('I', Effects = FingerprintEffects.MayReflect)]
+    static void Intersect(CountedCells bCounted, CountedCells aCounted, IFungeExecutionContext ctx)
     {
-        if (!TryPopSet(ctx, out var b) || !TryPopSet(ctx, out var a))
+        if (!TryToSets(ctx, bCounted, aCounted, out var b, out var a))
             return;
         a.IntersectWith(b);
         PushSet(ctx, a);
     }
 
-    static void Member(IFungeExecutionContext ctx)
+    [FingerprintInstruction('M', Effects = FingerprintEffects.MayReflect)]
+    static void Member(CountedCells counted, int value, IFungeExecutionContext ctx)
     {
-        if (!TryPopSet(ctx, out var set))
-            return;
-        var value = ctx.Pop();
-        ctx.Push(set.Contains(value) ? 1 : 0);
-    }
-
-    static async ValueTask Print(IFungeExecutionContext ctx)
-    {
-        if (ctx is not IFungeOutputContext output)
+        if (!TryToSet(counted, out var set, out var duplicate))
         {
+            // The value below the set was not popped yet originally.
+            ctx.Push(value);
+            PushBackTail(ctx, counted, duplicate);
             ctx.Reflect();
             return;
         }
 
-        if (!TryPopSet(ctx, out var set))
+        ctx.Push(set.Contains(value) ? 1 : 0);
+    }
+
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    static async ValueTask Print(CountedCells counted, IFungeExecutionContext ctx)
+    {
+        if (ctx is not IFungeOutputContext output)
+        {
+            PushBackCounted(ctx, counted);
+            ctx.Reflect();
             return;
+        }
+
+        if (!TryToSet(counted, out var set, out var duplicate))
+        {
+            PushBackTail(ctx, counted, duplicate);
+            ctx.Reflect();
+            return;
+        }
 
         var sb = new StringBuilder("{");
         var first = true;
@@ -193,47 +237,59 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         await output.WriteStringAsync(sb.ToString());
     }
 
-    static void RemoveElement(IFungeExecutionContext ctx)
+    [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect)]
+    static void RemoveElement(int value, CountedCells counted, IFungeExecutionContext ctx)
     {
-        var value = ctx.Pop();
-        if (!TryPopSet(ctx, out var set))
+        if (!TryToSet(counted, out var set, out var duplicate))
+        {
+            PushBackTail(ctx, counted, duplicate);
+            ctx.Reflect();
             return;
+        }
+
         set.Remove(value);
         PushSet(ctx, set);
     }
 
-    static void Subtract(IFungeExecutionContext ctx)
+    [FingerprintInstruction('S', Effects = FingerprintEffects.MayReflect)]
+    static void Subtract(CountedCells bCounted, CountedCells aCounted, IFungeExecutionContext ctx)
     {
-        if (!TryPopSet(ctx, out var b) || !TryPopSet(ctx, out var a))
+        if (!TryToSets(ctx, bCounted, aCounted, out var b, out var a))
             return;
         a.ExceptWith(b);
         PushSet(ctx, a);
     }
 
-    static void Union(IFungeExecutionContext ctx)
+    [FingerprintInstruction('U', Effects = FingerprintEffects.MayReflect)]
+    static void Union(CountedCells bCounted, CountedCells aCounted, IFungeExecutionContext ctx)
     {
-        if (!TryPopSet(ctx, out var b) || !TryPopSet(ctx, out var a))
+        if (!TryToSets(ctx, bCounted, aCounted, out var b, out var a))
             return;
         a.UnionWith(b);
         PushSet(ctx, a);
     }
 
-    static void WriteToSpace(IFungeExecutionContext ctx)
+    [FingerprintInstruction('W', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void WriteToSpace(VectorOperand dest, VectorOperand delta, CountedCells counted, IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungeVectorContext vector || ctx is not IFungeSpaceContext space)
+        if (ctx is not IFungeSpaceContext space)
         {
+            PushBackCounted(ctx, counted);
+            PushVector(ctx, delta);
+            PushVector(ctx, dest);
             ctx.Reflect();
             return;
         }
 
-        var dest = vector.PopVector();
-        var delta = vector.PopVector();
-
-        if (!TryPopSet(ctx, out var set))
+        if (!TryToSet(counted, out var set, out var duplicate))
+        {
+            PushBackTail(ctx, counted, duplicate);
+            ctx.Reflect();
             return;
+        }
 
-        var (x, y, z) = dest;
-        var (dx, dy, dz) = delta;
+        var (x, y, z) = (dest.X, dest.Y, dest.Z);
+        var (dx, dy, dz) = (delta.X, delta.Y, delta.Z);
         space.SetCell(x, y, z, set.Count);
         x += dx; y += dy; z += dz;
         foreach (var elem in set)
@@ -245,14 +301,22 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, set);
     }
 
-    static void Exchange(IFungeExecutionContext ctx)
+    [FingerprintInstruction('X', Effects = FingerprintEffects.MayReflect)]
+    static void Exchange(CountedCells bCounted, CountedCells aCounted, IFungeExecutionContext ctx)
     {
-        if (!TryPopSet(ctx, out var b) || !TryPopSet(ctx, out var a))
+        if (!TryToSets(ctx, bCounted, aCounted, out var b, out var a))
             return;
         PushSet(ctx, b);
         PushSet(ctx, a);
     }
 
-    static void Discard(IFungeExecutionContext ctx)
-        => TryPopSet(ctx, out _);
+    [FingerprintInstruction('Z', Effects = FingerprintEffects.MayReflect)]
+    static void Discard(CountedCells counted, IFungeExecutionContext ctx)
+    {
+        if (!TryToSet(counted, out _, out var duplicate))
+        {
+            PushBackTail(ctx, counted, duplicate);
+            ctx.Reflect();
+        }
+    }
 }

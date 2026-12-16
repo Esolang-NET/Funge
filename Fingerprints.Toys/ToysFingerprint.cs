@@ -18,181 +18,163 @@ public sealed partial class ToysFingerprint(string? name = null) : IFingerprint
     // any host limit applies. Oversized requests reflect.
     const int MaxBulkCells = 1_000_000;
 
-
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', Replicate)
-            .Add('B', Butterfly)
-            .Add('C', CopyAscending)
-            .Add('D', Decrement)
-            .Add('E', Sum)
-            .Add('F', FillFromStack)
-            .Add('G', GetToStack)
-            .Add('H', Shift)
-            .Add('I', Increment)
-            .Add('J', ShiftColumn)
-            .Add('K', CopyDescending)
-            .Add('L', PeekLeft)
-            .Add('M', MoveAscending)
-            .Add('N', Negate)
-            .Add('O', ShiftRow)
-            .Add('P', Product)
-            .Add('Q', SetPrevious)
-            .Add('R', PeekRight)
-            .Add('S', FillSpace)
-            .Add('T', SetDirection)
-            .Add('U', RandomDirection)
-            .Add('V', MoveDescending)
-            .Add('W', Wait)
-            .Add('X', IncrementX)
-            .Add('Y', IncrementY)
-            .Add('Z', IncrementZ)
-            .BuildInstructions();
-
-    static bool TryGetSpaceVector(IFungeExecutionContext ctx, out IFungeVectorContext vector, out IFungeSpaceContext space)
+    // The adapter pops declared operands before the handler runs, while the
+    // original handlers checked capabilities before popping. When a required
+    // capability is missing, handlers therefore push the operands back
+    // before reflecting, restoring the stack state the original pre-pop
+    // check left behind. VectorOperand/WholeStack operands are exempt: the
+    // adapter itself checks those capabilities before popping. Reflects
+    // that the original performed after popping (invalid size/dimension,
+    // W mismatch) keep the operands popped.
+    static void RestoreVector(IFungeExecutionContext ctx, VectorOperand vector)
     {
-        if (ctx is not IFungeVectorContext v || ctx is not IFungeSpaceContext s)
-        {
-            vector = null!; space = null!;
-            ctx.Reflect();
-            return false;
-        }
-
-        vector = v; space = s;
-        return true;
+        ctx.Push(vector.X);
+        ctx.Push(vector.Y);
+        ctx.Push(vector.Z);
     }
 
-    static bool TryGetSpaceVectorPosition(IFungeExecutionContext ctx, out IFungeVectorContext vector, out IFungeSpaceContext space, out IFungePositionContext pos)
+    static bool TryGetSpaceVectorPosition(IFungeExecutionContext ctx, out IFungeSpaceContext space, out IFungePositionContext pos)
     {
-        if (ctx is not IFungeVectorContext v || ctx is not IFungeSpaceContext s || ctx is not IFungePositionContext p)
+        if (ctx is IFungeVectorContext and IFungeSpaceContext s and IFungePositionContext p)
         {
-            vector = null!; space = null!; pos = null!;
-            ctx.Reflect();
-            return false;
+            space = s; pos = p;
+            return true;
         }
 
-        vector = v; space = s; pos = p;
-        return true;
+        space = null!; pos = null!;
+        return false;
     }
 
-    static void Replicate(IFungeExecutionContext ctx)
+    static bool TryGetSpacePosition(IFungeExecutionContext ctx, out IFungeSpaceContext space, out IFungePositionContext pos)
     {
-        var n = ctx.Pop();
-        var value = ctx.Pop();
+        if (ctx is IFungeSpaceContext s and IFungePositionContext p)
+        {
+            space = s; pos = p;
+            return true;
+        }
+
+        space = null!; pos = null!;
+        return false;
+    }
+
+    [FingerprintInstruction('A')]
+    static void Replicate(IFungeExecutionContext ctx, int n, int value)
+    {
         for (var i = 0; i < n; i++)
             ctx.Push(value);
     }
 
-    static void Butterfly(IFungeExecutionContext ctx)
+    [FingerprintInstruction('B')]
+    static void Butterfly(IFungeExecutionContext ctx, int b, int a)
     {
-        var b = ctx.Pop();
-        var a = ctx.Pop();
         ctx.Push(unchecked(a + b));
         ctx.Push(unchecked(a - b));
     }
 
-    static void CopyAscending(IFungeExecutionContext ctx)
+    [FingerprintInstruction('C', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void CopyAscending(IFungeExecutionContext ctx, VectorOperand dest, VectorOperand size, VectorOperand src)
     {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
-            return;
-        if (space.Dimensions < 2)
+        if (ctx is not IFungeSpaceContext space || space.Dimensions < 2)
         {
+            RestoreVector(ctx, src);
+            RestoreVector(ctx, size);
+            RestoreVector(ctx, dest);
             ctx.Reflect();
             return;
         }
 
-        var (destX, destY, destZ) = vector.PopVector();
-        var (sizeX, sizeY, _) = vector.PopVector();
-        var (srcX, srcY, srcZ) = vector.PopVector();
-
-        for (var dy = 0; dy < sizeY; dy++)
-            for (var dx = 0; dx < sizeX; dx++)
+        for (var dy = 0; dy < size.Y; dy++)
+            for (var dx = 0; dx < size.X; dx++)
             {
-                var v = space.GetCell(srcX + dx, srcY + dy, srcZ);
-                space.SetCell(destX + dx, destY + dy, destZ, v);
+                var v = space.GetCell(src.X + dx, src.Y + dy, src.Z);
+                space.SetCell(dest.X + dx, dest.Y + dy, dest.Z, v);
             }
     }
 
-    static void Decrement(IFungeExecutionContext ctx) => ctx.Push(unchecked(ctx.Pop() - 1));
+    [FingerprintInstruction('D')]
+    static int Decrement(int a) => unchecked(a - 1);
 
-    static void Sum(IFungeExecutionContext ctx)
+    [FingerprintInstruction('E', Effects = FingerprintEffects.MayReflect)]
+    static int Sum(WholeStack stack)
     {
-        if (ctx is not IFungeStackContext stack)
+        var sum = 0;
+        foreach (var cell in stack.Cells)
+            sum = unchecked(sum + cell);
+        return sum;
+    }
+
+    // Only the always-popped prefix (dest, m, n) is declared: the n*m cells
+    // below them are popped via ctx after the size validation, because no
+    // operand kind expresses a count that is the product of two cells
+    // (CountedCells is a single count cell). Declaring them would also pop
+    // them before the validation reflect, which originally left them on the
+    // stack. The descriptor therefore understates F's operands.
+    [FingerprintInstruction('F', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void FillFromStack(IFungeExecutionContext ctx, VectorOperand dest, int m, int n)
+    {
+        if (ctx is not IFungeSpaceContext space)
         {
+            ctx.Push(n);
+            ctx.Push(m);
+            RestoreVector(ctx, dest);
             ctx.Reflect();
             return;
         }
 
-        var depth = stack.StackDepth;
-        var sum = 0;
-        for (var i = 0; i < depth; i++)
-            sum = unchecked(sum + ctx.Pop());
-        ctx.Push(sum);
-    }
-
-    static void FillFromStack(IFungeExecutionContext ctx)
-    {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
-            return;
-
-        var dest = vector.PopVector();
-        var m = ctx.Pop();
-        var n = ctx.Pop();
         if (n < 0 || m < 0 || (long)n * m > MaxBulkCells)
         {
             ctx.Reflect();
             return;
         }
+
         var total = n * m;
         var cells = new int[total];
         for (var i = total - 1; i >= 0; i--)
             cells[i] = ctx.Pop();
 
-        var (x, y, z) = dest;
+        var (x, y, z) = (dest.X, dest.Y, dest.Z);
         for (var row = 0; row < m; row++)
             for (var col = 0; col < n; col++)
                 space.SetCell(x + col, y + row, z, cells[row * n + col]);
     }
 
-    static void GetToStack(IFungeExecutionContext ctx)
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    static void GetToStack(IFungeExecutionContext ctx, VectorOperand src, int m, int n)
     {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
+        if (ctx is not IFungeSpaceContext space)
+        {
+            ctx.Push(n);
+            ctx.Push(m);
+            RestoreVector(ctx, src);
+            ctx.Reflect();
             return;
+        }
 
-        var src = vector.PopVector();
-        var m = ctx.Pop();
-        var n = ctx.Pop();
-        var (x, y, z) = src;
+        var (x, y, z) = (src.X, src.Y, src.Z);
         for (var row = 0; row < m; row++)
             for (var col = 0; col < n; col++)
                 ctx.Push(space.GetCell(x + col, y + row, z));
     }
 
-    static void Shift(IFungeExecutionContext ctx)
-    {
-        var b = ctx.Pop();
-        var a = ctx.Pop();
-        if (b > 0)
-            ctx.Push(unchecked(a << b));
-        else if (b < 0)
-            ctx.Push(a >> (-b));
-        else
-            ctx.Push(a);
-    }
+    [FingerprintInstruction('H')]
+    static int Shift(int b, int a)
+        => b > 0 ? unchecked(a << b) : b < 0 ? a >> (-b) : a;
 
-    static void Increment(IFungeExecutionContext ctx) => ctx.Push(unchecked(ctx.Pop() + 1));
+    [FingerprintInstruction('I')]
+    static int Increment(int a) => unchecked(a + 1);
 
-    static void ShiftColumn(IFungeExecutionContext ctx)
+    [FingerprintInstruction('J', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void ShiftColumn(IFungeExecutionContext ctx, int offset)
     {
-        if (!TryGetSpaceVectorPosition(ctx, out var vector, out var space, out var pos))
+        if (!TryGetSpaceVectorPosition(ctx, out var space, out var pos))
+        {
+            ctx.Push(offset);
+            ctx.Reflect();
             return;
+        }
 
-        var offset = ctx.Pop();
         var (px, py, pz) = pos.Position;
-        var (dx, dy, dz) = pos.Delta;
+        _ = pos.Delta;
 
         // Shift all cells in the current column (x=px) by offset in y direction
         // Simple approach: collect column, shift, write back
@@ -206,26 +188,30 @@ public sealed partial class ToysFingerprint(string? name = null) : IFingerprint
         space.SetCell(px, py, pz, ' ');
     }
 
-    static void CopyDescending(IFungeExecutionContext ctx)
+    [FingerprintInstruction('K', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void CopyDescending(IFungeExecutionContext ctx, VectorOperand dest, VectorOperand size, VectorOperand src)
     {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
+        if (ctx is not IFungeSpaceContext space)
+        {
+            RestoreVector(ctx, src);
+            RestoreVector(ctx, size);
+            RestoreVector(ctx, dest);
+            ctx.Reflect();
             return;
+        }
 
-        var (destX, destY, destZ) = vector.PopVector();
-        var (sizeX, sizeY, _) = vector.PopVector();
-        var (srcX, srcY, srcZ) = vector.PopVector();
-
-        for (var dy = sizeY - 1; dy >= 0; dy--)
-            for (var dx = sizeX - 1; dx >= 0; dx--)
+        for (var dy = size.Y - 1; dy >= 0; dy--)
+            for (var dx = size.X - 1; dx >= 0; dx--)
             {
-                var v = space.GetCell(srcX + dx, srcY + dy, srcZ);
-                space.SetCell(destX + dx, destY + dy, destZ, v);
+                var v = space.GetCell(src.X + dx, src.Y + dy, src.Z);
+                space.SetCell(dest.X + dx, dest.Y + dy, dest.Z, v);
             }
     }
 
+    [FingerprintInstruction('L', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
     static void PeekLeft(IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungeSpaceContext space || ctx is not IFungePositionContext pos)
+        if (!TryGetSpacePosition(ctx, out var space, out var pos))
         {
             ctx.Reflect();
             return;
@@ -236,32 +222,40 @@ public sealed partial class ToysFingerprint(string? name = null) : IFingerprint
         ctx.Push(space.GetCell(px - dx, py - dy, pz - dz));
     }
 
-    static void MoveAscending(IFungeExecutionContext ctx)
+    [FingerprintInstruction('M', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void MoveAscending(IFungeExecutionContext ctx, VectorOperand dest, VectorOperand size, VectorOperand src)
     {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
+        if (ctx is not IFungeSpaceContext space)
+        {
+            RestoreVector(ctx, src);
+            RestoreVector(ctx, size);
+            RestoreVector(ctx, dest);
+            ctx.Reflect();
             return;
+        }
 
-        var (destX, destY, destZ) = vector.PopVector();
-        var (sizeX, sizeY, _) = vector.PopVector();
-        var (srcX, srcY, srcZ) = vector.PopVector();
-
-        for (var dy = 0; dy < sizeY; dy++)
-            for (var dx = 0; dx < sizeX; dx++)
+        for (var dy = 0; dy < size.Y; dy++)
+            for (var dx = 0; dx < size.X; dx++)
             {
-                var v = space.GetCell(srcX + dx, srcY + dy, srcZ);
-                space.SetCell(destX + dx, destY + dy, destZ, v);
-                space.SetCell(srcX + dx, srcY + dy, srcZ, ' ');
+                var v = space.GetCell(src.X + dx, src.Y + dy, src.Z);
+                space.SetCell(dest.X + dx, dest.Y + dy, dest.Z, v);
+                space.SetCell(src.X + dx, src.Y + dy, src.Z, ' ');
             }
     }
 
-    static void Negate(IFungeExecutionContext ctx) => ctx.Push(unchecked(-ctx.Pop()));
+    [FingerprintInstruction('N')]
+    static int Negate(int a) => unchecked(-a);
 
-    static void ShiftRow(IFungeExecutionContext ctx)
+    [FingerprintInstruction('O', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void ShiftRow(IFungeExecutionContext ctx, int offset)
     {
-        if (!TryGetSpaceVectorPosition(ctx, out var vector, out var space, out var pos))
+        if (!TryGetSpaceVectorPosition(ctx, out var space, out var pos))
+        {
+            ctx.Push(offset);
+            ctx.Reflect();
             return;
+        }
 
-        var offset = ctx.Pop();
         var (px, py, pz) = pos.Position;
 
         var newX = px + offset;
@@ -270,38 +264,34 @@ public sealed partial class ToysFingerprint(string? name = null) : IFingerprint
         space.SetCell(px, py, pz, ' ');
     }
 
-    static void Product(IFungeExecutionContext ctx)
+    [FingerprintInstruction('P', Effects = FingerprintEffects.MayReflect)]
+    static int Product(WholeStack stack)
     {
-        if (ctx is not IFungeStackContext stack)
-        {
-            ctx.Reflect();
-            return;
-        }
-
-        var depth = stack.StackDepth;
         var product = 1;
-        for (var i = 0; i < depth; i++)
-            product = unchecked(product * ctx.Pop());
-        ctx.Push(product);
+        foreach (var cell in stack.Cells)
+            product = unchecked(product * cell);
+        return product;
     }
 
-    static void SetPrevious(IFungeExecutionContext ctx)
+    [FingerprintInstruction('Q', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void SetPrevious(IFungeExecutionContext ctx, int a)
     {
-        if (ctx is not IFungeSpaceContext space || ctx is not IFungePositionContext pos)
+        if (!TryGetSpacePosition(ctx, out var space, out var pos))
         {
+            ctx.Push(a);
             ctx.Reflect();
             return;
         }
 
-        var a = ctx.Pop();
         var (px, py, pz) = pos.Position;
         var (dx, dy, dz) = pos.Delta;
         space.SetCell(px - dx, py - dy, pz - dz, a);
     }
 
+    [FingerprintInstruction('R', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
     static void PeekRight(IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungeSpaceContext space || ctx is not IFungePositionContext pos)
+        if (!TryGetSpacePosition(ctx, out var space, out var pos))
         {
             ctx.Reflect();
             return;
@@ -312,30 +302,33 @@ public sealed partial class ToysFingerprint(string? name = null) : IFingerprint
         ctx.Push(space.GetCell(px + dx, py + dy, pz + dz));
     }
 
-    static void FillSpace(IFungeExecutionContext ctx)
+    [FingerprintInstruction('S', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void FillSpace(IFungeExecutionContext ctx, VectorOperand dest, VectorOperand size, int value)
     {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
-            return;
-
-        var (destX, destY, destZ) = vector.PopVector();
-        var (sizeX, sizeY, _) = vector.PopVector();
-        var value = ctx.Pop();
-
-        for (var dy = 0; dy < sizeY; dy++)
-            for (var dx = 0; dx < sizeX; dx++)
-                space.SetCell(destX + dx, destY + dy, destZ, value);
-    }
-
-    static void SetDirection(IFungeExecutionContext ctx)
-    {
-        if (ctx is not IFungePositionContext pos)
+        if (ctx is not IFungeSpaceContext space)
         {
+            ctx.Push(value);
+            RestoreVector(ctx, size);
+            RestoreVector(ctx, dest);
             ctx.Reflect();
             return;
         }
 
-        var a = ctx.Pop();
-        var dimension = ctx.Pop();
+        for (var dy = 0; dy < size.Y; dy++)
+            for (var dx = 0; dx < size.X; dx++)
+                space.SetCell(dest.X + dx, dest.Y + dy, dest.Z, value);
+    }
+
+    [FingerprintInstruction('T', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    static void SetDirection(IFungeExecutionContext ctx, int a, int dimension)
+    {
+        if (ctx is not IFungePositionContext pos)
+        {
+            ctx.Push(dimension);
+            ctx.Push(a);
+            ctx.Reflect();
+            return;
+        }
 
         var (dx, dy, dz) = pos.Delta;
         switch (dimension)
@@ -355,6 +348,7 @@ public sealed partial class ToysFingerprint(string? name = null) : IFingerprint
         }
     }
 
+    [FingerprintInstruction('U', Effects = FingerprintEffects.Random | FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
     static void RandomDirection(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeRandomContext random || ctx is not IFungePositionContext pos)
@@ -380,41 +374,39 @@ public sealed partial class ToysFingerprint(string? name = null) : IFingerprint
         pos.Delta = (dx, dy, dz);
     }
 
-    static void MoveDescending(IFungeExecutionContext ctx)
-    {
-        if (!TryGetSpaceVector(ctx, out var vector, out var space))
-            return;
-
-        var (destX, destY, destZ) = vector.PopVector();
-        var (sizeX, sizeY, _) = vector.PopVector();
-        var (srcX, srcY, srcZ) = vector.PopVector();
-
-        for (var dy = sizeY - 1; dy >= 0; dy--)
-            for (var dx = sizeX - 1; dx >= 0; dx--)
-            {
-                var v = space.GetCell(srcX + dx, srcY + dy, srcZ);
-                space.SetCell(destX + dx, destY + dy, destZ, v);
-                space.SetCell(srcX + dx, srcY + dy, srcZ, ' ');
-            }
-    }
-
-    static void Wait(IFungeExecutionContext ctx)
+    [FingerprintInstruction('V', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void MoveDescending(IFungeExecutionContext ctx, VectorOperand dest, VectorOperand size, VectorOperand src)
     {
         if (ctx is not IFungeSpaceContext space)
         {
+            RestoreVector(ctx, src);
+            RestoreVector(ctx, size);
+            RestoreVector(ctx, dest);
             ctx.Reflect();
             return;
         }
 
-        if (ctx is not IFungeVectorContext vector)
+        for (var dy = size.Y - 1; dy >= 0; dy--)
+            for (var dx = size.X - 1; dx >= 0; dx--)
+            {
+                var v = space.GetCell(src.X + dx, src.Y + dy, src.Z);
+                space.SetCell(dest.X + dx, dest.Y + dy, dest.Z, v);
+                space.SetCell(src.X + dx, src.Y + dy, src.Z, ' ');
+            }
+    }
+
+    [FingerprintInstruction('W', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    static void Wait(IFungeExecutionContext ctx, int value, VectorOperand target)
+    {
+        if (ctx is not IFungeSpaceContext space)
         {
+            RestoreVector(ctx, target);
+            ctx.Push(value);
             ctx.Reflect();
             return;
         }
 
-        var value = ctx.Pop();
-        var (targetX, targetY, targetZ) = vector.PopVector();
-        var cellValue = space.GetCell(targetX, targetY, targetZ);
+        var cellValue = space.GetCell(target.X, target.Y, target.Z);
 
         if (cellValue == value)
             return;
@@ -422,6 +414,7 @@ public sealed partial class ToysFingerprint(string? name = null) : IFingerprint
         ctx.Reflect();
     }
 
+    [FingerprintInstruction('X', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
     static void IncrementX(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
@@ -434,6 +427,7 @@ public sealed partial class ToysFingerprint(string? name = null) : IFingerprint
         pos.Position = (px + 1, py, pz);
     }
 
+    [FingerprintInstruction('Y', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
     static void IncrementY(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
@@ -446,6 +440,7 @@ public sealed partial class ToysFingerprint(string? name = null) : IFingerprint
         pos.Position = (px, py + 1, pz);
     }
 
+    [FingerprintInstruction('Z', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
     static void IncrementZ(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)

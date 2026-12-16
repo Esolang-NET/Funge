@@ -19,51 +19,25 @@ public sealed partial class FixedPointFingerprint(string? name = null) : IFinger
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
+    [FingerprintInstruction('A')]
+    static int BitwiseAnd(int right, int left) => left & right;
 
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', BitwiseAnd)
-            .Add('B', ArcCosine)
-            .Add('C', Cosine)
-            .Add('D', RandomInteger)
-            .Add('I', Sine)
-            .Add('J', ArcSine)
-            .Add('N', Negate)
-            .Add('O', BitwiseOr)
-            .Add('P', MultiplyByPi)
-            .Add('Q', SquareRoot)
-            .Add('R', Power)
-            .Add('S', Sign)
-            .Add('T', Tangent)
-            .Add('U', ArcTangent)
-            .Add('V', AbsoluteValue)
-            .Add('X', BitwiseExclusiveOr)
-            .BuildInstructions();
-
-    static void BitwiseAnd(IFungeExecutionContext ctx)
+    [FingerprintInstruction('B', Effects = FingerprintEffects.MayReflect)]
+    static void ArcCosine(int value, IFungeExecutionContext ctx)
     {
-        var right = ctx.Pop();
-        var left = ctx.Pop();
-        ctx.Push(left & right);
-    }
-
-    static void ArcCosine(IFungeExecutionContext ctx)
-    {
-        var value = ctx.Pop();
         if (!TryGetUnitInput(ctx, value, out var normalized))
             return;
 
         TryPushRounded(ctx, Math.Acos(normalized) * DegreesPerRadian * Scale);
     }
 
-    static void Cosine(IFungeExecutionContext ctx)
-        => TryPushRounded(ctx, Math.Cos(ToRadians(ctx.Pop())) * Scale);
+    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect)]
+    static void Cosine(int value, IFungeExecutionContext ctx)
+        => TryPushRounded(ctx, Math.Cos(ToRadians(value)) * Scale);
 
-    void RandomInteger(IFungeExecutionContext ctx)
+    [FingerprintInstruction('D', Effects = FingerprintEffects.Random)]
+    void RandomInteger(int value, IFungeExecutionContext ctx)
     {
-        var value = ctx.Pop();
         if (value == 0)
         {
             ctx.Push(0);
@@ -76,34 +50,32 @@ public sealed partial class FixedPointFingerprint(string? name = null) : IFinger
         }
     }
 
-    static void Sine(IFungeExecutionContext ctx)
-        => TryPushRounded(ctx, Math.Sin(ToRadians(ctx.Pop())) * Scale);
+    [FingerprintInstruction('I', Effects = FingerprintEffects.MayReflect)]
+    static void Sine(int value, IFungeExecutionContext ctx)
+        => TryPushRounded(ctx, Math.Sin(ToRadians(value)) * Scale);
 
-    static void ArcSine(IFungeExecutionContext ctx)
+    [FingerprintInstruction('J', Effects = FingerprintEffects.MayReflect)]
+    static void ArcSine(int value, IFungeExecutionContext ctx)
     {
-        var value = ctx.Pop();
         if (!TryGetUnitInput(ctx, value, out var normalized))
             return;
 
         TryPushRounded(ctx, Math.Asin(normalized) * DegreesPerRadian * Scale);
     }
 
-    static void Negate(IFungeExecutionContext ctx)
-        => ctx.Push(unchecked(-ctx.Pop()));
+    [FingerprintInstruction('N')]
+    static int Negate(int value) => unchecked(-value);
 
-    static void BitwiseOr(IFungeExecutionContext ctx)
+    [FingerprintInstruction('O')]
+    static int BitwiseOr(int right, int left) => left | right;
+
+    [FingerprintInstruction('P', Effects = FingerprintEffects.MayReflect)]
+    static void MultiplyByPi(int value, IFungeExecutionContext ctx)
+        => TryPushTruncated(ctx, Math.PI * value);
+
+    [FingerprintInstruction('Q', Effects = FingerprintEffects.MayReflect)]
+    static void SquareRoot(int value, IFungeExecutionContext ctx)
     {
-        var right = ctx.Pop();
-        var left = ctx.Pop();
-        ctx.Push(left | right);
-    }
-
-    static void MultiplyByPi(IFungeExecutionContext ctx)
-        => TryPushTruncated(ctx, Math.PI * ctx.Pop());
-
-    static void SquareRoot(IFungeExecutionContext ctx)
-    {
-        var value = ctx.Pop();
         if (value < 0)
         {
             ctx.Reflect();
@@ -113,10 +85,9 @@ public sealed partial class FixedPointFingerprint(string? name = null) : IFinger
         TryPushTruncated(ctx, Math.Sqrt(value));
     }
 
-    static void Power(IFungeExecutionContext ctx)
+    [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect)]
+    static void Power(int exponent, int basis, IFungeExecutionContext ctx)
     {
-        var exponent = ctx.Pop();
-        var basis = ctx.Pop();
         if (basis == 0 && exponent <= 0)
         {
             ctx.Reflect();
@@ -150,20 +121,18 @@ public sealed partial class FixedPointFingerprint(string? name = null) : IFinger
         ctx.Push(result);
     }
 
-    static void Sign(IFungeExecutionContext ctx)
+    [FingerprintInstruction('S')]
+    static int Sign(int value) => value switch
     {
-        var value = ctx.Pop();
-        ctx.Push(value switch
-        {
-            > 0 => 1,
-            < 0 => -1,
-            _ => 0,
-        });
-    }
+        > 0 => 1,
+        < 0 => -1,
+        _ => 0,
+    };
 
-    static void Tangent(IFungeExecutionContext ctx)
+    [FingerprintInstruction('T', Effects = FingerprintEffects.MayReflect)]
+    static void Tangent(int value, IFungeExecutionContext ctx)
     {
-        var radians = ToRadians(ctx.Pop());
+        var radians = ToRadians(value);
         if (Math.Abs(Math.Cos(radians)) < 1e-12)
         {
             ctx.Reflect();
@@ -173,21 +142,16 @@ public sealed partial class FixedPointFingerprint(string? name = null) : IFinger
         TryPushRounded(ctx, Math.Tan(radians) * Scale);
     }
 
-    static void ArcTangent(IFungeExecutionContext ctx)
-        => TryPushRounded(ctx, Math.Atan(ctx.Pop() / (double)Scale) * DegreesPerRadian * Scale);
+    [FingerprintInstruction('U', Effects = FingerprintEffects.MayReflect)]
+    static void ArcTangent(int value, IFungeExecutionContext ctx)
+        => TryPushRounded(ctx, Math.Atan(value / (double)Scale) * DegreesPerRadian * Scale);
 
-    static void AbsoluteValue(IFungeExecutionContext ctx)
-    {
-        var value = ctx.Pop();
-        ctx.Push(value == int.MinValue ? value : Math.Abs(value));
-    }
+    [FingerprintInstruction('V')]
+    static int AbsoluteValue(int value)
+        => value == int.MinValue ? value : Math.Abs(value);
 
-    static void BitwiseExclusiveOr(IFungeExecutionContext ctx)
-    {
-        var right = ctx.Pop();
-        var left = ctx.Pop();
-        ctx.Push(left ^ right);
-    }
+    [FingerprintInstruction('X')]
+    static int BitwiseExclusiveOr(int right, int left) => left ^ right;
 
     static double ToRadians(int scaledDegrees)
         => scaledDegrees / (double)Scale * RadiansPerDegree;

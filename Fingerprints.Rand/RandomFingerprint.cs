@@ -13,37 +13,18 @@ public sealed partial class RandomFingerprint(string? name = null) : IFingerprin
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('I', IntegerRandom)
-            .Add('M', MaximumInteger)
-            .Add('R', FloatRandom)
-            .Add('S', Seed)
-            .Add('T', TimeSeed)
-            .BuildInstructions();
-
-    static bool TryGetRandomContext(IFungeExecutionContext ctx, out IFungeRandomContext random)
+    [FingerprintInstruction('I', Effects = FingerprintEffects.Random | FingerprintEffects.MayReflect)]
+    static void IntegerRandom(int bound, IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungeRandomContext foundRandom)
+        if (ctx is not IFungeRandomContext random)
         {
-            random = null!;
+            // Push the operand back so the reflect leaves the stack untouched.
+            ctx.Push(bound);
             ctx.Reflect();
-            return false;
+            return;
         }
 
-        random = foundRandom;
-        return true;
-    }
-
-    static void IntegerRandom(IFungeExecutionContext ctx)
-    {
-        if (!TryGetRandomContext(ctx, out var random))
-            return;
-
-        var upperBound = unchecked((uint)ctx.Pop());
+        var upperBound = unchecked((uint)bound);
         if (upperBound == 0)
         {
             ctx.Reflect();
@@ -53,29 +34,42 @@ public sealed partial class RandomFingerprint(string? name = null) : IFingerprin
         ctx.Push(unchecked((int)random.NextUInt32(upperBound)));
     }
 
-    static void MaximumInteger(IFungeExecutionContext ctx)
-        => ctx.Push(int.MaxValue);
+    [FingerprintInstruction('M')]
+    static int MaximumInteger() => int.MaxValue;
 
+    [FingerprintInstruction('R', Effects = FingerprintEffects.Random | FingerprintEffects.MayReflect)]
     static void FloatRandom(IFungeExecutionContext ctx)
     {
-        if (!TryGetRandomContext(ctx, out var random))
+        if (ctx is not IFungeRandomContext random)
+        {
+            ctx.Reflect();
             return;
+        }
 
         ctx.Push(BitConverter.ToInt32(BitConverter.GetBytes(random.NextSingle()), 0));
     }
 
-    static void Seed(IFungeExecutionContext ctx)
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Random | FingerprintEffects.MayReflect)]
+    static void Seed(int seed, IFungeExecutionContext ctx)
     {
-        if (!TryGetRandomContext(ctx, out var random))
+        if (ctx is not IFungeRandomContext random)
+        {
+            ctx.Push(seed);
+            ctx.Reflect();
             return;
+        }
 
-        random.Reseed(unchecked((uint)ctx.Pop()));
+        random.Reseed(unchecked((uint)seed));
     }
 
+    [FingerprintInstruction('T', Effects = FingerprintEffects.Random | FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     static void TimeSeed(IFungeExecutionContext ctx)
     {
-        if (!TryGetRandomContext(ctx, out var random))
+        if (ctx is not IFungeRandomContext random)
+        {
+            ctx.Reflect();
             return;
+        }
 
         random.Reseed();
     }

@@ -142,4 +142,20 @@ public class HighResTimerFingerprintTests
         await Assert.That(ctx.Reflected).IsTrue();
     }
 
+
+    [Test]
+    public async Task Descriptors_DeclareClockEffects()
+    {
+        var fp = new HighResTimerFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(5);
+        foreach (var definition in fp.Instructions.Values)
+            await Assert.That(definition.Descriptor.Operands).IsEmpty();
+        await Assert.That(fp.Instructions['G'].Descriptor.Effects).IsEqualTo(FingerprintEffects.Clock);
+        await Assert.That(fp.Instructions['S'].Descriptor.Effects).IsEqualTo(FingerprintEffects.Clock);
+        await Assert.That(fp.Instructions['M'].Descriptor.Effects)
+            .IsEqualTo(FingerprintEffects.Clock | FingerprintEffects.MayReflect);
+        await Assert.That(fp.Instructions['T'].Descriptor.Effects)
+            .IsEqualTo(FingerprintEffects.Clock | FingerprintEffects.MayReflect);
+    }
+
 }

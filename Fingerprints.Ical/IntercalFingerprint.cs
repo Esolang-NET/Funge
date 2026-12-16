@@ -14,21 +14,6 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', UnaryAnd)
-            .Add('F', Forget)
-            .Add('I', Mingle)
-            .Add('N', Next)
-            .Add('O', UnaryOr)
-            .Add('R', Resume)
-            .Add('S', Select)
-            .Add('X', UnaryXor)
-            .BuildInstructions();
-
     static int DetermineWidth(int value)
         => unchecked((uint)value) <= 0xFFFF ? 16 : 32;
 
@@ -40,32 +25,36 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
             : unchecked((int)(u >> 1 | (u & 1u) << 31));
     }
 
-    static void UnaryAnd(IFungeExecutionContext ctx)
+    [FingerprintInstruction('A')]
+    static int UnaryAnd(int a) => a & RotateRight(a, DetermineWidth(a));
+
+    [FingerprintInstruction('F', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    void Forget(int n, IFungeExecutionContext ctx)
     {
-        var a = ctx.Pop();
-        var w = DetermineWidth(a);
-        ctx.Push(a & RotateRight(a, w));
+        if (ctx is not IFungeInstructionPointerContext ip)
+        {
+            // The capability check preceded the pop before migration;
+            // restore the operand so reflecting leaves the stack unchanged.
+            ctx.Push(n);
+            ctx.Reflect();
+            return;
+        }
+
+        if (n < 0)
+        {
+            ctx.Reflect();
+            return;
+        }
+
+        var stack = GetStack(ip.InstructionPointerId);
+        for (var i = 0; i < n && stack.Count > 0; i++)
+            stack.Pop();
     }
 
-    static void UnaryOr(IFungeExecutionContext ctx)
-    {
-        var a = ctx.Pop();
-        var w = DetermineWidth(a);
-        ctx.Push(a | RotateRight(a, w));
-    }
-
-    static void UnaryXor(IFungeExecutionContext ctx)
-    {
-        var a = ctx.Pop();
-        var w = DetermineWidth(a);
-        ctx.Push(a ^ RotateRight(a, w));
-    }
-
-    static void Mingle(IFungeExecutionContext ctx)
+    [FingerprintInstruction('I')]
+    static int Mingle(int b, int a)
     {
         // Mingle(a, b): result bit 2k+1 = a bit k, bit 2k = b bit k
-        var b = ctx.Pop();
-        var a = ctx.Pop();
         var result = 0;
         for (var k = 0; k < 16; k++)
         {
@@ -75,82 +64,53 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
                 result |= 1 << (2 * k);
         }
 
-        ctx.Push(result);
+        return result;
     }
 
-    static void Select(IFungeExecutionContext ctx)
+    [FingerprintInstruction('N', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    void Next(VectorOperand target, IFungeExecutionContext ctx)
     {
-        // Select(a, b): collect bits of a where b's bit is set, right-justified
-        var b = ctx.Pop();
-        var a = ctx.Pop();
-        var result = 0;
-        var pos = 0;
-        for (var k = 0; k < 32; k++)
+        // The generated adapter has already verified the vector capability
+        // (reflecting without popping when it is missing) and popped the
+        // target. The remaining checks preceded the pop before migration,
+        // so restore the target when reflecting to leave the stack unchanged.
+        if (ctx is not IFungePositionContext pos
+            || ctx is not IFungeInstructionPointerContext ip
+            || GetStack(ip.InstructionPointerId).Count >= 79)
         {
-            if ((b & (1 << k)) != 0)
-            {
-                if ((a & (1 << k)) != 0)
-                    result |= 1 << pos;
-                pos++;
-            }
-        }
-
-        ctx.Push(result);
-    }
-
-    Stack<(int X, int Y, int Z)> GetStack(int id)
-    {
-        if (!_addressStacks.TryGetValue(id, out var stack))
-        {
-            stack = new Stack<(int X, int Y, int Z)>();
-            _addressStacks[id] = stack;
-        }
-
-        return stack;
-    }
-
-    void Next(IFungeExecutionContext ctx)
-    {
-        if (ctx is not IFungePositionContext pos || ctx is not IFungeVectorContext vector)
-        {
+            ((IFungeVectorContext)ctx).PushVector(target.X, target.Y, target.Z);
             ctx.Reflect();
             return;
         }
 
-        if (!TryGetId(ctx, out var id))
-            return;
-
-        var stack = GetStack(id);
-        if (stack.Count >= 79)
-        {
-            ctx.Reflect();
-            return;
-        }
-
-        var target = vector.PopVector();
+        var stack = GetStack(ip.InstructionPointerId);
         stack.Push(pos.Position);
-        pos.Position = target;
+        pos.Position = (target.X, target.Y, target.Z);
     }
 
-    void Resume(IFungeExecutionContext ctx)
+    [FingerprintInstruction('O')]
+    static int UnaryOr(int a) => a | RotateRight(a, DetermineWidth(a));
+
+    [FingerprintInstruction('R', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    void Resume(int n, IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungePositionContext pos)
+        if (ctx is not IFungePositionContext pos
+            || ctx is not IFungeInstructionPointerContext ip)
         {
+            // The capability checks preceded the pop before migration;
+            // restore the operand so reflecting leaves the stack unchanged.
+            ctx.Push(n);
             ctx.Reflect();
             return;
         }
 
-        if (!TryGetId(ctx, out var id))
-            return;
-
-        var n = ctx.Pop();
         if (n < 0)
         {
             ctx.Reflect();
             return;
         }
 
-        var stack = GetStack(id);
+        var stack = GetStack(ip.InstructionPointerId);
         var last = pos.Position;
         var popped = 0;
         while (popped < n && stack.Count > 0)
@@ -163,34 +123,37 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
             pos.Position = last;
     }
 
-    void Forget(IFungeExecutionContext ctx)
+    [FingerprintInstruction('S')]
+    static int Select(int b, int a)
     {
-        if (!TryGetId(ctx, out var id))
-            return;
-
-        var n = ctx.Pop();
-        if (n < 0)
+        // Select(a, b): collect bits of a where b's bit is set, right-justified
+        var result = 0;
+        var pos = 0;
+        for (var k = 0; k < 32; k++)
         {
-            ctx.Reflect();
-            return;
+            if ((b & (1 << k)) != 0)
+            {
+                if ((a & (1 << k)) != 0)
+                    result |= 1 << pos;
+                pos++;
+            }
         }
 
-        var stack = GetStack(id);
-        for (var i = 0; i < n && stack.Count > 0; i++)
-            stack.Pop();
+        return result;
     }
 
-    static bool TryGetId(IFungeExecutionContext ctx, out int id)
+    [FingerprintInstruction('X')]
+    static int UnaryXor(int a) => a ^ RotateRight(a, DetermineWidth(a));
+
+    Stack<(int X, int Y, int Z)> GetStack(int id)
     {
-        if (ctx is not IFungeInstructionPointerContext ip)
+        if (!_addressStacks.TryGetValue(id, out var stack))
         {
-            id = 0;
-            ctx.Reflect();
-            return false;
+            stack = new Stack<(int X, int Y, int Z)>();
+            _addressStacks[id] = stack;
         }
 
-        id = ip.InstructionPointerId;
-        return true;
+        return stack;
     }
 
     /// <inheritdoc/>

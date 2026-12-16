@@ -15,39 +15,10 @@ public sealed partial class DoublePrecisionFloatFingerprint(string? name = null)
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', Add)
-            .Add('B', Sin)
-            .Add('C', Cos)
-            .Add('D', Divide)
-            .Add('E', Asin)
-            .Add('F', FromInt)
-            .Add('G', Atan)
-            .Add('H', Acos)
-            .Add('I', Truncate)
-            .Add('K', Ln)
-            .Add('L', Log10)
-            .Add('M', Multiply)
-            .Add('N', Negate)
-            .Add('P', Print)
-            .Add('Q', Sqrt)
-            .Add('S', Subtract)
-            .Add('T', Tan)
-            .Add('V', Abs)
-            .Add('X', Exp)
-            .Add('Y', Pow)
-            .BuildInstructions();
-
     // Two cells: push lower 32 bits first, upper 32 bits second.
-    // Pop: pop upper first, then lower.
-    static double PopDouble(IFungeExecutionContext ctx)
+    // Pop order is upper first, then lower.
+    static double ToDouble(int upper, int lower)
     {
-        var upper = ctx.Pop();
-        var lower = ctx.Pop();
         var bits = ((long)upper << 32) | unchecked((uint)lower);
         return BitConverter.Int64BitsToDouble(bits);
     }
@@ -59,69 +30,97 @@ public sealed partial class DoublePrecisionFloatFingerprint(string? name = null)
         ctx.Push(unchecked((int)(bits >> 32)));
     }
 
-    static void Add(IFungeExecutionContext ctx)
-    {
-        var y = PopDouble(ctx);
-        var x = PopDouble(ctx);
-        PushDouble(ctx, x + y);
-    }
+    [FingerprintInstruction('A')]
+    static void Add(int upper2, int lower2, int upper1, int lower1, IFungeExecutionContext ctx)
+        => PushDouble(ctx, ToDouble(upper1, lower1) + ToDouble(upper2, lower2));
 
-    static void Sin(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Sin(PopDouble(ctx)));
-    static void Cos(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Cos(PopDouble(ctx)));
+    [FingerprintInstruction('B')]
+    static void Sin(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Sin(ToDouble(upper, lower)));
 
-    static void Divide(IFungeExecutionContext ctx)
-    {
-        var y = PopDouble(ctx);
-        var x = PopDouble(ctx);
-        PushDouble(ctx, x / y);
-    }
+    [FingerprintInstruction('C')]
+    static void Cos(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Cos(ToDouble(upper, lower)));
 
-    static void Asin(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Asin(PopDouble(ctx)));
-    static void FromInt(IFungeExecutionContext ctx) => PushDouble(ctx, (double)ctx.Pop());
-    static void Atan(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Atan(PopDouble(ctx)));
-    static void Acos(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Acos(PopDouble(ctx)));
-    static void Truncate(IFungeExecutionContext ctx) => ctx.Push((int)Math.Truncate(PopDouble(ctx)));
-    static void Ln(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Log(PopDouble(ctx)));
-    static void Log10(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Log10(PopDouble(ctx)));
+    [FingerprintInstruction('D')]
+    static void Divide(int upper2, int lower2, int upper1, int lower1, IFungeExecutionContext ctx)
+        => PushDouble(ctx, ToDouble(upper1, lower1) / ToDouble(upper2, lower2));
 
-    static void Multiply(IFungeExecutionContext ctx)
-    {
-        var y = PopDouble(ctx);
-        var x = PopDouble(ctx);
-        PushDouble(ctx, x * y);
-    }
+    [FingerprintInstruction('E')]
+    static void Asin(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Asin(ToDouble(upper, lower)));
 
-    static void Negate(IFungeExecutionContext ctx) => PushDouble(ctx, -PopDouble(ctx));
+    [FingerprintInstruction('F')]
+    static void FromInt(int value, IFungeExecutionContext ctx)
+        => PushDouble(ctx, (double)value);
 
-    static async ValueTask Print(IFungeExecutionContext ctx)
+    [FingerprintInstruction('G')]
+    static void Atan(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Atan(ToDouble(upper, lower)));
+
+    [FingerprintInstruction('H')]
+    static void Acos(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Acos(ToDouble(upper, lower)));
+
+    [FingerprintInstruction('I')]
+    static int Truncate(int upper, int lower)
+        => (int)Math.Truncate(ToDouble(upper, lower));
+
+    [FingerprintInstruction('K')]
+    static void Ln(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Log(ToDouble(upper, lower)));
+
+    [FingerprintInstruction('L')]
+    static void Log10(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Log10(ToDouble(upper, lower)));
+
+    [FingerprintInstruction('M')]
+    static void Multiply(int upper2, int lower2, int upper1, int lower1, IFungeExecutionContext ctx)
+        => PushDouble(ctx, ToDouble(upper1, lower1) * ToDouble(upper2, lower2));
+
+    [FingerprintInstruction('N')]
+    static void Negate(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, -ToDouble(upper, lower));
+
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    static async ValueTask Print(int upper, int lower, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
         {
+            // The adapter already popped the operands; push them back so
+            // reflecting preserves the stack, as the pre-migration
+            // handler checked the capability before popping.
+            ctx.Push(lower);
+            ctx.Push(upper);
             ctx.Reflect();
             return;
         }
 
-        await output.WriteStringAsync(PopDouble(ctx).ToString(CultureInfo.InvariantCulture));
+        await output.WriteStringAsync(ToDouble(upper, lower).ToString(CultureInfo.InvariantCulture));
     }
 
-    static void Sqrt(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Sqrt(PopDouble(ctx)));
+    [FingerprintInstruction('Q')]
+    static void Sqrt(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Sqrt(ToDouble(upper, lower)));
 
-    static void Subtract(IFungeExecutionContext ctx)
-    {
-        var y = PopDouble(ctx);
-        var x = PopDouble(ctx);
-        PushDouble(ctx, x - y);
-    }
+    [FingerprintInstruction('S')]
+    static void Subtract(int upper2, int lower2, int upper1, int lower1, IFungeExecutionContext ctx)
+        => PushDouble(ctx, ToDouble(upper1, lower1) - ToDouble(upper2, lower2));
 
-    static void Tan(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Tan(PopDouble(ctx)));
-    static void Abs(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Abs(PopDouble(ctx)));
-    static void Exp(IFungeExecutionContext ctx) => PushDouble(ctx, Math.Exp(PopDouble(ctx)));
+    [FingerprintInstruction('T')]
+    static void Tan(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Tan(ToDouble(upper, lower)));
 
-    static void Pow(IFungeExecutionContext ctx)
-    {
+    [FingerprintInstruction('V')]
+    static void Abs(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Abs(ToDouble(upper, lower)));
+
+    [FingerprintInstruction('X')]
+    static void Exp(int upper, int lower, IFungeExecutionContext ctx)
+        => PushDouble(ctx, Math.Exp(ToDouble(upper, lower)));
+
+    [FingerprintInstruction('Y')]
+    static void Pow(int xUpper, int xLower, int yUpper, int yLower, IFungeExecutionContext ctx)
         // Y: x y — (y^x): x on top
-        var x = PopDouble(ctx);
-        var y = PopDouble(ctx);
-        PushDouble(ctx, Math.Pow(y, x));
-    }
+        => PushDouble(ctx, Math.Pow(ToDouble(yUpper, yLower), ToDouble(xUpper, xLower)));
 }

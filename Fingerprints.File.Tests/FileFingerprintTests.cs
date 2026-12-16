@@ -457,6 +457,45 @@ public class FileFingerprintTests
     }
 
     [Test]
+    public async Task Open_WithoutCapabilities_PushesVectorBackAndReflects()
+    {
+        // Filename and flags are consumed (as before the migration);
+        // the buffer vector cells remain on the stack.
+        using var fp = new FileFingerprint();
+        foreach (var ctx in new IFungeExecutionContext[] { new CoreOnlyContext(), new IpOnlyContext() })
+        {
+            ctx.Push(1);
+            ctx.Push(2);
+            ctx.Push(3);
+            ctx.Push(4); // flags
+            ctx.Push(0);
+            foreach (var c in "file.tmp")
+                ctx.Push(c);
+            await (await Instruction(fp, 'O'))(ctx);
+            await Assert.That(ctx.Pop()).IsEqualTo(3);
+            await Assert.That(ctx.Pop()).IsEqualTo(2);
+            await Assert.That(ctx.Pop()).IsEqualTo(1);
+        }
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        using var fp = new FileFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(9);
+        foreach (var definition in fp.Instructions.Values)
+            await Assert.That(definition.Descriptor.IsUnknown).IsFalse();
+        // G/L peek the handle, so they declare no popped operands.
+        await Assert.That(fp.Instructions['G'].Descriptor.Operands.Count).IsEqualTo(0);
+        await Assert.That(fp.Instructions['L'].Descriptor.Operands.Count).IsEqualTo(0);
+        var open = fp.Instructions['O'].Descriptor;
+        await Assert.That(open.Operands[0]).IsEqualTo(FingerprintOperand.String0);
+        await Assert.That(open.Operands.Count).IsEqualTo(5);
+        await Assert.That(fp.Instructions['R'].Descriptor.Effects).IsEqualTo(
+            FingerprintEffects.FileSystem | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect);
+    }
+
+    [Test]
     public async Task InvalidHandle_ReflectsForEveryInstruction()
     {
         using var fp = new FileFingerprint();

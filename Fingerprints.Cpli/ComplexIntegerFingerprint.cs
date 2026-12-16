@@ -15,89 +15,63 @@ public sealed partial class ComplexIntegerFingerprint(string? name = null) : IFi
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', Add)
-            .Add('D', Divide)
-            .Add('M', Multiply)
-            .Add('O', Output)
-            .Add('S', Subtract)
-            .Add('V', Magnitude)
-            .BuildInstructions();
-
     // Stack layout: real (lower), imag (upper).
-    // For binary ops: pop d(imag2), c(real2), b(imag1), a(real1).
-    static (int real, int imag) PopComplex(IFungeExecutionContext ctx)
-    {
-        var imag = ctx.Pop();
-        var real = ctx.Pop();
-        return (real, imag);
-    }
-
+    // For binary ops the pop order is imag2, real2, imag1, real1.
     static void PushComplex(IFungeExecutionContext ctx, int real, int imag)
     {
         ctx.Push(real);
         ctx.Push(imag);
     }
 
-    static void Add(IFungeExecutionContext ctx)
-    {
-        var (c, d) = PopComplex(ctx);
-        var (a, b) = PopComplex(ctx);
-        PushComplex(ctx, unchecked(a + c), unchecked(b + d));
-    }
+    [FingerprintInstruction('A')]
+    static void Add(int imag2, int real2, int imag1, int real1, IFungeExecutionContext ctx)
+        => PushComplex(ctx, unchecked(real1 + real2), unchecked(imag1 + imag2));
 
-    static void Subtract(IFungeExecutionContext ctx)
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    static void Divide(int imag2, int real2, int imag1, int real1, IFungeExecutionContext ctx)
     {
-        var (c, d) = PopComplex(ctx);
-        var (a, b) = PopComplex(ctx);
-        PushComplex(ctx, unchecked(a - c), unchecked(b - d));
-    }
-
-    static void Multiply(IFungeExecutionContext ctx)
-    {
-        var (c, d) = PopComplex(ctx);
-        var (a, b) = PopComplex(ctx);
-        // (a+bi)*(c+di) = (ac-bd) + (ad+bc)i
-        PushComplex(ctx, unchecked(a * c - b * d), unchecked(a * d + b * c));
-    }
-
-    static void Divide(IFungeExecutionContext ctx)
-    {
-        var (c, d) = PopComplex(ctx);
-        var (a, b) = PopComplex(ctx);
-        if (c == 0 && d == 0)
+        if (real2 == 0 && imag2 == 0)
         {
             ctx.Reflect();
             return;
         }
 
-        var denom = c * c + d * d;
-        var realPart = (int)Math.Truncate((double)(a * c + b * d) / denom);
-        var imagPart = (int)Math.Truncate((double)(b * c - a * d) / denom);
+        var denom = real2 * real2 + imag2 * imag2;
+        var realPart = (int)Math.Truncate((double)(real1 * real2 + imag1 * imag2) / denom);
+        var imagPart = (int)Math.Truncate((double)(imag1 * real2 - real1 * imag2) / denom);
         PushComplex(ctx, realPart, imagPart);
     }
 
-    static async ValueTask Output(IFungeExecutionContext ctx)
+    [FingerprintInstruction('M')]
+    static void Multiply(int imag2, int real2, int imag1, int real1, IFungeExecutionContext ctx)
+        // (a+bi)*(c+di) = (ac-bd) + (ad+bc)i
+        => PushComplex(
+            ctx,
+            unchecked(real1 * real2 - imag1 * imag2),
+            unchecked(real1 * imag2 + imag1 * real2));
+
+    [FingerprintInstruction('O', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    static async ValueTask Output(int imag, int real, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
         {
+            // The adapter already popped the operands; push them back so
+            // reflecting preserves the stack, as the pre-migration
+            // handler checked the capability before popping.
+            ctx.Push(real);
+            ctx.Push(imag);
             ctx.Reflect();
             return;
         }
 
-        var b = ctx.Pop();
-        var a = ctx.Pop();
-        await output.WriteStringAsync(string.Format(CultureInfo.InvariantCulture, "{0}+{1}i", a, b));
+        await output.WriteStringAsync(string.Format(CultureInfo.InvariantCulture, "{0}+{1}i", real, imag));
     }
 
-    static void Magnitude(IFungeExecutionContext ctx)
-    {
-        var b = ctx.Pop();
-        var a = ctx.Pop();
-        ctx.Push((int)Math.Sqrt((double)a * a + (double)b * b));
-    }
+    [FingerprintInstruction('S')]
+    static void Subtract(int imag2, int real2, int imag1, int real1, IFungeExecutionContext ctx)
+        => PushComplex(ctx, unchecked(real1 - real2), unchecked(imag1 - imag2));
+
+    [FingerprintInstruction('V')]
+    static int Magnitude(int imag, int real)
+        => (int)Math.Sqrt((double)real * real + (double)imag * imag);
 }

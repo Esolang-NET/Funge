@@ -13,25 +13,16 @@ public sealed partial class DateFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', AddDays)
-            .Add('C', JulianDayToCalendarDate)
-            .Add('D', DaysBetweenDates)
-            .Add('J', CalendarDateToJulianDay)
-            .Add('T', YearDayOfYearToDate)
-            .Add('W', DayOfWeek)
-            .Add('Y', DayOfYear)
-            .BuildInstructions();
-
-    static void AddDays(IFungeExecutionContext ctx)
+    // A date is three cells: year (lower), month, day (upper), so the pop
+    // order is day, month, year.
+    [FingerprintInstruction('A', Effects = FingerprintEffects.MayReflect)]
+    static void AddDays(int days, int day, int month, int year, IFungeExecutionContext ctx)
     {
-        var days = ctx.Pop();
-        if (!TryPopDate(ctx, out var year, out var month, out var day))
+        if (!IsValidDate(year, month, day))
+        {
+            ctx.Reflect();
             return;
+        }
 
         var julianDay = ToJulianDayNumber(year, month, day);
         var resultingJulianDay = (long)julianDay + days;
@@ -39,36 +30,53 @@ public sealed partial class DateFingerprint(string? name = null) : IFingerprint
             ctx.Reflect();
     }
 
-    static void JulianDayToCalendarDate(IFungeExecutionContext ctx)
+    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect)]
+    static void JulianDayToCalendarDate(int julianDay, IFungeExecutionContext ctx)
     {
-        var julianDay = ctx.Pop();
         if (!TryPushDateFromJulianDay(ctx, julianDay))
             ctx.Reflect();
     }
 
-    static void DaysBetweenDates(IFungeExecutionContext ctx)
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    static void DaysBetweenDates(
+        int day2, int month2, int year2,
+        int day1, int month1, int year1,
+        IFungeExecutionContext ctx)
     {
-        if (!TryPopDate(ctx, out var year2, out var month2, out var day2))
+        if (!IsValidDate(year2, month2, day2))
+        {
+            // The pre-migration handler validated the first date popped
+            // before popping the second date, so push the second date
+            // back before reflecting to preserve the stack.
+            PushDate(ctx, year1, month1, day1);
+            ctx.Reflect();
             return;
+        }
 
-        if (!TryPopDate(ctx, out var year1, out var month1, out var day1))
+        if (!IsValidDate(year1, month1, day1))
+        {
+            ctx.Reflect();
             return;
+        }
 
         ctx.Push(ToJulianDayNumber(year2, month2, day2) - ToJulianDayNumber(year1, month1, day1));
     }
 
-    static void CalendarDateToJulianDay(IFungeExecutionContext ctx)
+    [FingerprintInstruction('J', Effects = FingerprintEffects.MayReflect)]
+    static void CalendarDateToJulianDay(int day, int month, int year, IFungeExecutionContext ctx)
     {
-        if (!TryPopDate(ctx, out var year, out var month, out var day))
+        if (!IsValidDate(year, month, day))
+        {
+            ctx.Reflect();
             return;
+        }
 
         ctx.Push(ToJulianDayNumber(year, month, day));
     }
 
-    static void YearDayOfYearToDate(IFungeExecutionContext ctx)
+    [FingerprintInstruction('T', Effects = FingerprintEffects.MayReflect)]
+    static void YearDayOfYearToDate(int dayOfYear, int year, IFungeExecutionContext ctx)
     {
-        var dayOfYear = ctx.Pop();
-        var year = ctx.Pop();
         if (!TryCreateDateFromDayOfYear(year, dayOfYear, out var month, out var day))
         {
             ctx.Reflect();
@@ -78,37 +86,30 @@ public sealed partial class DateFingerprint(string? name = null) : IFingerprint
         PushDate(ctx, year, month, day);
     }
 
-    static void DayOfWeek(IFungeExecutionContext ctx)
+    [FingerprintInstruction('W', Effects = FingerprintEffects.MayReflect)]
+    static void DayOfWeek(int day, int month, int year, IFungeExecutionContext ctx)
     {
-        if (!TryPopDate(ctx, out var year, out var month, out var day))
+        if (!IsValidDate(year, month, day))
+        {
+            ctx.Reflect();
             return;
+        }
 
         var date = new DateTime(year, month, day, 12, 0, 0, DateTimeKind.Unspecified);
         ctx.Push(((int)date.DayOfWeek + 6) % 7);
     }
 
-    static void DayOfYear(IFungeExecutionContext ctx)
+    [FingerprintInstruction('Y', Effects = FingerprintEffects.MayReflect)]
+    static void DayOfYear(int day, int month, int year, IFungeExecutionContext ctx)
     {
-        if (!TryPopDate(ctx, out var year, out var month, out var day))
-            return;
-
-        var date = new DateTime(year, month, day, 12, 0, 0, DateTimeKind.Unspecified);
-        ctx.Push(date.DayOfYear - 1);
-    }
-
-    static bool TryPopDate(IFungeExecutionContext ctx, out int year, out int month, out int day)
-    {
-        day = ctx.Pop();
-        month = ctx.Pop();
-        year = ctx.Pop();
-
         if (!IsValidDate(year, month, day))
         {
             ctx.Reflect();
-            return false;
+            return;
         }
 
-        return true;
+        var date = new DateTime(year, month, day, 12, 0, 0, DateTimeKind.Unspecified);
+        ctx.Push(date.DayOfYear - 1);
     }
 
     static void PushDate(IFungeExecutionContext ctx, int year, int month, int day)

@@ -53,6 +53,18 @@ sealed class CoreOnlyContext : IFungeExecutionContext
     public void Reflect() => Reflected = true;
 }
 
+sealed class VectorOnlyContext : IFungeExecutionContext, IFungeVectorContext
+{
+    public Stack<int> Stack { get; } = new();
+    public bool Reflected { get; set; }
+    public void Push(int value) => Stack.Push(value);
+    public int Pop() => Stack.Count > 0 ? Stack.Pop() : 0;
+    public int Peek() => Stack.Count > 0 ? Stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public (int X, int Y, int Z) PopVector() { var z = Pop(); var y = Pop(); var x = Pop(); return (x, y, z); }
+    public void PushVector(int x, int y, int z) { Push(x); Push(y); Push(z); }
+}
+
 public class ArrayFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(ArrayFingerprint fp, char ch)
@@ -201,6 +213,28 @@ public class ArrayFingerprintTests
             var ctx = new CoreOnlyContext();
             await (await Instruction(fp, ch))(ctx);
             await Assert.That(ctx.Reflected).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task MissingSpace_RestoresOperandsAndReflects()
+    {
+        var fp = new ArrayFingerprint();
+        foreach (var (ch, cells) in new (char, int[])[]
+        {
+            ('A', [10, 20, 30, 42, -2]),
+            ('B', [10, 20, 30, 2]),
+            ('C', [10, 20, 30, 77, -2, 3]),
+            ('D', [10, 20, 30, -2, 3]),
+            ('E', [10, 20, 30, 88, 1, -2, 3]),
+            ('F', [10, 20, 30, 1, -2, 3]),
+        })
+        {
+            var ctx = new VectorOnlyContext();
+            foreach (var cell in cells) ctx.Push(cell);
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+            await Assert.That(ctx.Stack.Reverse()).IsEquivalentTo(cells);
         }
     }
 

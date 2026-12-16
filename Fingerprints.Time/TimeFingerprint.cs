@@ -14,30 +14,16 @@ public sealed partial class TimeFingerprint(string? name = null) : IFingerprint,
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('D', GetDayOfMonth)
-            .Add('F', GetDayOfYear)
-            .Add('G', UseGmt)
-            .Add('H', GetHour)
-            .Add('L', UseLocalTime)
-            .Add('M', GetMinute)
-            .Add('O', GetMonth)
-            .Add('S', GetSecond)
-            .Add('W', GetDayOfWeek)
-            .Add('Y', GetYear)
-            .BuildInstructions();
-
     DateTime CurrentTime(IFungeExecutionContext ctx)
         => GetUseGmt(ctx) ? DateTime.UtcNow : DateTime.Now;
 
+    [FingerprintInstruction('D', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     void GetDayOfMonth(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Day);
 
+    [FingerprintInstruction('F', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     void GetDayOfYear(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).DayOfYear - 1);
 
+    [FingerprintInstruction('G', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
     void UseGmt(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerId(ctx, out var instructionPointerId))
@@ -46,8 +32,10 @@ public sealed partial class TimeFingerprint(string? name = null) : IFingerprint,
         _useGmtByInstructionPointer[instructionPointerId] = true;
     }
 
+    [FingerprintInstruction('H', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     void GetHour(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Hour);
 
+    [FingerprintInstruction('L', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
     void UseLocalTime(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerId(ctx, out var instructionPointerId))
@@ -56,14 +44,19 @@ public sealed partial class TimeFingerprint(string? name = null) : IFingerprint,
         _useGmtByInstructionPointer[instructionPointerId] = false;
     }
 
+    [FingerprintInstruction('M', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     void GetMinute(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Minute);
 
+    [FingerprintInstruction('O', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     void GetMonth(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Month);
 
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     void GetSecond(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Second);
 
+    [FingerprintInstruction('W', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     void GetDayOfWeek(IFungeExecutionContext ctx) => ctx.Push((int)CurrentTime(ctx).DayOfWeek + 1);
 
+    [FingerprintInstruction('Y', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     void GetYear(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Year);
 
     bool GetUseGmt(IFungeExecutionContext ctx)

@@ -13,29 +13,9 @@ public sealed partial class DirectoryFingerprint(string? name = null) : IFingerp
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('C', ChangeDirectory)
-            .Add('M', MakeDirectory)
-            .Add('R', RemoveDirectory)
-            .BuildInstructions();
-
-    static string Pop0gnirts(IFungeExecutionContext ctx)
+    [FingerprintInstruction('C', Effects = FingerprintEffects.FileSystem | FingerprintEffects.Environment | FingerprintEffects.MayReflect)]
+    static void ChangeDirectory(string path, IFungeExecutionContext ctx)
     {
-        var chars = new List<char>();
-        int c;
-        while ((c = ctx.Pop()) != 0)
-            chars.Insert(0, (char)c);
-        return new string([.. chars]);
-    }
-
-    static void ChangeDirectory(IFungeExecutionContext ctx)
-    {
-        var path = Pop0gnirts(ctx);
-
         try
         {
             Directory.SetCurrentDirectory(path);
@@ -46,10 +26,9 @@ public sealed partial class DirectoryFingerprint(string? name = null) : IFingerp
         }
     }
 
-    static void MakeDirectory(IFungeExecutionContext ctx)
+    [FingerprintInstruction('M', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    static void MakeDirectory(string path, IFungeExecutionContext ctx)
     {
-        var path = Pop0gnirts(ctx);
-
         try
         {
             Directory.CreateDirectory(path);
@@ -60,10 +39,9 @@ public sealed partial class DirectoryFingerprint(string? name = null) : IFingerp
         }
     }
 
-    static void RemoveDirectory(IFungeExecutionContext ctx)
+    [FingerprintInstruction('R', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    static void RemoveDirectory(string path, IFungeExecutionContext ctx)
     {
-        var path = Pop0gnirts(ctx);
-
         try
         {
             Directory.Delete(path);

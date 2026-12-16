@@ -7,8 +7,10 @@ sealed class TestContext :
     IFungeInstructionPointerContext,
     IFungePositionContext,
     IFungeVectorContext,
-    IFungeStorageOffsetContext
+    IFungeStorageOffsetContext,
+    IFungeStackContext
 {
+    public int StackDepth => _stack.Count;
     readonly Stack<int> _stack = new();
 
     public bool Reflected { get; set; }
@@ -55,9 +57,11 @@ sealed class NoOffsetContext :
     IFungeExecutionContext,
     IFungeInstructionPointerContext,
     IFungePositionContext,
-    IFungeVectorContext
+    IFungeVectorContext,
+    IFungeStackContext
 {
     readonly Stack<int> _stack = new();
+    public int StackDepth => _stack.Count;
     public bool Reflected { get; set; }
     public int InstructionPointerId { get; set; } = 1;
     public (int X, int Y, int Z) Position { get; set; } = (2, 3, 0);
@@ -80,6 +84,41 @@ sealed class NoOffsetContext :
         Push(y);
         Push(z);
     }
+}
+
+sealed class VectorOnlyContext : IFungeExecutionContext, IFungeVectorContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public int StackDepth => _stack.Count;
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop();
+        var y = Pop();
+        var x = Pop();
+        return (x, y, z);
+    }
+    public void PushVector(int x, int y, int z)
+    {
+        Push(x);
+        Push(y);
+        Push(z);
+    }
+}
+
+sealed class StackOnlyContext : IFungeExecutionContext, IFungeStackContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public int StackDepth => _stack.Count;
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
 }
 
 public class SubroutineFingerprintTests
@@ -174,14 +213,20 @@ public class SubroutineFingerprintTests
         var ret = await Instruction(fp, 'R');
 
         var ctx1 = new TestContext();
+        ctx1.Push(7);
         ctx1.Push(-1);
         await call(ctx1);
         await Assert.That(ctx1.Reflected).IsTrue();
+        await Assert.That(ctx1.Pop()).IsEqualTo(7);
+        await Assert.That(ctx1.StackDepth).IsEqualTo(0);
 
         var ctx2 = new TestContext();
+        ctx2.Push(7);
         ctx2.Push(-1);
         await ret(ctx2);
         await Assert.That(ctx2.Reflected).IsTrue();
+        await Assert.That(ctx2.Pop()).IsEqualTo(7);
+        await Assert.That(ctx2.StackDepth).IsEqualTo(0);
     }
 
     [Test]
@@ -227,6 +272,129 @@ public class SubroutineFingerprintTests
         await (await Instruction(fp, instruction))(ctx);
 
         await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.PopVector()).IsEqualTo((1, 2, 3));
+        await Assert.That(ctx.StackDepth).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Call_OnEmptyStack_UsesZeroCountAndTarget()
+    {
+        var fp = new SubroutineFingerprint();
+        var ctx = new TestContext { Position = (4, 1, 0), Delta = (0, 1, 0) };
+
+        await (await Instruction(fp, 'C'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.Position).IsEqualTo((0, 0, 0));
+        await Assert.That(ctx.Delta).IsEqualTo((1, 0, 0));
+        await Assert.That(ctx.PopVector()).IsEqualTo((0, 1, 0));
+        await Assert.That(ctx.PopVector()).IsEqualTo((4, 1, 0));
+        await Assert.That(ctx.StackDepth).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Call_WithMissingArgumentCells_PadsWithZeroes()
+    {
+        var fp = new SubroutineFingerprint();
+        var ctx = new TestContext { Position = (4, 1, 0), Delta = (0, 1, 0) };
+        ctx.PushVector(7, 8, 1);
+        ctx.Push(2);
+
+        await (await Instruction(fp, 'C'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.Position).IsEqualTo((7, 8, 1));
+        await Assert.That(ctx.Pop()).IsEqualTo(0);
+        await Assert.That(ctx.Pop()).IsEqualTo(0);
+        await Assert.That(ctx.PopVector()).IsEqualTo((0, 1, 0));
+        await Assert.That(ctx.PopVector()).IsEqualTo((4, 1, 0));
+        await Assert.That(ctx.StackDepth).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Call_WithoutPositionCapability_RestoresWholeStackAndReflects()
+    {
+        var fp = new SubroutineFingerprint();
+        var ctx = new StackOnlyContext();
+        ctx.Push(10);
+        ctx.Push(1);
+        ctx.Push(2);
+        ctx.Push(3);
+        ctx.Push(0);
+
+        await (await Instruction(fp, 'C'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(0);
+        await Assert.That(ctx.Pop()).IsEqualTo(3);
+        await Assert.That(ctx.Pop()).IsEqualTo(2);
+        await Assert.That(ctx.Pop()).IsEqualTo(1);
+        await Assert.That(ctx.Pop()).IsEqualTo(10);
+        await Assert.That(ctx.StackDepth).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Jump_WithoutPositionCapability_RestoresVectorAndReflects()
+    {
+        var fp = new SubroutineFingerprint();
+        var ctx = new VectorOnlyContext();
+        ctx.Push(9);
+        ctx.PushVector(1, 2, 3);
+
+        await (await Instruction(fp, 'J'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.PopVector()).IsEqualTo((1, 2, 3));
+        await Assert.That(ctx.Pop()).IsEqualTo(9);
+        await Assert.That(ctx.StackDepth).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Return_WithoutPositionCapability_RestoresOperandsAndReflects()
+    {
+        var fp = new SubroutineFingerprint();
+        var ctx = new VectorOnlyContext();
+        ctx.Push(9);
+        ctx.PushVector(4, 1, 0);
+        ctx.PushVector(0, 1, 0);
+        ctx.Push(10);
+        ctx.Push(20);
+        ctx.Push(2);
+
+        await (await Instruction(fp, 'R'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(2);
+        await Assert.That(ctx.Pop()).IsEqualTo(20);
+        await Assert.That(ctx.Pop()).IsEqualTo(10);
+        await Assert.That(ctx.PopVector()).IsEqualTo((0, 1, 0));
+        await Assert.That(ctx.PopVector()).IsEqualTo((4, 1, 0));
+        await Assert.That(ctx.Pop()).IsEqualTo(9);
+        await Assert.That(ctx.StackDepth).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new SubroutineFingerprint();
+        (char Letter, string Operands, FingerprintEffects Effects)[] expected =
+        [
+            ('A', "", FingerprintEffects.Mode | FingerprintEffects.MayReflect),
+            ('C', "WholeStack", FingerprintEffects.IpControl | FingerprintEffects.MayReflect),
+            ('J', "Vector", FingerprintEffects.IpControl | FingerprintEffects.MayReflect),
+            ('O', "", FingerprintEffects.Mode | FingerprintEffects.MayReflect),
+            ('R', "CountedCells,Vector,Vector", FingerprintEffects.IpControl | FingerprintEffects.MayReflect),
+        ];
+
+        await Assert.That(fp.Instructions.Count).IsEqualTo(expected.Length);
+        foreach (var (letter, operands, effects) in expected)
+        {
+            var descriptor = fp.Instructions[letter].Descriptor;
+            await Assert.That(descriptor.IsUnknown).IsFalse();
+            await Assert.That(string.Join(",", descriptor.Operands.Select(static o => o.Kind)))
+                .IsEqualTo(operands);
+            await Assert.That(descriptor.Effects).IsEqualTo(effects);
+        }
     }
 
 }

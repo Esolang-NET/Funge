@@ -46,6 +46,31 @@ sealed class BasicContext : IFungeExecutionContext
     public void Reflect() => Reflected = true;
 }
 
+sealed class VectorOnlyContext : IFungeExecutionContext, IFungeVectorContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop();
+        var y = Pop();
+        var x = Pop();
+        return (x, y, z);
+    }
+
+    public void PushVector(int x, int y, int z)
+    {
+        Push(x);
+        Push(y);
+        Push(z);
+    }
+}
+
 public class SetOperationsFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(SetOperationsFingerprint fp, char ch)
@@ -406,5 +431,184 @@ public class SetOperationsFingerprintTests
         ctx.Push(1_000_001);
         await (await Instruction(fp, 'Z'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    static async Task AssertDescriptor(
+        IFingerprint fingerprint,
+        char letter,
+        FingerprintEffects effects,
+        params FingerprintOperandKind[] operands)
+    {
+        var descriptor = fingerprint.Instructions[letter].Descriptor;
+        await Assert.That(descriptor.IsUnknown).IsFalse();
+        await Assert.That(descriptor.Effects).IsEqualTo(effects);
+        await Assert.That(string.Join(",", descriptor.Operands.Select(static o => o.Kind)))
+            .IsEqualTo(string.Join(",", operands));
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new SetOperationsFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(13);
+        foreach (var letter in "AR")
+            await AssertDescriptor(fp, letter, FingerprintEffects.MayReflect,
+                FingerprintOperandKind.Cell, FingerprintOperandKind.CountedCells);
+        foreach (var letter in "CDPZ")
+            await AssertDescriptor(fp, letter,
+                letter == 'P'
+                    ? FingerprintEffects.Output | FingerprintEffects.MayReflect
+                    : FingerprintEffects.MayReflect,
+                FingerprintOperandKind.CountedCells);
+        foreach (var letter in "ISUX")
+            await AssertDescriptor(fp, letter, FingerprintEffects.MayReflect,
+                FingerprintOperandKind.CountedCells, FingerprintOperandKind.CountedCells);
+        await AssertDescriptor(fp, 'M', FingerprintEffects.MayReflect,
+            FingerprintOperandKind.CountedCells, FingerprintOperandKind.Cell);
+        await AssertDescriptor(fp, 'G',
+            FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect,
+            FingerprintOperandKind.Vector, FingerprintOperandKind.Vector);
+        await AssertDescriptor(fp, 'W',
+            FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+            FingerprintOperandKind.Vector, FingerprintOperandKind.Vector,
+            FingerprintOperandKind.CountedCells);
+    }
+
+    [Test]
+    public async Task DuplicateElements_LeaveUnpoppedTailOnStack()
+    {
+        var fp = new SetOperationsFingerprint();
+
+        // Set {5, 5, 9}: the duplicate is found before 9 is popped.
+        var discard = new TestContext();
+        discard.Push(9); discard.Push(5); discard.Push(5); discard.Push(3);
+        await (await Instruction(fp, 'Z'))(discard);
+        await Assert.That(discard.Reflected).IsTrue();
+        await Assert.That(discard.Pop()).IsEqualTo(9);
+
+        // Member: the value below the set is not popped either.
+        var member = new TestContext();
+        member.Push(42); member.Push(9); member.Push(5); member.Push(5); member.Push(3);
+        await (await Instruction(fp, 'M'))(member);
+        await Assert.That(member.Reflected).IsTrue();
+        await Assert.That(member.Pop()).IsEqualTo(9);
+        await Assert.That(member.Pop()).IsEqualTo(42);
+
+        // Two sets: b (on top) has a duplicate, so a below stays untouched.
+        var union = new TestContext();
+        PushSet(union, 1, 2); // a
+        union.Push(9); union.Push(5); union.Push(5); union.Push(3); // b
+        await (await Instruction(fp, 'U'))(union);
+        await Assert.That(union.Reflected).IsTrue();
+        await Assert.That(union.Pop()).IsEqualTo(9);
+        await Assert.That(PopSet(union)).IsEquivalentTo((int[])[1, 2], CollectionOrdering.Any);
+
+        // Two sets: b is valid but a has a duplicate; a's tail stays.
+        var intersect = new TestContext();
+        intersect.Push(9); intersect.Push(5); intersect.Push(5); intersect.Push(3); // a
+        PushSet(intersect, 5); // b
+        await (await Instruction(fp, 'I'))(intersect);
+        await Assert.That(intersect.Reflected).IsTrue();
+        await Assert.That(intersect.Pop()).IsEqualTo(9);
+    }
+
+    [Test]
+    public async Task Instruction_P_NoOutputContext_LeavesSetOnStack()
+    {
+        var fp = new SetOperationsFingerprint();
+        var ctx = new BasicContext();
+        ctx.Push(7); ctx.Push(1); ctx.Push(2); ctx.Push(2);
+        await (await Instruction(fp, 'P'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(2);
+        await Assert.That(ctx.Pop()).IsEqualTo(2);
+        await Assert.That(ctx.Pop()).IsEqualTo(1);
+        await Assert.That(ctx.Pop()).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task Instruction_C_PeeksWithoutConsumingSet()
+    {
+        var fp = new SetOperationsFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(7);
+        PushSet(ctx, 3, 1, 2);
+        await (await Instruction(fp, 'C'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.Pop()).IsEqualTo(3);
+        await Assert.That(PopSet(ctx)).IsEquivalentTo((int[])[1, 2, 3], CollectionOrdering.Any);
+        await Assert.That(ctx.Pop()).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task NoSpaceContext_LeavesStackUntouched()
+    {
+        var fp = new SetOperationsFingerprint();
+
+        var get = new VectorOnlyContext();
+        get.Push(7);
+        get.PushVector(1, 0, 0); // delta
+        get.PushVector(0, 0, 0); // source
+        await (await Instruction(fp, 'G'))(get);
+        await Assert.That(get.Reflected).IsTrue();
+        await Assert.That(get.Pop()).IsEqualTo(0);
+        await Assert.That(get.Pop()).IsEqualTo(0);
+        await Assert.That(get.Pop()).IsEqualTo(0);
+        await Assert.That(get.Pop()).IsEqualTo(0);
+        await Assert.That(get.Pop()).IsEqualTo(0);
+        await Assert.That(get.Pop()).IsEqualTo(1);
+        await Assert.That(get.Pop()).IsEqualTo(7);
+
+        var write = new VectorOnlyContext();
+        write.Push(7);
+        write.Push(1); write.Push(2); write.Push(2); // set {1, 2}
+        write.PushVector(1, 0, 0); // delta
+        write.PushVector(0, 0, 0); // dest
+        await (await Instruction(fp, 'W'))(write);
+        await Assert.That(write.Reflected).IsTrue();
+        await Assert.That(write.Pop()).IsEqualTo(0);
+        await Assert.That(write.Pop()).IsEqualTo(0);
+        await Assert.That(write.Pop()).IsEqualTo(0);
+        await Assert.That(write.Pop()).IsEqualTo(0);
+        await Assert.That(write.Pop()).IsEqualTo(0);
+        await Assert.That(write.Pop()).IsEqualTo(1);
+        await Assert.That(write.Pop()).IsEqualTo(2);
+        await Assert.That(write.Pop()).IsEqualTo(2);
+        await Assert.That(write.Pop()).IsEqualTo(1);
+        await Assert.That(write.Pop()).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task DuplicateElements_ReflectForRemainingInstructions()
+    {
+        var fp = new SetOperationsFingerprint();
+
+        async Task Check(char ch, Action<TestContext> arrange)
+        {
+            var ctx = new TestContext();
+            arrange(ctx);
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+            // The element below the duplicate was not popped.
+            await Assert.That(ctx.Pop()).IsEqualTo(9);
+        }
+
+        static void DuplicateSet(TestContext ctx)
+        {
+            ctx.Push(9); ctx.Push(5); ctx.Push(5); ctx.Push(3);
+        }
+
+        await Check('A', ctx => { DuplicateSet(ctx); ctx.Push(1); });
+        await Check('D', DuplicateSet);
+        await Check('P', DuplicateSet);
+        await Check('R', ctx => { DuplicateSet(ctx); ctx.Push(1); });
+        await Check('S', ctx => { PushSet(ctx, 1); DuplicateSet(ctx); });
+        await Check('X', ctx => { PushSet(ctx, 1); DuplicateSet(ctx); });
+        await Check('W', ctx =>
+        {
+            DuplicateSet(ctx);
+            ctx.PushVector(1, 0, 0);
+            ctx.PushVector(0, 0, 0);
+        });
     }
 }

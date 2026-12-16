@@ -13,18 +13,6 @@ public sealed partial class ForthFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('D', StackDepth)
-            .Add('L', Roll)
-            .Add('O', Over)
-            .Add('P', Pick)
-            .Add('R', Rot)
-            .BuildInstructions();
-
     static bool TryGetStackContext(IFungeExecutionContext ctx, out IFungeStackContext stack)
     {
         if (ctx is not IFungeStackContext foundStack)
@@ -59,6 +47,7 @@ public sealed partial class ForthFingerprint(string? name = null) : IFingerprint
             ctx.Push(topFirstValues[i]);
     }
 
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
     static void StackDepth(IFungeExecutionContext ctx)
     {
         if (!TryGetStackContext(ctx, out var stack))
@@ -67,50 +56,11 @@ public sealed partial class ForthFingerprint(string? name = null) : IFingerprint
         ctx.Push(stack.StackDepth);
     }
 
-    static void Over(IFungeExecutionContext ctx)
+    // Only the amount is always popped; the remaining stack is peeked at /
+    // rearranged through the context, so it is not a declared operand.
+    [FingerprintInstruction('L', Effects = FingerprintEffects.MayReflect)]
+    static void Roll(int amount, IFungeExecutionContext ctx)
     {
-        var b = ctx.Pop();
-        var a = ctx.Pop();
-        ctx.Push(a);
-        ctx.Push(b);
-        ctx.Push(a);
-    }
-
-    static void Rot(IFungeExecutionContext ctx)
-    {
-        var c = ctx.Pop();
-        var b = ctx.Pop();
-        var a = ctx.Pop();
-        ctx.Push(b);
-        ctx.Push(c);
-        ctx.Push(a);
-    }
-
-    static void Pick(IFungeExecutionContext ctx)
-    {
-        var position = ctx.Pop();
-        if (position < 0)
-        {
-            ctx.Reflect();
-            return;
-        }
-
-        if (!TryGetStackContext(ctx, out var stack))
-            return;
-
-        if (position >= stack.StackDepth)
-        {
-            ctx.Push(0);
-            return;
-        }
-
-        var values = SnapshotTopStack(ctx, stack.StackDepth);
-        ctx.Push(values[position]);
-    }
-
-    static void Roll(IFungeExecutionContext ctx)
-    {
-        var amount = ctx.Pop();
         if (!TryGetStackContext(ctx, out var stack))
             return;
 
@@ -145,5 +95,45 @@ public sealed partial class ForthFingerprint(string? name = null) : IFingerprint
 
         values.Insert(depth - 1, top);
         ReplaceTopStack(ctx, stack.StackDepth, values);
+    }
+
+    [FingerprintInstruction('O')]
+    static void Over(int b, int a, IFungeExecutionContext ctx)
+    {
+        ctx.Push(a);
+        ctx.Push(b);
+        ctx.Push(a);
+    }
+
+    // Only the position is always popped; the picked cell is peeked at
+    // through the context, so it is not a declared operand.
+    [FingerprintInstruction('P', Effects = FingerprintEffects.MayReflect)]
+    static void Pick(int position, IFungeExecutionContext ctx)
+    {
+        if (position < 0)
+        {
+            ctx.Reflect();
+            return;
+        }
+
+        if (!TryGetStackContext(ctx, out var stack))
+            return;
+
+        if (position >= stack.StackDepth)
+        {
+            ctx.Push(0);
+            return;
+        }
+
+        var values = SnapshotTopStack(ctx, stack.StackDepth);
+        ctx.Push(values[position]);
+    }
+
+    [FingerprintInstruction('R')]
+    static void Rot(int c, int b, int a, IFungeExecutionContext ctx)
+    {
+        ctx.Push(b);
+        ctx.Push(c);
+        ctx.Push(a);
     }
 }

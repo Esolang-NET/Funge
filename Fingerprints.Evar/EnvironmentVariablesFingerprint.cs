@@ -15,46 +15,17 @@ public sealed partial class EnvironmentVariablesFingerprint(string? name = null)
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
+    [FingerprintInstruction('G', Effects = FingerprintEffects.Environment)]
+    static string GetVariable(string name)
+        => Environment.GetEnvironmentVariable(name) ?? string.Empty;
 
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('G', GetVariable)
-            .Add('N', CountVariables)
-            .Add('P', PutVariable)
-            .Add('V', GetVariableByIndex)
-            .BuildInstructions();
+    [FingerprintInstruction('N', Effects = FingerprintEffects.Environment)]
+    static int CountVariables()
+        => Environment.GetEnvironmentVariables().Count;
 
-    static string Pop0gnirts(IFungeExecutionContext ctx)
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Environment | FingerprintEffects.MayReflect)]
+    static void PutVariable(string nameValue, IFungeExecutionContext ctx)
     {
-        var chars = new List<char>();
-        int c;
-        while ((c = ctx.Pop()) != 0)
-            chars.Insert(0, (char)c);
-        return new string([.. chars]);
-    }
-
-    static void Push0gnirts(IFungeExecutionContext ctx, string value)
-    {
-        ctx.Push(0);
-        for (var i = 0; i < value.Length; i++)
-            ctx.Push(value[i]);
-    }
-
-    static void GetVariable(IFungeExecutionContext ctx)
-    {
-        var name = Pop0gnirts(ctx);
-        var value = Environment.GetEnvironmentVariable(name) ?? string.Empty;
-        Push0gnirts(ctx, value);
-    }
-
-    static void CountVariables(IFungeExecutionContext ctx)
-        => ctx.Push(Environment.GetEnvironmentVariables().Count);
-
-    static void PutVariable(IFungeExecutionContext ctx)
-    {
-        var nameValue = Pop0gnirts(ctx);
         var eqIndex = nameValue.IndexOf('=');
         if (eqIndex < 0)
         {
@@ -67,9 +38,9 @@ public sealed partial class EnvironmentVariablesFingerprint(string? name = null)
         Environment.SetEnvironmentVariable(name, value);
     }
 
-    static void GetVariableByIndex(IFungeExecutionContext ctx)
+    [FingerprintInstruction('V', Effects = FingerprintEffects.Environment | FingerprintEffects.MayReflect)]
+    static void GetVariableByIndex(int i, IFungeExecutionContext ctx)
     {
-        var i = ctx.Pop();
         var envVars = Environment.GetEnvironmentVariables();
         var sorted = new List<string>();
         foreach (DictionaryEntry entry in envVars)
@@ -83,5 +54,12 @@ public sealed partial class EnvironmentVariablesFingerprint(string? name = null)
         }
 
         Push0gnirts(ctx, sorted[i]);
+    }
+
+    static void Push0gnirts(IFungeExecutionContext ctx, string value)
+    {
+        ctx.Push(0);
+        for (var i = 0; i < value.Length; i++)
+            ctx.Push(value[i]);
     }
 }

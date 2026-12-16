@@ -57,6 +57,30 @@ sealed class CoreOnlyContext : IFungeExecutionContext
     public void Reflect() => Reflected = true;
 }
 
+
+sealed class VectorOnlyContext : IFungeExecutionContext, IFungeVectorContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop();
+        var y = Pop();
+        var x = Pop();
+        return (x, y, z);
+    }
+    public void PushVector(int x, int y, int z)
+    {
+        Push(x);
+        Push(y);
+        Push(z);
+    }
+}
+
 public class SocketFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(SocketFingerprint fp, char ch)
@@ -239,6 +263,39 @@ public class SocketFingerprintTests
         var core2 = new CoreOnlyContext();
         await write(core2);
         await Assert.That(core2.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task ReceiveWrite_WithoutSpaceContexts_PushOperandsBackAndReflect()
+    {
+        using var fp = new SocketFingerprint();
+        foreach (var ch in new[] { 'R', 'W' })
+        {
+            var ctx = new VectorOnlyContext();
+            ctx.PushVector(1, 2, 3);
+            ctx.Push(4); // size
+            ctx.Push(5); // handle
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+            await Assert.That(ctx.Pop()).IsEqualTo(5);
+            await Assert.That(ctx.Pop()).IsEqualTo(4);
+            await Assert.That(ctx.PopVector()).IsEqualTo((1, 2, 3));
+        }
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        using var fp = new SocketFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(10);
+        foreach (var definition in fp.Instructions.Values)
+            await Assert.That(definition.Descriptor.IsUnknown).IsFalse();
+        var accept = fp.Instructions['A'].Descriptor;
+        await Assert.That(accept.Operands[0]).IsEqualTo(FingerprintOperand.Cell);
+        await Assert.That(accept.Effects).IsEqualTo(
+            FingerprintEffects.Network | FingerprintEffects.Blocking | FingerprintEffects.MayReflect);
+        var receive = fp.Instructions['R'].Descriptor;
+        await Assert.That(receive.Operands[2]).IsEqualTo(FingerprintOperand.Vector);
     }
 
     static async Task<int> CreateSocket(SocketFingerprint fp, TestContext ctx, int family, int type, int protocol)

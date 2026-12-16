@@ -159,6 +159,36 @@ public class TerminalFingerprintTests
         await (await Instruction(fp, instruction))(ctx);
 
         await Assert.That(ctx.Reflected).IsTrue();
+        // Operands of D/G/U are restored when reflecting.
+        await Assert.That(ctx.Pop()).IsEqualTo(1);
+        await Assert.That(ctx.Pop()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new TerminalFingerprint();
+        (char Letter, string Operands)[] expected =
+        [
+            ('C', ""),
+            ('D', "Cell"),
+            ('G', "Cell,Cell"),
+            ('H', ""),
+            ('L', ""),
+            ('S', ""),
+            ('U', "Cell"),
+        ];
+
+        await Assert.That(fp.Instructions.Count).IsEqualTo(expected.Length);
+        foreach (var (letter, operands) in expected)
+        {
+            var descriptor = fp.Instructions[letter].Descriptor;
+            await Assert.That(descriptor.IsUnknown).IsFalse();
+            await Assert.That(string.Join(",", descriptor.Operands.Select(static o => o.Kind)))
+                .IsEqualTo(operands);
+            await Assert.That(descriptor.Effects)
+                .IsEqualTo(FingerprintEffects.Output | FingerprintEffects.MayReflect);
+        }
     }
 
 }

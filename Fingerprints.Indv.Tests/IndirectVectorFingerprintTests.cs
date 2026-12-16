@@ -64,6 +64,25 @@ sealed class CoreOnlyContext : IFungeExecutionContext
     public void Reflect() => Reflected = true;
 }
 
+sealed class VectorOnlyContext : IFungeExecutionContext, IFungeVectorContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; private set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop(); var y = Pop(); var x = Pop();
+        return (x, y, z);
+    }
+    public void PushVector(int x, int y, int z)
+    {
+        Push(x); Push(y); Push(z);
+    }
+}
+
 public class IndirectVectorFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(IndirectVectorFingerprint fingerprint, char instruction)
@@ -225,6 +244,73 @@ public class IndirectVectorFingerprintTests
         await (await Instruction(fingerprint, instruction))(context);
 
         await Assert.That(context.Reflected).IsTrue();
+    }
+
+
+    [Test]
+    [Arguments('G')]
+    [Arguments('V')]
+    public async Task MissingSpaceCapability_ReflectsAndRestoresPointer(char instruction)
+    {
+        var fingerprint = new IndirectVectorFingerprint();
+        var context = new VectorOnlyContext();
+        context.PushVector(2, 3, 4);
+
+        await (await Instruction(fingerprint, instruction))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(context.PopVector()).IsEqualTo((2, 3, 4));
+    }
+
+    [Test]
+    public async Task P_MissingSpaceCapability_ReflectsAndRestoresStack()
+    {
+        var fingerprint = new IndirectVectorFingerprint();
+        var context = new VectorOnlyContext();
+        context.Push(99);
+        context.PushVector(2, 3, 4);
+
+        await (await Instruction(fingerprint, 'P'))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(context.PopVector()).IsEqualTo((2, 3, 4));
+        await Assert.That(context.Pop()).IsEqualTo(99);
+    }
+
+    [Test]
+    public async Task W_MissingSpaceCapability_ReflectsAndRestoresStack()
+    {
+        var fingerprint = new IndirectVectorFingerprint();
+        var context = new VectorOnlyContext();
+        context.PushVector(5, 6, 7);
+        context.PushVector(2, 3, 4);
+
+        await (await Instruction(fingerprint, 'W'))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+        await Assert.That(context.PopVector()).IsEqualTo((2, 3, 4));
+        await Assert.That(context.PopVector()).IsEqualTo((5, 6, 7));
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new IndirectVectorFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(4);
+        await Assert.That(fp.Instructions['G'].Descriptor.Operands)
+            .IsEquivalentTo([FingerprintOperand.Vector]);
+        await Assert.That(fp.Instructions['G'].Descriptor.Effects)
+            .IsEqualTo(FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect);
+        await Assert.That(fp.Instructions['V'].Descriptor.Effects)
+            .IsEqualTo(FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect);
+        await Assert.That(fp.Instructions['P'].Descriptor.Operands)
+            .IsEquivalentTo([FingerprintOperand.Vector, FingerprintOperand.Cell]);
+        await Assert.That(fp.Instructions['P'].Descriptor.Effects)
+            .IsEqualTo(FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect);
+        await Assert.That(fp.Instructions['W'].Descriptor.Operands)
+            .IsEquivalentTo([FingerprintOperand.Vector, FingerprintOperand.Vector]);
+        await Assert.That(fp.Instructions['W'].Descriptor.Effects)
+            .IsEqualTo(FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect);
     }
 
 }

@@ -163,6 +163,44 @@ public class BaseFingerprintTests
     }
 
     [Test]
+    public async Task MissingCapabilities_PushOperandsBackAndReflect()
+    {
+        var fp = new BaseFingerprint();
+        foreach (var ch in new[] { 'B', 'H', 'I', 'O' })
+        {
+            var ctx = new CoreOnlyContext();
+            ctx.Push(42);
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+            await Assert.That(ctx.Pop()).IsEqualTo(42);
+        }
+
+        var n = new CoreOnlyContext();
+        n.Push(255);
+        n.Push(16);
+        await (await Instruction(fp, 'N'))(n);
+        await Assert.That(n.Reflected).IsTrue();
+        await Assert.That(n.Pop()).IsEqualTo(16);
+        await Assert.That(n.Pop()).IsEqualTo(255);
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new BaseFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(5);
+        foreach (var definition in fp.Instructions.Values)
+            await Assert.That(definition.Descriptor.IsUnknown).IsFalse();
+        var input = fp.Instructions['I'].Descriptor;
+        await Assert.That(input.Operands.Count).IsEqualTo(1);
+        await Assert.That(input.Operands[0]).IsEqualTo(FingerprintOperand.Cell);
+        await Assert.That(input.Effects)
+            .IsEqualTo(FingerprintEffects.InputLine | FingerprintEffects.MayReflect);
+        await Assert.That(input.MayWaitForInput).IsTrue();
+        await Assert.That(fp.Instructions['N'].Descriptor.Operands.Count).IsEqualTo(2);
+    }
+
+    [Test]
     [Arguments("zz", 2)]
     [Arguments("10", 3)]
     public async Task Instruction_I_InvalidInput_PushesZero(string input, int baseVal)

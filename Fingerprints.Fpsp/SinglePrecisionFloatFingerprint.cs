@@ -15,102 +15,79 @@ public sealed partial class SinglePrecisionFloatFingerprint(string? name = null)
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
+    static float F(int bits) => FloatHelper.FromBits(bits);
+    static int Bits(float value) => FloatHelper.ToBits(value);
 
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', Add)
-            .Add('B', Sin)
-            .Add('C', Cos)
-            .Add('D', Divide)
-            .Add('E', Asin)
-            .Add('F', FromInt)
-            .Add('G', Atan)
-            .Add('H', Acos)
-            .Add('I', Truncate)
-            .Add('K', Ln)
-            .Add('L', Log10)
-            .Add('M', Multiply)
-            .Add('N', Negate)
-            .Add('P', Print)
-            .Add('Q', Sqrt)
-            .Add('S', Subtract)
-            .Add('T', Tan)
-            .Add('V', Abs)
-            .Add('X', Exp)
-            .Add('Y', Pow)
-            .BuildInstructions();
+    [FingerprintInstruction('A')]
+    static int Add(int y, int x) => Bits(F(x) + F(y));
 
-    internal static float PopFloat(IFungeExecutionContext ctx)
-        => FloatHelper.FromBits(ctx.Pop());
+    [FingerprintInstruction('B')]
+    static int Sin(int x) => Bits(FloatHelper.Sin(F(x)));
 
-    internal static void PushFloat(IFungeExecutionContext ctx, float value)
-        => ctx.Push(FloatHelper.ToBits(value));
+    [FingerprintInstruction('C')]
+    static int Cos(int x) => Bits(FloatHelper.Cos(F(x)));
 
-    static void Add(IFungeExecutionContext ctx)
-    {
-        var y = PopFloat(ctx);
-        var x = PopFloat(ctx);
-        PushFloat(ctx, x + y);
-    }
+    [FingerprintInstruction('D')]
+    static int Divide(int y, int x) => Bits(F(x) / F(y));
 
-    static void Sin(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Sin(PopFloat(ctx)));
-    static void Cos(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Cos(PopFloat(ctx)));
+    [FingerprintInstruction('E')]
+    static int Asin(int x) => Bits(FloatHelper.Asin(F(x)));
 
-    static void Divide(IFungeExecutionContext ctx)
-    {
-        var y = PopFloat(ctx);
-        var x = PopFloat(ctx);
-        PushFloat(ctx, x / y);
-    }
+    [FingerprintInstruction('F')]
+    static int FromInt(int x) => Bits((float)x);
 
-    static void Asin(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Asin(PopFloat(ctx)));
-    static void FromInt(IFungeExecutionContext ctx) => PushFloat(ctx, (float)ctx.Pop());
-    static void Atan(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Atan(PopFloat(ctx)));
-    static void Acos(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Acos(PopFloat(ctx)));
-    static void Truncate(IFungeExecutionContext ctx) => ctx.Push((int)(double)FloatHelper.Truncate(PopFloat(ctx)));
-    static void Ln(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Log(PopFloat(ctx)));
-    static void Log10(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Log10(PopFloat(ctx)));
+    [FingerprintInstruction('G')]
+    static int Atan(int x) => Bits(FloatHelper.Atan(F(x)));
 
-    static void Multiply(IFungeExecutionContext ctx)
-    {
-        var y = PopFloat(ctx);
-        var x = PopFloat(ctx);
-        PushFloat(ctx, x * y);
-    }
+    [FingerprintInstruction('H')]
+    static int Acos(int x) => Bits(FloatHelper.Acos(F(x)));
 
-    static void Negate(IFungeExecutionContext ctx) => PushFloat(ctx, -PopFloat(ctx));
+    [FingerprintInstruction('I')]
+    static int Truncate(int x) => (int)(double)FloatHelper.Truncate(F(x));
 
-    static async ValueTask Print(IFungeExecutionContext ctx)
+    [FingerprintInstruction('K')]
+    static int Ln(int x) => Bits(FloatHelper.Log(F(x)));
+
+    [FingerprintInstruction('L')]
+    static int Log10(int x) => Bits(FloatHelper.Log10(F(x)));
+
+    [FingerprintInstruction('M')]
+    static int Multiply(int y, int x) => Bits(F(x) * F(y));
+
+    [FingerprintInstruction('N')]
+    static int Negate(int x) => Bits(-F(x));
+
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    static async ValueTask Print(int x, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
         {
+            // The capability check preceded the pop before migration;
+            // restore the operand so reflecting leaves the stack unchanged.
+            ctx.Push(x);
             ctx.Reflect();
             return;
         }
 
-        await output.WriteStringAsync(PopFloat(ctx).ToString(CultureInfo.InvariantCulture));
+        await output.WriteStringAsync(F(x).ToString(CultureInfo.InvariantCulture));
     }
 
-    static void Sqrt(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Sqrt(PopFloat(ctx)));
+    [FingerprintInstruction('Q')]
+    static int Sqrt(int x) => Bits(FloatHelper.Sqrt(F(x)));
 
-    static void Subtract(IFungeExecutionContext ctx)
-    {
-        var y = PopFloat(ctx);
-        var x = PopFloat(ctx);
-        PushFloat(ctx, x - y);
-    }
+    [FingerprintInstruction('S')]
+    static int Subtract(int y, int x) => Bits(F(x) - F(y));
 
-    static void Tan(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Tan(PopFloat(ctx)));
-    static void Abs(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Abs(PopFloat(ctx)));
-    static void Exp(IFungeExecutionContext ctx) => PushFloat(ctx, FloatHelper.Exp(PopFloat(ctx)));
+    [FingerprintInstruction('T')]
+    static int Tan(int x) => Bits(FloatHelper.Tan(F(x)));
 
-    static void Pow(IFungeExecutionContext ctx)
-    {
-        // Y: x_fp y_fp — (y^x)_fp: x on top
-        var x = PopFloat(ctx);
-        var y = PopFloat(ctx);
-        PushFloat(ctx, FloatHelper.Pow(y, x));
-    }
+    [FingerprintInstruction('V')]
+    static int Abs(int x) => Bits(FloatHelper.Abs(F(x)));
+
+    [FingerprintInstruction('X')]
+    static int Exp(int x) => Bits(FloatHelper.Exp(F(x)));
+
+    [FingerprintInstruction('Y')]
+    // Y: x_fp y_fp — (y^x)_fp: x on top
+    static int Pow(int x, int y) => Bits(FloatHelper.Pow(F(y), F(x)));
 }

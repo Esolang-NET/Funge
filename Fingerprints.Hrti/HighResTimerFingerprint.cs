@@ -16,18 +16,6 @@ public sealed partial class HighResTimerFingerprint(string? name = null) : IFing
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('E', EraseMark)
-            .Add('G', Granularity)
-            .Add('M', Mark)
-            .Add('S', SecondMicroseconds)
-            .Add('T', TimeSinceMark)
-            .BuildInstructions();
-
     static bool TryGetId(IFungeExecutionContext ctx, out int id)
     {
         if (ctx is not IFungeInstructionPointerContext ip)
@@ -41,22 +29,7 @@ public sealed partial class HighResTimerFingerprint(string? name = null) : IFing
         return true;
     }
 
-    static void Granularity(IFungeExecutionContext ctx)
-    {
-        // granularity in microseconds: 1_000_000 / Stopwatch.Frequency
-        var gran = Stopwatch.Frequency > 0
-            ? (int)(1_000_000L / Stopwatch.Frequency)
-            : 1;
-        ctx.Push(gran);
-    }
-
-    void Mark(IFungeExecutionContext ctx)
-    {
-        if (!TryGetId(ctx, out var id))
-            return;
-        _marks[id] = Stopwatch.GetTimestamp();
-    }
-
+    [FingerprintInstruction('E', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     void EraseMark(IFungeExecutionContext ctx)
     {
         if (!TryGetId(ctx, out var id))
@@ -64,12 +37,26 @@ public sealed partial class HighResTimerFingerprint(string? name = null) : IFing
         _marks.Remove(id);
     }
 
-    static void SecondMicroseconds(IFungeExecutionContext ctx)
+    [FingerprintInstruction('G', Effects = FingerprintEffects.Clock)]
+    static int Granularity()
+        // granularity in microseconds: 1_000_000 / Stopwatch.Frequency
+        => Stopwatch.Frequency > 0
+            ? (int)(1_000_000L / Stopwatch.Frequency)
+            : 1;
+
+    [FingerprintInstruction('M', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    void Mark(IFungeExecutionContext ctx)
     {
-        var us = (int)(DateTimeOffset.UtcNow.TimeOfDay.TotalSeconds * 1_000_000 % 1_000_000);
-        ctx.Push(us);
+        if (!TryGetId(ctx, out var id))
+            return;
+        _marks[id] = Stopwatch.GetTimestamp();
     }
 
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Clock)]
+    static int SecondMicroseconds()
+        => (int)(DateTimeOffset.UtcNow.TimeOfDay.TotalSeconds * 1_000_000 % 1_000_000);
+
+    [FingerprintInstruction('T', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
     void TimeSinceMark(IFungeExecutionContext ctx)
     {
         if (!TryGetId(ctx, out var id))
