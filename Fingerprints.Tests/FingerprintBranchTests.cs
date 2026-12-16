@@ -198,4 +198,29 @@ public class FingerprintBranchTests
         await turt.Instructions['F'].Handler(ctx);
         await Assert.That(ctx.Reflected).IsFalse();
     }
+
+    [Test]
+    public async Task Fing_LetterCellsAndFprtPrecisionAndStckBlockValidation()
+    {
+        var fing = new Fing.FingerprintSemanticsFingerprint();
+        var swap = await Run(fing, 'X', 'B', 'A');
+        await Assert.That(swap.Reflected).IsFalse();
+        var copy = await Run(fing, 'Z', 'B', 'A');
+        await Assert.That(copy.Reflected).IsFalse();
+
+        var fprt = new Fprt.FormattedPrintFingerprint();
+        var floatCells = new[] { 0 }.Concat(StringCells("%.9999f")).ToArray();
+        var floatCtx = await Run(fprt, 'F', floatCells);
+        await Assert.That(floatCtx.Reflected).IsTrue();
+        var doubleCells = new[] { 0, 0 }.Concat(StringCells("%.9999f")).ToArray();
+        var doubleCtx = await Run(fprt, 'D', doubleCells);
+        await Assert.That(doubleCtx.Reflected).IsTrue();
+
+        var stck = new Stck.StackManipulationFingerprint();
+        foreach (var (start, end) in new (int, int)[] { (-1, 0), (0, -1), (0, 1) })
+        {
+            var ctx = await Run(stck, 'K', 7, 8, start, end);
+            await Assert.That(ctx.Reflected).IsTrue();
+        }
+    }
 }
