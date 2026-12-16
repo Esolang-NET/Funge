@@ -6,6 +6,15 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- `Esolang.Funge.Processor`: fixed a race in fingerprint IO where one instruction emitting multiple IO events could throw `ArgumentOutOfRangeException` before the consumer registered its response waiter.
+- `Esolang.Funge.Generator`: fixed generated-code defects surfaced by the new generated-code coverage probe: nested/generic containing types and generic methods, static `FingerprintsProvider` qualification, nullable annotations in emitted signatures, `Task`/`ValueTask` PipeWriter writer disposal, fingerprint async faults being swallowed, a split child re-executing `t`, and `j` with a zero count looping forever.
+
+### Changed
+
+- CI now enforces 100% product line coverage (union over all test projects on net11.0) with a branch ratchet, reports coverage in the job summary and a single updated PR comment, and measures the generator's emitted runtime separately through `Generator.CoverageProbe`. Deterministic-build PathMap moved from `Directory.Build.props` to `Directory.Build.targets` so implicit Debug builds no longer rewrite PDB source paths and silently break coverage collection.
+
 ## [3.2.2] - 2026-12-15
 
 ### Fixed

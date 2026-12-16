@@ -150,7 +150,8 @@ jobs:
             ! -name "*.Tests.csproj" \
             ! -path "./Interpreter/*" \
             ! -path "./Interpreter.Mcp/*" \
-            ! -path "./samples/*" | sort)
+            ! -path "./samples/*" \
+            ! -path "./Generator.CoverageProbe/*" | sort)
 
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
