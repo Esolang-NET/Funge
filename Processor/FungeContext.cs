@@ -43,11 +43,12 @@ public readonly record struct FungeStepInfo(
 /// </summary>
 /// <remarks>
 /// The context is the unit a <see cref="FungeProcessor"/> executes. It
-/// carries settings and results only; the interpreter state itself
+/// carries settings and results; the interpreter state itself
 /// (instruction pointers, stack stacks, loaded semantics) stays inside
-/// the processor run, so a run cannot yet be suspended and resumed from
-/// the context. Keeping space, options, and results together in one
-/// object leaves room to move execution state into the context later
+/// the processor run and can be observed at step boundaries through
+/// <see cref="CaptureState"/>, but a run cannot yet be suspended and
+/// resumed from the context. Keeping space, options, and results
+/// together in one object leaves room to move execution state into the context later
 /// without changing how callers construct a processor.
 /// <see cref="MaxSteps"/> defaults to <see langword="null"/>
 /// (unlimited), preserving the historical behavior. Hosts that run
@@ -168,6 +169,196 @@ public sealed class FungeContext
     /// at 0 rather than at an earlier run's exit code.
     /// </summary>
     public int ExitCode { get; internal set; }
+
+    // Live instruction pointers of the current (or most recent) run, in
+    // execution order. Set when a run starts and deliberately kept after
+    // it ends (the end-of-run termination notifications and quota
+    // releases still happen) so CaptureState can report the final state
+    // of instruction pointers that were alive when the run ended by
+    // q, cancellation, or an exception. Null until the first run starts.
+    internal LinkedList<InstructionPointer>? LiveInstructionPointers { get; set; }
+
+    // Cells recorded when a step-event run started, for the space diff
+    // in CaptureState. Null before the first run and after a run that
+    // did not emit step events (such a run records nothing and clears
+    // any earlier recording).
+    internal IReadOnlyDictionary<FungeVector, int>? InitialCells { get; set; }
+
+    /// <summary>
+    /// Captures a snapshot of the execution state: the last completed
+    /// step, the instruction pointers (position, delta, storage offset,
+    /// string mode, <c>MODE</c> modes, stack stack, and loaded
+    /// fingerprint semantics), the cells changed since the run started,
+    /// and any step currently waiting for input.
+    /// </summary>
+    /// <param name="maxInstructionPointers">Maximum number of instruction pointers to include, in execution order. The total is always reported in <see cref="FungeStateSnapshot.InstructionPointerCount"/>.</param>
+    /// <param name="maxStacksPerInstructionPointer">Maximum number of stacks to include per instruction pointer; the topmost stacks (TOSS side) are kept and shown from the bottom stack upward.</param>
+    /// <param name="maxStackElementsPerStack">Maximum number of elements to include per shown stack; the topmost elements are kept and shown from the bottom element upward.</param>
+    /// <param name="maxSpaceChanges">Maximum number of changed cells to include, in position order (Z, then Y, then X, ascending). The total is always reported in <see cref="FungeStateSnapshot.SpaceChangeCount"/>.</param>
+    /// <returns>The captured state snapshot.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A limit is negative.</exception>
+    /// <remarks>
+    /// Call this at an event boundary: while the enumerating consumer
+    /// is stopped at an I/O or step event of the run, or after the run
+    /// has ended. Do not call it from another thread while a run is in
+    /// progress; the snapshot reads live interpreter state without
+    /// synchronization. At an I/O event of a step that has not
+    /// completed yet, effects that instruction has already applied
+    /// (for example the value popped by an output instruction, or a
+    /// cell already written) may already be visible, while
+    /// <see cref="FungeStateSnapshot.LastStep"/> still reports the
+    /// previous completed step and
+    /// <see cref="FungeStateSnapshot.WaitingForInput"/> reports the
+    /// in-progress step when it may wait for input. Instruction
+    /// pointer positions are those at step completion, before the
+    /// advance to the next cell; after the run has ended, a surviving
+    /// instruction pointer instead shows the position it had reached
+    /// when the run ended, which may already be the next cell (for
+    /// example when cancellation lands after a completed step).
+    /// Before the first run, the initial state is reported: one
+    /// instruction pointer (ID 0 at (0, 0, 0) moving East, storage
+    /// offset (0, 0, 0), not in string mode, no modes, one empty
+    /// stack, no loaded semantics), no last step, no space changes,
+    /// and nothing waiting for input.
+    /// An instruction pointer stopped by <c>@</c> is visible with
+    /// <see cref="FungeInstructionPointerSnapshot.IsStopped"/> at the
+    /// step event of the <c>@</c> step and leaves the list once the
+    /// stop is processed. When a run ends by <c>q</c>, cancellation,
+    /// or an exception, the instruction pointers that were alive at
+    /// the end (including the one that executed <c>q</c>) remain in
+    /// the list, so the final state can be captured after the run.
+    /// Space changes are diffed against the cells recorded when the
+    /// run started, but only for runs that emit step events
+    /// (<c>emitStepEvents: true</c>): a run without step events
+    /// records nothing (and clears any earlier recording), so
+    /// <see cref="FungeStateSnapshot.SpaceChanges"/> is empty and
+    /// <see cref="FungeStateSnapshot.SpaceChangeCount"/> is 0 for
+    /// such a run however much the program rewrote the space. Added,
+    /// changed, and deleted cells are all reported; a deleted cell
+    /// (set to a space) is reported with the space value 32.
+    /// Truncation is reported per instruction pointer by
+    /// <see cref="FungeInstructionPointerSnapshot.StackTruncated"/>:
+    /// it is <see langword="true"/> when a stack or an element was
+    /// omitted, where a stack that is not shown counts as omitted
+    /// even when it is empty (a stack limit of 0 therefore always
+    /// truncates), while an element limit of 0 omits nothing from
+    /// stacks that are already empty.
+    /// </remarks>
+    public FungeStateSnapshot CaptureState(
+        int maxInstructionPointers = int.MaxValue,
+        int maxStacksPerInstructionPointer = int.MaxValue,
+        int maxStackElementsPerStack = int.MaxValue,
+        int maxSpaceChanges = int.MaxValue)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxInstructionPointers, nameof(maxInstructionPointers));
+        ArgumentOutOfRangeException.ThrowIfNegative(maxStacksPerInstructionPointer, nameof(maxStacksPerInstructionPointer));
+        ArgumentOutOfRangeException.ThrowIfNegative(maxStackElementsPerStack, nameof(maxStackElementsPerStack));
+        ArgumentOutOfRangeException.ThrowIfNegative(maxSpaceChanges, nameof(maxSpaceChanges));
+
+        // Before the first run there is no live list yet; a fresh
+        // instruction pointer is exactly the initial state.
+        var instructionPointers =
+            (IEnumerable<InstructionPointer>?)LiveInstructionPointers ?? [new InstructionPointer(0)];
+        var instructionPointerCount = LiveInstructionPointers?.Count ?? 1;
+        var snapshots = instructionPointers
+            .Take(maxInstructionPointers)
+            .Select(ip => CaptureInstructionPointer(ip, maxStacksPerInstructionPointer, maxStackElementsPerStack))
+            .ToArray();
+
+        var (spaceChanges, spaceChangeCount) = CaptureSpaceChanges(maxSpaceChanges);
+
+        return new FungeStateSnapshot(
+            LastStep,
+            snapshots,
+            instructionPointerCount,
+            spaceChanges,
+            spaceChangeCount,
+            [.. WaitingForInput]);
+    }
+
+    static FungeInstructionPointerSnapshot CaptureInstructionPointer(
+        InstructionPointer ip,
+        int maxStacksPerInstructionPointer,
+        int maxStackElementsPerStack)
+    {
+        // AllStacks enumerates TOSS first and each stack enumerates its
+        // top element first; the snapshot shows both bottom-first, so
+        // keep the topmost stacks/elements and then reverse for display.
+        // Only the shown stacks are materialized; the total comes from
+        // the stack stack itself, so the limit bounds capture work.
+        var shownStacks = ip.StackStack.AllStacks.Take(maxStacksPerInstructionPointer).ToList();
+        var truncated = shownStacks.Count < ip.StackStack.StackCount;
+        List<IReadOnlyList<int>> stackStack = [];
+        List<int> stackDepths = [];
+        for (var i = shownStacks.Count - 1; i >= 0; i--)
+        {
+            var stack = shownStacks[i];
+            stackDepths.Add(stack.Count);
+            truncated |= stack.Count > maxStackElementsPerStack;
+            stackStack.Add([.. stack.Take(maxStackElementsPerStack).Reverse()]);
+        }
+
+        List<string> modes = [];
+        if (ip.HoverMode)
+            modes.Add("hover");
+        if (ip.InvertMode)
+            modes.Add("invert");
+        if (ip.QueueMode)
+            modes.Add("queue");
+        if (ip.SwitchMode)
+            modes.Add("switch");
+
+        var semantics = ip.Semantics
+            .Where(static entry => entry.Value.Count > 0)
+            .Select(static entry => entry.Key.ToString())
+            .OrderBy(static letter => letter, StringComparer.Ordinal)
+            .ToArray();
+
+        return new FungeInstructionPointerSnapshot(
+            ip.Id,
+            ip.Position,
+            ip.Delta,
+            ip.Offset,
+            ip.StringMode,
+            ip.IsStopped,
+            modes,
+            stackStack,
+            stackDepths,
+            ip.StackStack.StackCount,
+            truncated,
+            semantics);
+    }
+
+    (IReadOnlyList<FungeSpaceChange> Changes, int Count) CaptureSpaceChanges(int maxSpaceChanges)
+    {
+        if (InitialCells is null)
+            return ([], 0);
+
+        // The diff scans the stored cells (counting and sorting the
+        // changes requires it); iterating both dictionaries directly
+        // avoids a union key set and redundant lookups.
+        var currentCells = Space.SnapshotCells();
+        var changes = new List<FungeSpaceChange>();
+        foreach (var (position, before) in InitialCells)
+        {
+            var after = currentCells.TryGetValue(position, out var currentCell) ? currentCell : ' ';
+            if (before != after)
+                changes.Add(new FungeSpaceChange(position, after));
+        }
+        foreach (var (position, after) in currentCells)
+        {
+            if (!InitialCells.ContainsKey(position))
+                changes.Add(new FungeSpaceChange(position, after));
+        }
+
+        var ordered = changes
+            .OrderBy(static change => change.Position.Z)
+            .ThenBy(static change => change.Position.Y)
+            .ThenBy(static change => change.Position.X)
+            .Take(maxSpaceChanges)
+            .ToArray();
+        return (ordered, changes.Count);
+    }
 
     // Steps started (completed plus in-progress enclosing instructions),
     // used only for the MaxSteps check: the limit bounds instructions

@@ -63,6 +63,12 @@ public sealed partial class FungeProcessor : IEventProcessor
         Context.ExitCode = 0;
         var ips = new LinkedList<InstructionPointer>();
         ips.AddFirst(new InstructionPointer(_nextIpId++, _stackQuota, _operationBudget));
+        // Publish the live list for CaptureState and, for step-event
+        // runs, record the starting cells for its space diff. A run
+        // without step events records nothing and clears any earlier
+        // recording, so its space diff stays empty.
+        Context.LiveInstructionPointers = ips;
+        Context.InitialCells = emitStepEvents ? _space.SnapshotCells() : null;
         var state = new FungeState();
 
         try
@@ -112,14 +118,14 @@ public sealed partial class FungeProcessor : IEventProcessor
                     if (cancelled)
                         break;
 
-                    if (ip.IsStopped || state.Quit)
+                    if (ip.IsStopped)
                     {
                         NotifyInstructionPointerTerminated(ip.Id);
                         ip.StackStack.ReleaseQuota();
                         ReleaseSemanticsQuota(ip);
                         ips.Remove(node);
                     }
-                    else if (!state.SuppressAdvance && !ip.SuppressAdvanceRequested)
+                    else if (!state.Quit && !state.SuppressAdvance && !ip.SuppressAdvanceRequested)
                     {
                         ip.Position = _space.Advance(ip.Position, ip.Delta);
                     }
@@ -130,13 +136,16 @@ public sealed partial class FungeProcessor : IEventProcessor
         }
         finally
         {
-            while (ips.Count > 0)
+            // Termination notifications and quota releases happen as
+            // before, but the list itself is kept (not emptied) so
+            // CaptureState can still report the instruction pointers
+            // that were alive when the run ended by q, cancellation,
+            // or an exception. The next run replaces the list.
+            foreach (var remaining in ips)
             {
-                var remaining = ips.First!.Value;
                 NotifyInstructionPointerTerminated(remaining.Id);
                 remaining.StackStack.ReleaseQuota();
                 ReleaseSemanticsQuota(remaining);
-                ips.RemoveFirst();
             }
         }
 

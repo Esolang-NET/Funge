@@ -58,6 +58,16 @@ public sealed class FungeSpace
     public int CellCount => _cells.Count;
 
     /// <summary>
+    /// Returns a snapshot copy of the stored (non-space) cells, keyed by
+    /// position. Unset and space cells are not included. The returned
+    /// dictionary is a copy: later changes to this space do not affect
+    /// it, and its enumeration order is unspecified.
+    /// </summary>
+    /// <returns>A copy of the stored cells.</returns>
+    public IReadOnlyDictionary<FungeVector, int> SnapshotCells()
+        => new Dictionary<FungeVector, int>(_cells);
+
+    /// <summary>
     /// Ensures the given position is included in the Least Significant Bounding Box
     /// even when the cell value is a space and therefore not explicitly stored.
     /// </summary>
