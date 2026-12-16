@@ -1,4 +1,18 @@
 <Project>
+  <!-- Deterministic build / PathMap lives in Directory.Build.targets
+       (not .props) because $(Configuration) is only resolved by
+       then: implicit Debug builds evaluate .props with an empty
+       Configuration, which made PathMap rewrite PDB source paths
+       and silently broke coverage collection; implicit Release
+       pack/publish has the same empty-Configuration evaluation
+       in .props. -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Debug'">
+    <Deterministic>true</Deterministic>
+    <DeterministicSourceRoot>/_/</DeterministicSourceRoot>
+    <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))</RepoRoot>
+    <PathMap>$(RepoRoot)=$(DeterministicSourceRoot)</PathMap>
+    <EnableSourceLink>true</EnableSourceLink>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Update="Basic.Reference.Assemblies.Net110" Version="1.8.15" />
     <PackageReference Update="Basic.Reference.Assemblies.Net100" Version="1.8.15" />
