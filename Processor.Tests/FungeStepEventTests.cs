@@ -414,4 +414,44 @@ public class FungeStepEventTests
         await Assert.That(context.Steps).IsEqualTo(1);
         await Assert.That(context.WaitingForInput.Count).IsEqualTo(0);
     }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task CancellationDuringK_StopsIteration(CancellationToken CancellationToken)
+    {
+        CancellationToken.ThrowIfCancellationRequested();
+        using var cancellation = new CancellationTokenSource();
+        // 1 3 k . @: k repeats . three times. Cancelling at the first
+        // operand output must stop the iteration at once: the remaining
+        // operand steps do not run and k itself does not complete.
+        var context = Context("13k.@");
+        var proc = new FungeProcessor(context);
+        var events = new List<IOEvent>();
+        await foreach (var ev in proc.RunAsyncEnumerable(cancellationToken: cancellation.Token))
+        {
+            events.Add(ev);
+            if (ev is OutputIntEvent)
+                await cancellation.CancelAsync();
+        }
+
+        await Assert.That(events.Count(static ev => ev is OutputIntEvent)).IsEqualTo(1);
+        await Assert.That(events[^1]).IsTypeOf<EndEvent>();
+        // 1, 3, and the first . operand completed; k did not.
+        await Assert.That(context.Steps).IsEqualTo(3);
+        await Assert.That(context.LastStep!.Value.Cell).IsEqualTo('.');
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task StringModeWhitespaceRun_CountsAsOneStep(CancellationToken CancellationToken)
+    {
+        // " a <space><space> b " @: the whitespace run collapses
+        // SGML-style into one step.
+        var context = Context("\"a  b\"@");
+        var result = await Collect(context, cancellationToken: CancellationToken);
+
+        await Assert.That(context.Steps).IsEqualTo(6);
+        await Assert.That(string.Join(',', result.CompletedSteps.Select(static s => (char)s.Cell)))
+            .IsEqualTo("\",a, ,b,\",@");
+    }
 }

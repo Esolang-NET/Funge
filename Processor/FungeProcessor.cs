@@ -188,7 +188,7 @@ public sealed partial class FungeProcessor
         try
         {
             await foreach (var ev in ExecuteInstructionCoreAsync(
-                ip, ips, ipNode, state, emitStepEvents, overrideCell, cancellationToken))
+                ip, ips, ipNode, state, emitStepEvents, overrideCell, cancellationToken).ConfigureAwait(false))
                 yield return ev;
             completed = true;
         }
@@ -657,10 +657,13 @@ public sealed partial class FungeProcessor
                         // After k finishes, normal advancement continues from the IP's current position,
                         // so position-changing operands such as [ and # behave "from k".
                         var operand = _space[instrPos];
-                        var iterateCounter = 0;
                         for (var i = 0; i < n && !ip.IsStopped && !state.Quit; i++)
                         {
-                            CheckCancellationPeriodic(ref iterateCounter, cancellationToken);
+                            // Each iteration is a full step; check every
+                            // time so cancellation during an operand's
+                            // I/O or step event stops the iteration
+                            // instead of running up to 4095 more steps.
+                            cancellationToken.ThrowIfCancellationRequested();
                             var subState = new FungeState { ExitCode = state.ExitCode, Quit = state.Quit, SuppressAdvance = false };
                             await foreach (var ev in ExecuteInstructionAsync(ip, ips, ipNode, subState, emitStepEvents, operand, cancellationToken))
                                 yield return ev;

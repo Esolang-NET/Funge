@@ -545,7 +545,7 @@ public static class FungeMcpServer
             },
             ServerInstructions =
                 "Use funge_run to execute Funge-98 programs and verify their output and exit code. " +
-                "Execution is one-shot and bounded by time, output, and resource limits; " +
+                "Execution is one-shot and bounded by step, time, output, and resource limits; " +
                 "host-touching instructions (=, i, o) are disabled.",
             ToolCollection =
             [

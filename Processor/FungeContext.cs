@@ -11,8 +11,8 @@ namespace Esolang.Funge.Processor;
 /// language-neutral <c>IOEvent.StepEvent</c>, which only marks the step
 /// boundary and carries the completed-step count.
 /// </summary>
-/// <param name="InstructionPointerId">The unique ID of the instruction pointer that executed the step (the same ID <c>y</c> reports).</param>
-/// <param name="Cell">The executed cell value. For an operand executed by <c>k</c>, this is the operand cell value, executed at the <c>k</c> position.</param>
+/// <param name="InstructionPointerId">The unique ID of the instruction pointer that executed the step (the same ID <c>y</c> reports). IDs are unique within the processor instance and are not reset between runs, so fingerprint per-IP state keyed by ID cannot collide across sequential runs.</param>
+/// <param name="Cell">The executed cell value. For an operand executed by <c>k</c>, this is the operand cell value; it executes at the instruction pointer's current position (initially the <c>k</c> position, which position-changing operands such as <c>#</c> then move).</param>
 /// <param name="Position">The instruction pointer position at which the step started.</param>
 /// <param name="MayWaitForInput">
 /// Whether the instruction may wait for input, determined before it runs:
@@ -103,9 +103,11 @@ public sealed class FungeContext
     /// count as their own step in addition to the <c>k</c> instruction
     /// itself, so nested iteration cannot amplify past the limit. String
     /// mode characters and space cells passed through by an instruction
-    /// pointer are instruction executions and count as steps; cells
-    /// skipped by <c>#</c>, <c>;</c>, or <c>j</c> are not executed and do
-    /// not count.
+    /// pointer are instruction executions and count as steps, except
+    /// that a contiguous run of whitespace in string mode collapses
+    /// SGML-style into one step. Cells skipped by <c>#</c>, <c>;</c>, or
+    /// <c>j</c>, the cell fetched by <c>'</c> or stored over by <c>s</c>,
+    /// and the operand of <c>0k</c> are not executed and do not count.
     /// </remarks>
     public long? MaxSteps
     {
@@ -158,10 +160,12 @@ public sealed class FungeContext
     public IReadOnlyList<FungeStepInfo> WaitingForInput { get; internal set; } = [];
 
     /// <summary>
-    /// Exit code of the most recent run that reached its end event: the
-    /// value popped by <c>q</c>, or 0 when the program ended without
-    /// <c>q</c> (including cancellation, which yields a normal end
-    /// event). Reset to zero when a run starts.
+    /// Exit code of the most recent run: the value popped by <c>q</c>,
+    /// or 0 when the program ended without <c>q</c> (including
+    /// cancellation, which yields a normal end event). Reset to zero
+    /// when a run starts, so a run that throws before its end event
+    /// (for example <see cref="FungeStepLimitException"/>) leaves this
+    /// at 0 rather than at an earlier run's exit code.
     /// </summary>
     public int ExitCode { get; internal set; }
 
@@ -172,6 +176,9 @@ public sealed class FungeContext
 
     // Identity of the current WaitingForInput entry, so a nested step
     // (k operand) clearing its own entry cannot clear an enclosing one.
+    // This is sufficient today because k, the only recursive caller,
+    // never waits for input itself; a waiting instruction that spawned
+    // nested waiting steps would need a stack of entries instead.
     internal object? WaitingToken { get; set; }
 
     // One context runs at a time: concurrent runs would race on Steps

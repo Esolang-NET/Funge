@@ -104,7 +104,9 @@ Console.WriteLine(context.Steps);
 One step is one instruction execution by one instruction pointer, totaled
 over all instruction pointers: a fingerprint call counts as one step, `k`
 operand executions count in addition to `k` itself, and string-mode/space
-cells count while cells skipped by `#`/`;`/`j` do not. Exceeding
+cells count (a contiguous whitespace run in string mode collapses
+SGML-style into one step) while cells skipped by `#`/`;`/`j`, fetched by
+`'`, stored over by `s`, or skipped as a `0k` operand do not. Exceeding
 `MaxSteps` throws `FungeStepLimitException` before the exceeding
 instruction runs. `Steps` counts completed steps. Step content is on the
 context (`LastStep`), not on the step event. A step that may wait for
