@@ -16,31 +16,10 @@ public sealed partial class LongIntegerFingerprint(string? name = null) : IFinge
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', Add)
-            .Add('B', AbsoluteValue)
-            .Add('D', Divide)
-            .Add('E', SignExtend)
-            .Add('L', ShiftLeft)
-            .Add('M', Multiply)
-            .Add('N', Negate)
-            .Add('O', Modulo)
-            .Add('P', Print)
-            .Add('R', ShiftRight)
-            .Add('S', Subtract)
-            .Add('Z', AsciiToLong)
-            .BuildInstructions();
-
-    static long PopLong(IFungeExecutionContext ctx)
-    {
-        var low = unchecked((uint)ctx.Pop());
-        var high = ctx.Pop();
-        return ((long)high << 32) | low;
-    }
+    // A long operand is two cells: the low cell is popped first, then the
+    // high cell. Results are pushed high cell first, then low cell.
+    static long ToLong(int low, int high)
+        => ((long)high << 32) | unchecked((uint)low);
 
     static void PushLong(IFungeExecutionContext ctx, long value)
     {
@@ -48,96 +27,87 @@ public sealed partial class LongIntegerFingerprint(string? name = null) : IFinge
         ctx.Push(unchecked((int)value));
     }
 
-    static string Pop0gnirts(IFungeExecutionContext ctx)
-    {
-        var chars = new List<char>();
-        int value;
-        while ((value = ctx.Pop()) != 0)
-            chars.Insert(0, (char)value);
-
-        return new string([.. chars]);
-    }
-
     static int NormalizeShiftCount(int count)
         => (int)(Math.Abs((long)count) % LongBitWidth);
 
-    static void Add(IFungeExecutionContext ctx)
-    {
-        var right = PopLong(ctx);
-        var left = PopLong(ctx);
-        PushLong(ctx, unchecked(left + right));
-    }
+    [FingerprintInstruction('A')]
+    static void Add(int rightLow, int rightHigh, int leftLow, int leftHigh, IFungeExecutionContext ctx)
+        => PushLong(ctx, unchecked(ToLong(leftLow, leftHigh) + ToLong(rightLow, rightHigh)));
 
-    static void AbsoluteValue(IFungeExecutionContext ctx)
+    [FingerprintInstruction('B')]
+    static void AbsoluteValue(int low, int high, IFungeExecutionContext ctx)
     {
-        var value = PopLong(ctx);
+        var value = ToLong(low, high);
         PushLong(ctx, value == long.MinValue ? value : Math.Abs(value));
     }
 
-    static void Divide(IFungeExecutionContext ctx)
+    [FingerprintInstruction('D')]
+    static void Divide(int divisorLow, int divisorHigh, int dividendLow, int dividendHigh, IFungeExecutionContext ctx)
     {
-        var divisor = PopLong(ctx);
-        var dividend = PopLong(ctx);
+        var divisor = ToLong(divisorLow, divisorHigh);
+        var dividend = ToLong(dividendLow, dividendHigh);
         PushLong(ctx, divisor == 0 ? 0 : dividend / divisor);
     }
 
-    static void SignExtend(IFungeExecutionContext ctx)
-        => PushLong(ctx, ctx.Pop());
+    [FingerprintInstruction('E')]
+    static void SignExtend(int value, IFungeExecutionContext ctx)
+        => PushLong(ctx, value);
 
-    static void ShiftLeft(IFungeExecutionContext ctx)
+    [FingerprintInstruction('L')]
+    static void ShiftLeft(int count, int low, int high, IFungeExecutionContext ctx)
     {
-        var count = ctx.Pop();
-        var value = PopLong(ctx);
+        var value = ToLong(low, high);
         var shift = NormalizeShiftCount(count);
         PushLong(ctx, count < 0 ? value >> shift : value << shift);
     }
 
-    static void Multiply(IFungeExecutionContext ctx)
-    {
-        var right = PopLong(ctx);
-        var left = PopLong(ctx);
-        PushLong(ctx, unchecked(left * right));
-    }
+    [FingerprintInstruction('M')]
+    static void Multiply(int rightLow, int rightHigh, int leftLow, int leftHigh, IFungeExecutionContext ctx)
+        => PushLong(ctx, unchecked(ToLong(leftLow, leftHigh) * ToLong(rightLow, rightHigh)));
 
-    static void Negate(IFungeExecutionContext ctx)
-        => PushLong(ctx, unchecked(-PopLong(ctx)));
+    [FingerprintInstruction('N')]
+    static void Negate(int low, int high, IFungeExecutionContext ctx)
+        => PushLong(ctx, unchecked(-ToLong(low, high)));
 
-    static void Modulo(IFungeExecutionContext ctx)
+    [FingerprintInstruction('O')]
+    static void Modulo(int divisorLow, int divisorHigh, int dividendLow, int dividendHigh, IFungeExecutionContext ctx)
     {
-        var divisor = PopLong(ctx);
-        var dividend = PopLong(ctx);
+        var divisor = ToLong(divisorLow, divisorHigh);
+        var dividend = ToLong(dividendLow, dividendHigh);
         PushLong(ctx, divisor == 0 ? 0 : dividend % divisor);
     }
 
-    static async ValueTask Print(IFungeExecutionContext ctx)
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    static async ValueTask Print(int low, int high, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
         {
+            // The operands were popped before the capability check could
+            // run; push them back so the reflect leaves the stack untouched.
+            ctx.Push(high);
+            ctx.Push(low);
             ctx.Reflect();
             return;
         }
 
-        await output.WriteStringAsync($"{PopLong(ctx).ToString(CultureInfo.InvariantCulture)} ");
+        await output.WriteStringAsync($"{ToLong(low, high).ToString(CultureInfo.InvariantCulture)} ");
     }
 
-    static void ShiftRight(IFungeExecutionContext ctx)
+    [FingerprintInstruction('R')]
+    static void ShiftRight(int count, int low, int high, IFungeExecutionContext ctx)
     {
-        var count = ctx.Pop();
-        var value = PopLong(ctx);
+        var value = ToLong(low, high);
         var shift = NormalizeShiftCount(count);
         PushLong(ctx, count < 0 ? value << shift : value >> shift);
     }
 
-    static void Subtract(IFungeExecutionContext ctx)
-    {
-        var right = PopLong(ctx);
-        var left = PopLong(ctx);
-        PushLong(ctx, unchecked(left - right));
-    }
+    [FingerprintInstruction('S')]
+    static void Subtract(int rightLow, int rightHigh, int leftLow, int leftHigh, IFungeExecutionContext ctx)
+        => PushLong(ctx, unchecked(ToLong(leftLow, leftHigh) - ToLong(rightLow, rightHigh)));
 
-    static void AsciiToLong(IFungeExecutionContext ctx)
+    [FingerprintInstruction('Z', Effects = FingerprintEffects.MayReflect)]
+    static void AsciiToLong(string value, IFungeExecutionContext ctx)
     {
-        var value = Pop0gnirts(ctx);
         if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result))
         {
             ctx.Reflect();

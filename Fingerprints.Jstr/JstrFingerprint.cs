@@ -18,68 +18,34 @@ public sealed partial class JstrFingerprint(string? name = null) : IFingerprint
     // any host limit applies. Oversized requests reflect.
     const int MaxBulkCells = 1_000_000;
 
-
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('G', GetString)
-            .Add('P', PutString)
-            .BuildInstructions();
-
-    static bool TryGetContexts(
-        IFungeExecutionContext ctx,
-        out IFungeVectorContext vector,
-        out IFungeSpaceContext space)
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    static void GetString(int n, VectorOperand pos, VectorOperand delta, IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungeVectorContext foundVector || ctx is not IFungeSpaceContext foundSpace)
+        // The adapter has already reflected (stack untouched) when no vector
+        // context is available; a missing space context is only visible here,
+        // after the operands were popped, so push them back before reflecting
+        // to leave the stack exactly as it was.
+        if (ctx is not IFungeSpaceContext space)
         {
-            vector = null!;
-            space = null!;
+            PushVector(ctx, delta);
+            PushVector(ctx, pos);
+            ctx.Push(n);
             ctx.Reflect();
-            return false;
+            return;
         }
 
-        vector = foundVector;
-        space = foundSpace;
-        return true;
-    }
-
-    static string Pop0gnirts(IFungeExecutionContext ctx)
-    {
-        var chars = new List<char>();
-        int c;
-        while ((c = ctx.Pop()) != 0)
-            chars.Insert(0, (char)c);
-        return new string([.. chars]);
-    }
-
-    static void Push0gnirts(IFungeExecutionContext ctx, string value)
-    {
-        ctx.Push(0);
-        for (var i = 0; i < value.Length; i++)
-            ctx.Push(value[i]);
-    }
-
-    static void GetString(IFungeExecutionContext ctx)
-    {
-        if (!TryGetContexts(ctx, out var vector, out var space))
-            return;
-
-        var n = ctx.Pop();
         if (n is < 0 or > MaxBulkCells)
         {
+            // Only n is consumed on this path; the vectors stay on the stack.
+            PushVector(ctx, delta);
+            PushVector(ctx, pos);
             ctx.Reflect();
             return;
         }
 
-        var pos = vector.PopVector();
-        var delta = vector.PopVector();
-
         var chars = new char[n];
-        var (x, y, z) = pos;
-        var (dx, dy, dz) = delta;
+        var (x, y, z) = (pos.X, pos.Y, pos.Z);
+        var (dx, dy, dz) = (delta.X, delta.Y, delta.Z);
         for (var i = 0; i < n; i++)
         {
             chars[i] = (char)space.GetCell(x, y, z);
@@ -91,25 +57,32 @@ public sealed partial class JstrFingerprint(string? name = null) : IFingerprint
         Push0gnirts(ctx, new string(chars));
     }
 
-    static void PutString(IFungeExecutionContext ctx)
+    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void PutString(int n, VectorOperand pos, VectorOperand delta, string str, IFungeExecutionContext ctx)
     {
-        if (!TryGetContexts(ctx, out var vector, out var space))
-            return;
-
-        var n = ctx.Pop();
-        if (n < 0)
+        if (ctx is not IFungeSpaceContext space)
         {
+            Push0gnirts(ctx, str);
+            PushVector(ctx, delta);
+            PushVector(ctx, pos);
+            ctx.Push(n);
             ctx.Reflect();
             return;
         }
 
-        var pos = vector.PopVector();
-        var delta = vector.PopVector();
-        var str = Pop0gnirts(ctx);
+        if (n < 0)
+        {
+            // Only n is consumed on this path; the rest stays on the stack.
+            Push0gnirts(ctx, str);
+            PushVector(ctx, delta);
+            PushVector(ctx, pos);
+            ctx.Reflect();
+            return;
+        }
 
         var count = Math.Min(n, str.Length);
-        var (x, y, z) = pos;
-        var (dx, dy, dz) = delta;
+        var (x, y, z) = (pos.X, pos.Y, pos.Z);
+        var (dx, dy, dz) = (delta.X, delta.Y, delta.Z);
         for (var i = 0; i < count; i++)
         {
             space.SetCell(x, y, z, str[i]);
@@ -117,5 +90,19 @@ public sealed partial class JstrFingerprint(string? name = null) : IFingerprint
             y += dy;
             z += dz;
         }
+    }
+
+    static void PushVector(IFungeExecutionContext ctx, VectorOperand vector)
+    {
+        ctx.Push(vector.X);
+        ctx.Push(vector.Y);
+        ctx.Push(vector.Z);
+    }
+
+    static void Push0gnirts(IFungeExecutionContext ctx, string value)
+    {
+        ctx.Push(0);
+        for (var i = 0; i < value.Length; i++)
+            ctx.Push(value[i]);
     }
 }

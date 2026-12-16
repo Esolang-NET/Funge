@@ -15,38 +15,27 @@ public sealed partial class ReferencedCellsFingerprint(string? name = null) : IF
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('R', Remember)
-            .Add('D', Dereference)
-            .BuildInstructions();
-
-    void Remember(IFungeExecutionContext ctx)
+    // The adapter reflects with the stack untouched when no vector context
+    // is available, so R never runs without one.
+    [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect)]
+    int Remember(VectorOperand vector)
     {
-        if (ctx is not IFungeVectorContext vector)
-        {
-            ctx.Reflect();
-            return;
-        }
-
-        var v = vector.PopVector();
         var refId = _nextRef++;
-        _table[refId] = v;
-        ctx.Push(refId);
+        _table[refId] = (vector.X, vector.Y, vector.Z);
+        return refId;
     }
 
-    void Dereference(IFungeExecutionContext ctx)
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    void Dereference(int refId, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeVectorContext vector)
         {
+            // Push the operand back so the reflect leaves the stack untouched.
+            ctx.Push(refId);
             ctx.Reflect();
             return;
         }
 
-        var refId = ctx.Pop();
         if (!_table.TryGetValue(refId, out var v))
         {
             ctx.Reflect();

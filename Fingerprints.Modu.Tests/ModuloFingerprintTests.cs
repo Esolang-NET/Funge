@@ -70,4 +70,27 @@ public class ModuloFingerprintTests
         await (await Instruction(fp, 'U'))(ctx);
         await Assert.That(ctx.Pop()).IsEqualTo(expected);
     }
+
+    static async Task AssertDescriptor(
+        IFingerprint fingerprint,
+        char letter,
+        FingerprintEffects effects,
+        params FingerprintOperandKind[] operands)
+    {
+        var descriptor = fingerprint.Instructions[letter].Descriptor;
+        await Assert.That(descriptor.IsUnknown).IsFalse();
+        await Assert.That(descriptor.Effects).IsEqualTo(effects);
+        await Assert.That(string.Join(",", descriptor.Operands.Select(static o => o.Kind)))
+            .IsEqualTo(string.Join(",", operands));
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareCellOperandsAndNoEffects()
+    {
+        var fp = new ModuloFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(3);
+        foreach (var letter in "MRU")
+            await AssertDescriptor(fp, letter, FingerprintEffects.None,
+                FingerprintOperandKind.Cell, FingerprintOperandKind.Cell);
+    }
 }

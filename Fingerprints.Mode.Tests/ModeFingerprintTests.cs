@@ -78,4 +78,26 @@ public class ModeFingerprintTests
         await fp.Instructions[letter].Handler(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    static async Task AssertDescriptor(
+        IFingerprint fingerprint,
+        char letter,
+        FingerprintEffects effects,
+        params FingerprintOperandKind[] operands)
+    {
+        var descriptor = fingerprint.Instructions[letter].Descriptor;
+        await Assert.That(descriptor.IsUnknown).IsFalse();
+        await Assert.That(descriptor.Effects).IsEqualTo(effects);
+        await Assert.That(string.Join(",", descriptor.Operands.Select(static o => o.Kind)))
+            .IsEqualTo(string.Join(",", operands));
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareModeEffectAndNoOperands()
+    {
+        var fp = new ModeFingerprint();
+        foreach (var letter in "HIQS")
+            await AssertDescriptor(fp, letter,
+                FingerprintEffects.Mode | FingerprintEffects.MayReflect);
+    }
 }

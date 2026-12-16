@@ -121,4 +121,52 @@ public class ReferencedCellsFingerprintTests
         await Assert.That(ctx.Reflected).IsTrue();
     }
 
+
+    static async Task AssertDescriptor(
+        IFingerprint fingerprint,
+        char letter,
+        FingerprintEffects effects,
+        params FingerprintOperandKind[] operands)
+    {
+        var descriptor = fingerprint.Instructions[letter].Descriptor;
+        await Assert.That(descriptor.IsUnknown).IsFalse();
+        await Assert.That(descriptor.Effects).IsEqualTo(effects);
+        await Assert.That(string.Join(",", descriptor.Operands.Select(static o => o.Kind)))
+            .IsEqualTo(string.Join(",", operands));
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new ReferencedCellsFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(2);
+        await AssertDescriptor(fp, 'R', FingerprintEffects.MayReflect, FingerprintOperandKind.Vector);
+        await AssertDescriptor(fp, 'D', FingerprintEffects.MayReflect, FingerprintOperandKind.Cell);
+    }
+
+    [Test]
+    public async Task Instruction_D_NoVector_LeavesStackUntouched()
+    {
+        var fp = new ReferencedCellsFingerprint();
+        var ctx = new NoVectorContext();
+        ctx.Push(7);
+        ctx.Push(42);
+        await (await Instruction(fp, 'D'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(42);
+        await Assert.That(ctx.Pop()).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task Instruction_R_NoVector_LeavesStackUntouched()
+    {
+        var fp = new ReferencedCellsFingerprint();
+        var ctx = new NoVectorContext();
+        ctx.Push(1); ctx.Push(2); ctx.Push(3);
+        await (await Instruction(fp, 'R'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Pop()).IsEqualTo(3);
+        await Assert.That(ctx.Pop()).IsEqualTo(2);
+        await Assert.That(ctx.Pop()).IsEqualTo(1);
+    }
 }

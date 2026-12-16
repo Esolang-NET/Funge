@@ -15,17 +15,7 @@ public sealed partial class ModeFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('H', ToggleHoverMode)
-            .Add('I', ToggleInvertMode)
-            .Add('Q', ToggleQueueMode)
-            .Add('S', ToggleSwitchMode)
-            .BuildInstructions();
-
+    [FingerprintInstruction('H', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
     static void ToggleHoverMode(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeModeContext mode)
@@ -37,6 +27,7 @@ public sealed partial class ModeFingerprint(string? name = null) : IFingerprint
         mode.HoverMode = !mode.HoverMode;
     }
 
+    [FingerprintInstruction('I', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
     static void ToggleInvertMode(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeModeContext mode)
@@ -48,6 +39,7 @@ public sealed partial class ModeFingerprint(string? name = null) : IFingerprint
         mode.InvertMode = !mode.InvertMode;
     }
 
+    [FingerprintInstruction('Q', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
     static void ToggleQueueMode(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeModeContext mode)
@@ -59,6 +51,7 @@ public sealed partial class ModeFingerprint(string? name = null) : IFingerprint
         mode.QueueMode = !mode.QueueMode;
     }
 
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
     static void ToggleSwitchMode(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeModeContext mode)

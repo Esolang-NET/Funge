@@ -13,46 +13,24 @@ public sealed partial class ModuloFingerprint(string? name = null) : IFingerprin
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('M', SignedResultModulo)
-            .Add('R', Remainder)
-            .Add('U', UnsignedResultModulo)
-            .BuildInstructions();
-
-    static void SignedResultModulo(IFungeExecutionContext ctx)
+    [FingerprintInstruction('M')]
+    static int SignedResultModulo(int b, int a)
     {
-        var b = ctx.Pop();
-        var a = ctx.Pop();
         if (b == 0)
-        {
-            ctx.Push(0);
-            return;
-        }
+            return 0;
         var r = a % b;
-        ctx.Push((r != 0 && (r ^ b) < 0) ? r + b : r);
+        return (r != 0 && (r ^ b) < 0) ? r + b : r;
     }
 
-    static void Remainder(IFungeExecutionContext ctx)
-    {
-        var b = ctx.Pop();
-        var a = ctx.Pop();
-        ctx.Push(b == 0 ? 0 : a % b);
-    }
+    [FingerprintInstruction('R')]
+    static int Remainder(int b, int a) => b == 0 ? 0 : a % b;
 
-    static void UnsignedResultModulo(IFungeExecutionContext ctx)
+    [FingerprintInstruction('U')]
+    static int UnsignedResultModulo(int b, int a)
     {
-        var b = ctx.Pop();
-        var a = ctx.Pop();
         if (b == 0)
-        {
-            ctx.Push(0);
-            return;
-        }
+            return 0;
         var r = a % b;
-        ctx.Push(r < 0 ? r + Math.Abs(b) : r);
+        return r < 0 ? r + Math.Abs(b) : r;
     }
 }
