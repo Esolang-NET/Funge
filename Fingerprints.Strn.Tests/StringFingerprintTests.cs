@@ -83,6 +83,30 @@ sealed class CoreOnlyContext : IFungeExecutionContext
     public void Reflect() => Reflected = true;
 }
 
+
+sealed class VectorOnlyContext : IFungeExecutionContext, IFungeVectorContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop();
+        var y = Pop();
+        var x = Pop();
+        return (x, y, z);
+    }
+    public void PushVector(int x, int y, int z)
+    {
+        Push(x);
+        Push(y);
+        Push(z);
+    }
+}
+
 public class StringFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(StringFingerprint fp, char ch)
@@ -311,6 +335,47 @@ public class StringFingerprintTests
         await (await Instruction(fp, instruction))(ctx);
 
         await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task MissingSpaceContexts_PushOperandsBackAndReflect()
+    {
+        // Vector capability present, space/offset missing: the adapter
+        // pops the operands, so the handler must restore them.
+        var fp = new StringFingerprint();
+
+        var get = new VectorOnlyContext();
+        get.PushVector(1, 2, 3);
+        await (await Instruction(fp, 'G'))(get);
+        await Assert.That(get.Reflected).IsTrue();
+        await Assert.That(get.PopVector()).IsEqualTo((1, 2, 3));
+
+        var put = new VectorOnlyContext();
+        put.Push(0);
+        put.Push('x');
+        put.PushVector(4, 5, 6);
+        await (await Instruction(fp, 'P'))(put);
+        await Assert.That(put.Reflected).IsTrue();
+        await Assert.That(put.PopVector()).IsEqualTo((4, 5, 6));
+        await Assert.That(put.Pop()).IsEqualTo('x');
+        await Assert.That(put.Pop()).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Descriptors_DeclareOperandsAndEffects()
+    {
+        var fp = new StringFingerprint();
+        await Assert.That(fp.Instructions.Count).IsEqualTo(13);
+        foreach (var definition in fp.Instructions.Values)
+            await Assert.That(definition.Descriptor.IsUnknown).IsFalse();
+        var input = fp.Instructions['I'].Descriptor;
+        await Assert.That(input.Operands.Count).IsEqualTo(0);
+        await Assert.That(input.Effects)
+            .IsEqualTo(FingerprintEffects.InputLine | FingerprintEffects.MayReflect);
+        await Assert.That(input.MayWaitForInput).IsTrue();
+        var put = fp.Instructions['P'].Descriptor;
+        await Assert.That(put.Operands[0]).IsEqualTo(FingerprintOperand.Vector);
+        await Assert.That(put.Operands[1]).IsEqualTo(FingerprintOperand.String0);
     }
 
     [Test]

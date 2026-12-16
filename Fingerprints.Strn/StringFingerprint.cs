@@ -13,35 +13,6 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', Append)
-            .Add('C', Compare)
-            .Add('D', Display)
-            .Add('F', Search)
-            .Add('G', Get)
-            .Add('I', Input)
-            .Add('L', Left)
-            .Add('M', Slice)
-            .Add('N', Length)
-            .Add('P', Put)
-            .Add('R', Right)
-            .Add('S', NumberToString)
-            .Add('V', StringToNumber)
-            .BuildInstructions();
-
-    static string Pop0gnirts(IFungeExecutionContext ctx)
-    {
-        var sb = new System.Text.StringBuilder();
-        int c;
-        while ((c = ctx.Pop()) != 0)
-            sb.Insert(0, (char)c);
-        return sb.ToString();
-    }
-
     static void Push0gnirts(IFungeExecutionContext ctx, string value)
     {
         ctx.Push(0);
@@ -49,19 +20,22 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
             ctx.Push(value[i]);
     }
 
-    static void Append(IFungeExecutionContext ctx)
+    // The generated adapter pops the declared operands before the handler
+    // runs, while the pre-migration handlers checked capabilities first
+    // and reflected without popping. Pushing the operands back before
+    // reflecting preserves that stack state (in normal stack mode) when a
+    // capability is missing.
+    static void PushBackAndReflect(IFungeExecutionContext ctx, string value)
     {
-        var upper = Pop0gnirts(ctx);
-        var lower = Pop0gnirts(ctx);
-        Push0gnirts(ctx, upper + lower);
+        Push0gnirts(ctx, value);
+        ctx.Reflect();
     }
 
-    static void Compare(IFungeExecutionContext ctx)
-    {
-        var upper = Pop0gnirts(ctx);
-        var lower = Pop0gnirts(ctx);
-        ctx.Push(CompareStrings(upper, lower));
-    }
+    [FingerprintInstruction('A')]
+    static string Append(string upper, string lower) => upper + lower;
+
+    [FingerprintInstruction('C')]
+    static int Compare(string upper, string lower) => CompareStrings(upper, lower);
 
     static int CompareStrings(string upper, string lower)
     {
@@ -78,54 +52,56 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         return 0;
     }
 
-    static async ValueTask Display(IFungeExecutionContext ctx)
+    [FingerprintInstruction('D', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    static async ValueTask Display(string value, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
         {
-            ctx.Reflect();
+            PushBackAndReflect(ctx, value);
             return;
         }
 
-        await output.WriteStringAsync(Pop0gnirts(ctx));
+        await output.WriteStringAsync(value);
     }
 
-    static void Search(IFungeExecutionContext ctx)
+    [FingerprintInstruction('F')]
+    static string Search(string upper, string lower)
     {
-        var upper = Pop0gnirts(ctx);
-        var lower = Pop0gnirts(ctx);
         var index = upper.IndexOf(lower, StringComparison.Ordinal);
-        Push0gnirts(ctx, index >= 0 ? upper[index..] : string.Empty);
+        return index >= 0 ? upper[index..] : string.Empty;
     }
 
-    static bool TryGetOffsetSpaceVectorContexts(
+    static bool TryGetSpaceOffsetContexts(
         IFungeExecutionContext ctx,
-        out IFungeVectorContext vector,
         out IFungeSpaceContext space,
         out IFungeStorageOffsetContext offset)
     {
-        if (ctx is not IFungeVectorContext foundVector
-            || ctx is not IFungeSpaceContext foundSpace
+        if (ctx is not IFungeSpaceContext foundSpace
             || ctx is not IFungeStorageOffsetContext foundOffset)
         {
-            vector = null!;
             space = null!;
             offset = null!;
-            ctx.Reflect();
             return false;
         }
 
-        vector = foundVector;
         space = foundSpace;
         offset = foundOffset;
         return true;
     }
 
-    static void Get(IFungeExecutionContext ctx)
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    static void Get(VectorOperand vector, IFungeExecutionContext ctx)
     {
-        if (!TryGetOffsetSpaceVectorContexts(ctx, out var vector, out var space, out var offset))
+        if (!TryGetSpaceOffsetContexts(ctx, out var space, out var offset))
+        {
+            // The adapter already required the vector capability (as the
+            // pre-migration handler did before popping), so it is present.
+            ((IFungeVectorContext)ctx).PushVector(vector.X, vector.Y, vector.Z);
+            ctx.Reflect();
             return;
+        }
 
-        var (x, y, z) = vector.PopVector();
+        var (x, y, z) = (vector.X, vector.Y, vector.Z);
         var (offsetX, offsetY, offsetZ) = offset.StorageOffset;
         List<char> chars = [];
         while (true)
@@ -141,6 +117,7 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         Push0gnirts(ctx, new string([.. chars]));
     }
 
+    [FingerprintInstruction('I', Effects = FingerprintEffects.InputLine | FingerprintEffects.MayReflect)]
     static async ValueTask Input(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeInputContext input)
@@ -159,10 +136,9 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         Push0gnirts(ctx, line);
     }
 
-    static void Left(IFungeExecutionContext ctx)
+    [FingerprintInstruction('L', Effects = FingerprintEffects.MayReflect)]
+    static void Left(int n, string s, IFungeExecutionContext ctx)
     {
-        var n = ctx.Pop();
-        var s = Pop0gnirts(ctx);
         if (n < 0)
         {
             ctx.Reflect();
@@ -172,11 +148,9 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         Push0gnirts(ctx, s[..Math.Min(n, s.Length)]);
     }
 
-    static void Slice(IFungeExecutionContext ctx)
+    [FingerprintInstruction('M', Effects = FingerprintEffects.MayReflect)]
+    static void Slice(int count, int start, string s, IFungeExecutionContext ctx)
     {
-        var count = ctx.Pop();
-        var start = ctx.Pop();
-        var s = Pop0gnirts(ctx);
         if (start < 0 || count < 0 || start > s.Length)
         {
             ctx.Reflect();
@@ -187,30 +161,34 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         Push0gnirts(ctx, s.Substring(start, actualCount));
     }
 
-    static void Length(IFungeExecutionContext ctx)
+    [FingerprintInstruction('N')]
+    static void Length(string s, IFungeExecutionContext ctx)
     {
-        var s = Pop0gnirts(ctx);
         Push0gnirts(ctx, s);
         ctx.Push(s.Length);
     }
 
-    static void Put(IFungeExecutionContext ctx)
+    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void Put(VectorOperand vector, string s, IFungeExecutionContext ctx)
     {
-        if (!TryGetOffsetSpaceVectorContexts(ctx, out var vector, out var space, out var offset))
+        if (!TryGetSpaceOffsetContexts(ctx, out var space, out var offset))
+        {
+            Push0gnirts(ctx, s);
+            ((IFungeVectorContext)ctx).PushVector(vector.X, vector.Y, vector.Z);
+            ctx.Reflect();
             return;
+        }
 
-        var (x, y, z) = vector.PopVector();
+        var (x, y, z) = (vector.X, vector.Y, vector.Z);
         var (offsetX, offsetY, offsetZ) = offset.StorageOffset;
-        var s = Pop0gnirts(ctx);
         for (var i = 0; i < s.Length; i++)
             space.SetCell(x + offsetX + i, y + offsetY, z + offsetZ, s[i]);
         space.SetCell(x + offsetX + s.Length, y + offsetY, z + offsetZ, 0);
     }
 
-    static void Right(IFungeExecutionContext ctx)
+    [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect)]
+    static void Right(int n, string s, IFungeExecutionContext ctx)
     {
-        var n = ctx.Pop();
-        var s = Pop0gnirts(ctx);
         if (n < 0)
         {
             ctx.Reflect();
@@ -221,17 +199,12 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         Push0gnirts(ctx, s[^count..]);
     }
 
-    static void NumberToString(IFungeExecutionContext ctx)
-    {
-        var n = ctx.Pop();
-        Push0gnirts(ctx, n.ToString(System.Globalization.CultureInfo.InvariantCulture));
-    }
+    [FingerprintInstruction('S')]
+    static string NumberToString(int n)
+        => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    static void StringToNumber(IFungeExecutionContext ctx)
-    {
-        var s = Pop0gnirts(ctx);
-        ctx.Push(ParseAtoiLike(s));
-    }
+    [FingerprintInstruction('V')]
+    static int StringToNumber(string s) => ParseAtoiLike(s);
 
     static int ParseAtoiLike(string s)
     {
