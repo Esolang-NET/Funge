@@ -337,12 +337,22 @@ jobs:
             --coverage \
             --coverage-output-format cobertura
           # One report per test project; a missing one must fail
-          # here instead of silently shrinking the union.
+          # here instead of silently shrinking the union. The
+          # expected count is a deliberate tripwire: adding or
+          # removing a test project updates it consciously.
           shopt -s nullglob
           reports=(TestResults/*.cobertura.xml)
-          echo "coverage reports: ${#reports[@]}"
-          test "${#reports[@]}" -eq 42
-          for report in "${reports[@]}"; do test -s "$report"; done
+          echo "coverage reports: ${#reports[@]} (expected 42, one per test project)"
+          if [ "${#reports[@]}" -ne 42 ]; then
+            echo "::error::expected 42 coverage reports (one per test project), got ${#reports[@]}"
+            exit 1
+          fi
+          for report in "${reports[@]}"; do
+            if [ ! -s "$report" ]; then
+              echo "::error::coverage report is empty: $report"
+              exit 1
+            fi
+          done
 
       - name: Check coverage thresholds
         id: check-coverage
