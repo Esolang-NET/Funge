@@ -6,6 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- Fingerprint instruction metadata (breaking, for 4.0.0): `IFingerprint.Instructions` now maps letters to `FingerprintInstructionDefinition` (handler plus `FingerprintInstructionDescriptor`: operands in pop order and declared `FingerprintEffects`), and semantics stacks (`IFungeSemanticsContext`) hold definitions so metadata travels through load/unload and FING swap/copy. Handlers registered without a descriptor (existing `FingerprintBuilder.Add` calls, or the implicit conversion from a bare handler) get the conservative `FingerprintInstructionDescriptor.Unknown` (operand shape unknown, every effect assumed, may wait for input).
+- `Esolang.Funge.Generator`: new `FingerprintInstructionGenerator`. Declare handlers on a `partial sealed class` with `[FingerprintInstruction('A', Effects = ...)]`; method parameters declare operands by parameter injection (`int` cell, `VectorOperand`, `string` 0gnirts, `CountedCells`, `WholeStack`, plus `IFungeExecutionContext`), and the generator emits the `Instructions` dictionary with descriptors, detecting duplicate/invalid letters and unsupported signatures (FG0013–FG0017). No hand-written `FingerprintBuilder` registration is needed for migrated fingerprints. BOOL and ROMA are migrated as the first standard fingerprints (11/322 instructions in parameter-injection form; 14/322 including FING, whose descriptors are declared through the builder); the remaining standard fingerprints still register through the builder (Unknown descriptors) and will migrate in stages. All standard fingerprint classes are now `sealed partial class`.
+
 ### Fixed
 
 - `Esolang.Funge.Processor` and generated code: `j` now jumps over s cells and then advances normally (`1j` acts like `#`, `0j` continues to the next cell); previously it landed s cells away, so `0j` looped forever.

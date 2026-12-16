@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Fingerprints.Turt;
 
@@ -8,7 +7,7 @@ namespace Esolang.Funge.Fingerprints.Turt;
 /// Provides the standard Funge-98 <c>TURT</c> fingerprint (handprint <c>0x54555254</c>),
 /// a simple turtle graphics library capable of rendering drawings as SVG.
 /// </summary>
-public sealed class TurtleFingerprint : IFingerprint
+public sealed partial class TurtleFingerprint : IFingerprint
 {
     readonly struct Segment(int fromX, int fromY, int toX, int toY, uint color)
     {
@@ -62,7 +61,7 @@ public sealed class TurtleFingerprint : IFingerprint
     uint? _backgroundColor;
     bool _penDown;
     bool _movedWithoutDraw = true;
-    IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TurtleFingerprint"/>.
@@ -112,7 +111,7 @@ public sealed class TurtleFingerprint : IFingerprint
     public uint? BackgroundColor => _backgroundColor;
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
             .Add('A', QueryHeading)
             .Add('B', Back)

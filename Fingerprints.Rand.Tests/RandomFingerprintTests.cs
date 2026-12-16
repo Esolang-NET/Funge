@@ -56,8 +56,7 @@ public class RandomFingerprintTests
     static async Task<FingerprintInstruction> Instruction(RandomFingerprint fingerprint, char instruction)
     {
         await Assert.That(fingerprint.Instructions.TryGetValue(instruction, out var handler)).IsTrue();
-        Assert.NotNull(handler);
-        return handler;
+        return handler.Handler;
     }
 
     static RandomContext CreateRandomContext(params int[] values)

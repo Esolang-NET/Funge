@@ -1,10 +1,9 @@
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 namespace Esolang.Funge.Fingerprints.Ical;
 
 /// <summary>
 /// Provides the standard Funge-98 <c>ICAL</c> fingerprint (handprint <c>0x4943414C</c>).
 /// </summary>
-public sealed class IntercalFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle
+public sealed partial class IntercalFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle
 {
     readonly Dictionary<int, Stack<(int X, int Y, int Z)>> _addressStacks = [];
     /// <summary>
@@ -15,10 +14,10 @@ public sealed class IntercalFingerprint(string? name = null) : IFingerprint, IFu
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
             .Add('A', UnaryAnd)
             .Add('F', Forget)

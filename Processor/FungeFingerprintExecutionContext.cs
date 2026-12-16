@@ -1,5 +1,4 @@
 using Esolang.Processor;
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Processor;
 
@@ -18,7 +17,7 @@ namespace Esolang.Funge.Processor;
 /// <param name="SemanticsContext"></param>
 /// <param name="ModeContext"></param>
 abstract partial class FungeFingerprintExecutionContext(
-    FingerprintInstruction Function,
+    FingerprintInstructionDefinition Function,
     IFungeExecutionContext ExecutionContext,
     IFungeInstructionPointerContext InstructionPointerContext,
     IFungeStackContext StackContext,
@@ -33,7 +32,7 @@ abstract partial class FungeFingerprintExecutionContext(
 {
 
     public static FungeFingerprintExecutionContext Create(
-        FingerprintInstruction function,
+        FingerprintInstructionDefinition function,
         IFungeExecutionContext executionContext,
         IFungeInstructionPointerContext instructionPointerContext,
         IFungeStackContext stackContext,

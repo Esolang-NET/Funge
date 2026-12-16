@@ -1,4 +1,3 @@
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Processor;
 
@@ -8,7 +7,7 @@ abstract partial class FungeFingerprintExecutionContext
     {
         readonly FungeInputContext inputContext;
         readonly FungeOutputContext outputContext;
-        public FungeIoExecutionContext(FingerprintInstruction function, IFungeExecutionContext executionContext, IFungeInstructionPointerContext instructionPointerContext, IFungeStackContext stackContext, IFungeVectorContext vectorContext, IFungeSpaceContext spaceContext, IFungeStorageOffsetContext storageOffsetContext, IFungeRandomContext randomContext, IFungePositionContext positionContext, IFungeSemanticsContext semanticsContext, IFungeModeContext modeContext)
+        public FungeIoExecutionContext(FingerprintInstructionDefinition function, IFungeExecutionContext executionContext, IFungeInstructionPointerContext instructionPointerContext, IFungeStackContext stackContext, IFungeVectorContext vectorContext, IFungeSpaceContext spaceContext, IFungeStorageOffsetContext storageOffsetContext, IFungeRandomContext randomContext, IFungePositionContext positionContext, IFungeSemanticsContext semanticsContext, IFungeModeContext modeContext)
             : base(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext, modeContext)
         {
             inputContext = new FungeInputContext(this);

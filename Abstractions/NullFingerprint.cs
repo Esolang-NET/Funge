@@ -1,4 +1,3 @@
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge;
 
@@ -15,12 +14,15 @@ namespace Esolang.Funge;
 /// <para>Use <see cref="Instance"/> to avoid allocating a new instance per use.</para>
 /// </remarks>
 /// <param name="name">Optional name for the fingerprint; defaults to <c>"NULL"</c>.</param>
-public sealed class NullFingerprint(string? name = null) : IFingerprint
+public sealed partial class NullFingerprint(string? name = null) : IFingerprint
 {
     /// <summary>
     /// Gets the default name of the NULL fingerprint, which is <c>"NULL"</c>.
     /// </summary>
     public const string NAME = "NULL";
+    static readonly FingerprintInstructionDescriptor ReflectDescriptor =
+        new([], FingerprintEffects.MayReflect);
+
     /// <summary>Gets the singleton instance of <see cref="NullFingerprint"/>.</summary>
     public static readonly NullFingerprint Instance = new();
 
@@ -28,13 +30,13 @@ public sealed class NullFingerprint(string? name = null) : IFingerprint
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions { get; } = MakeBuilder().BuildInstructions();
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; } = MakeBuilder().BuildInstructions();
 
     internal static IEnumerable<char> Keys => Enumerable.Range('A', 'Z' - 'A' + 1).Select(c => (char)c);
     static FingerprintBuilder MakeBuilder() => Keys.Aggregate(new FingerprintBuilder(), AddInstruction);
     static FingerprintBuilder AddInstruction(FingerprintBuilder builder, char c)
     {
-        builder.Add(c, Value);
+        builder.Add(c, ReflectDescriptor, Value);
         return builder;
     }
     static void Value(IFungeExecutionContext ctx) => ctx.Reflect();

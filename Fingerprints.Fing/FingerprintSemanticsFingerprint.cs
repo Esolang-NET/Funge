@@ -1,11 +1,10 @@
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Fingerprints.Fing;
 
 /// <summary>
 /// Provides the standard Funge-98 <c>FING</c> fingerprint (handprint <c>0x46494E47</c>).
 /// </summary>
-public sealed class FingerprintSemanticsFingerprint(string? name = null) : IFingerprint
+public sealed partial class FingerprintSemanticsFingerprint(string? name = null) : IFingerprint
 {
     /// <summary>
     /// Gets the default name of the fingerprint, which is <c>"FING"</c>.
@@ -15,21 +14,23 @@ public sealed class FingerprintSemanticsFingerprint(string? name = null) : IFing
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
-            .Add('X', SwapSemantics)
-            .Add('Y', DropSemantic)
-            .Add('Z', CopySemantic)
+            .Add('X', new FingerprintInstructionDescriptor([FingerprintOperand.Cell, FingerprintOperand.Cell], FingerprintEffects.Semantics | FingerprintEffects.MayReflect), SwapSemantics)
+            .Add('Y', new FingerprintInstructionDescriptor([FingerprintOperand.Cell], FingerprintEffects.Semantics | FingerprintEffects.MayReflect), DropSemantic)
+            .Add('Z', new FingerprintInstructionDescriptor([FingerprintOperand.Cell, FingerprintOperand.Cell], FingerprintEffects.Semantics | FingerprintEffects.MayReflect), CopySemantic)
             .BuildInstructions();
 
-    static ValueTask ReflectSemantic(IFungeExecutionContext ctx)
-    {
-        ctx.Reflect();
-        return default;
-    }
+    static readonly FingerprintInstructionDefinition ReflectSemantic = new(
+        static ctx =>
+        {
+            ctx.Reflect();
+            return default;
+        },
+        new FingerprintInstructionDescriptor([], FingerprintEffects.MayReflect));
 
     static bool TryPopLetter(IFungeExecutionContext ctx, out char letter)
     {

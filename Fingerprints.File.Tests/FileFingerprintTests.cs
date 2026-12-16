@@ -130,8 +130,7 @@ public class FileFingerprintTests
     static async Task<FingerprintInstruction> Instruction(FileFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     [Test]
@@ -372,7 +371,8 @@ public class FileFingerprintTests
             if (System.IO.File.Exists(path))
                 System.IO.File.Delete(path);
         }
-    }
+    }
+
     static bool IsUnix => Environment.OSVersion.Platform == PlatformID.Unix;
 
     static async Task<int> OpenHandle(FileFingerprint fp, TestContext ctx, string path, int flags)

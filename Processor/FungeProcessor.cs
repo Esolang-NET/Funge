@@ -4,7 +4,6 @@ using System.Collections;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using static Esolang.Processor.IOEvent;
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Processor;
 
@@ -730,7 +729,7 @@ public sealed partial class FungeProcessor
                     foreach (var (letter, instruction) in fingerprint.Instructions)
                     {
                         if (!ip.Semantics.TryGetValue(letter, out var stack))
-                            ip.Semantics[letter] = stack = new Stack<FingerprintInstruction>();
+                            ip.Semantics[letter] = stack = new Stack<FingerprintInstructionDefinition>();
                         stack.Push(instruction);
                     }
                     ip.StackStack.Push(handprint);

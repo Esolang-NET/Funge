@@ -36,8 +36,7 @@ public class LongIntegerFingerprintTests
     static async Task<FingerprintInstruction> Instruction(LongIntegerFingerprint fingerprint, char instruction)
     {
         await Assert.That(fingerprint.Instructions.TryGetValue(instruction, out var handler)).IsTrue();
-        Assert.NotNull(handler);
-        return handler;
+        return handler.Handler;
     }
 
     static void PushLong(TestContext context, long value)

@@ -64,8 +64,7 @@ public class IntercalFingerprintTests
     static async Task<FingerprintInstruction> Instruction(IntercalFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     [Test]

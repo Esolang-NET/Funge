@@ -16,8 +16,7 @@ public class EnvironmentVariablesFingerprintTests
     static async Task<FingerprintInstruction> Instruction(EnvironmentVariablesFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     static void Push0gnirts(TestContext ctx, string value)

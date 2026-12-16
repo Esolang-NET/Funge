@@ -15,9 +15,10 @@ and ships a set of standard fingerprints that have no external dependencies.
 | `IFungeExecutionContext` | Execution context passed to each fingerprint instruction |
 | `IFungeRandomContext` | Optional capability exposing the runtime shared random-number source |
 | `IFungeStackContext` | Optional capability exposing the current top-stack depth |
-| `FingerprintInstruction` | Delegate type for a single instruction handler |
+| `FingerprintInstructionDefinition` | Handler plus static descriptor (operands/effects) |
+| `FingerprintInstructionAttribute` | Declares a handler method for source generation (parameter injection) |
 | `FingerprintHandprint` | Utility to compute a handprint integer from a 4-letter name |
-| `FingerprintBuilder` | Fluent builder for `IReadOnlyDictionary<char, FingerprintInstruction>` |
+| `FingerprintBuilder` | Fluent builder for `IReadOnlyDictionary<char, FingerprintInstructionDefinition>` |
 | `NullFingerprint` | Built-in `NULL` fingerprint (all 26 instructions reflect) |
 
 ## Built-in Fingerprints
@@ -55,7 +56,7 @@ public sealed class MyFingerprint : IFingerprint
     // "MYFP" → 0x4D594650
     public int Handprint { get; } = FingerprintHandprint.Compute("MYFP");
 
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions { get; } =
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; } =
         new FingerprintBuilder()
             .Add('A', static ctx => ctx.Push(42))
             .Add('B', static ctx => ctx.Reflect())

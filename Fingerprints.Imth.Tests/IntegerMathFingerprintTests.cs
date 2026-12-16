@@ -51,8 +51,7 @@ public class IntegerMathFingerprintTests
     static async Task<FingerprintInstruction> Instruction(IntegerMathFingerprint fingerprint, char instruction)
     {
         await Assert.That(fingerprint.Instructions.TryGetValue(instruction, out var handler)).IsTrue();
-        Assert.NotNull(handler);
-        return handler;
+        return handler.Handler;
     }
 
     static StackContext CreateContext(params int[] values)

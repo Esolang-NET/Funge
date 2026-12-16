@@ -2784,7 +2784,7 @@ public class FungeMethodGeneratorTests
                 public interface IFingerprint
                 {
                     int Handprint { get; }
-                    IReadOnlyDictionary<char, Func<IFungeExecutionContext, System.Threading.Tasks.ValueTask>> Instructions { get; }
+                    IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
                 }
 
                 public interface IFungeExecutionContext
@@ -2859,8 +2859,8 @@ public class FungeMethodGeneratorTests
                 sealed class PestFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>> { ['A'] = ctx => { ctx.Push(42); return default; } };
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition> { ['A'] = new FingerprintInstructionDefinition(ctx => { ctx.Push(42); return default; }) };
                 }
             }
             """;
@@ -2907,10 +2907,10 @@ public class FungeMethodGeneratorTests
                 sealed class PestFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['A'] = static ctx =>
+                            ['A'] = new FingerprintInstructionDefinition(static ctx =>
                             {
                                 if (ctx is not IFungeVectorContext vector || ctx is not IFungeSpaceContext space)
                                 {
@@ -2923,7 +2923,7 @@ public class FungeMethodGeneratorTests
                                 vector.PushVector(x, y, z);
                                 ctx.Push(space.GetCell(x + 2, y, z));
                                 return default;
-                            },
+                            }),
                         };
                 }
             }
@@ -2970,10 +2970,10 @@ public class FungeMethodGeneratorTests
                 sealed class IpFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['A'] = static ctx =>
+                            ['A'] = new FingerprintInstructionDefinition(static ctx =>
                             {
                                 if (ctx is not IFungeInstructionPointerContext instructionPointer)
                                 {
@@ -2983,7 +2983,7 @@ public class FungeMethodGeneratorTests
 
                                 ctx.Push(instructionPointer.InstructionPointerId);
                                 return default;
-                            },
+                            }),
                         };
                 }
             }
@@ -3030,10 +3030,10 @@ public class FungeMethodGeneratorTests
                 sealed class StackFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['A'] = static ctx =>
+                            ['A'] = new FingerprintInstructionDefinition(static ctx =>
                             {
                                 if (ctx is not IFungeStackContext stack)
                                 {
@@ -3043,7 +3043,7 @@ public class FungeMethodGeneratorTests
 
                                 ctx.Push(stack.StackDepth);
                                 return default;
-                            },
+                            }),
                         };
                 }
             }
@@ -3090,10 +3090,10 @@ public class FungeMethodGeneratorTests
                 sealed class RandomFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['A'] = static ctx =>
+                            ['A'] = new FingerprintInstructionDefinition(static ctx =>
                             {
                                 if (ctx is not IFungeRandomContext random)
                                 {
@@ -3104,7 +3104,7 @@ public class FungeMethodGeneratorTests
                                 random.Reseed(123u);
                                 ctx.Push(random.NextUInt32(1) == 0 ? 1 : 0);
                                 return default;
-                            },
+                            }),
                         };
                 }
             }
@@ -3150,10 +3150,10 @@ public class FungeMethodGeneratorTests
                 sealed class OutputFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, System.Threading.Tasks.ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, System.Threading.Tasks.ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['A'] = async ctx =>
+                            ['A'] = new FingerprintInstructionDefinition(async ctx =>
                             {
                                 if (ctx is not IFungeOutputContext output)
                                 {
@@ -3162,7 +3162,7 @@ public class FungeMethodGeneratorTests
                                 }
 
                                 await output.WriteStringAsync("OK");
-                            },
+                            }),
                         };
                 }
             }
@@ -3209,10 +3209,10 @@ public class FungeMethodGeneratorTests
                 sealed class OutputFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['A'] = async ctx =>
+                            ['A'] = new FingerprintInstructionDefinition(async ctx =>
                             {
                                 if (ctx is not IFungeOutputContext output)
                                 {
@@ -3221,7 +3221,7 @@ public class FungeMethodGeneratorTests
                                 }
 
                                 await output.WriteStringAsync("OK");
-                            },
+                            }),
                         };
                 }
             }
@@ -3269,10 +3269,10 @@ public class FungeMethodGeneratorTests
                 sealed class InputFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['A'] = async ctx =>
+                            ['A'] = new FingerprintInstructionDefinition(async ctx =>
                             {
                                 if (ctx is not IFungeInputContext input)
                                 {
@@ -3288,7 +3288,7 @@ public class FungeMethodGeneratorTests
                                 }
 
                                 ctx.Push(int.Parse(line, CultureInfo.InvariantCulture));
-                            },
+                            }),
                         };
                 }
             }
@@ -3336,10 +3336,10 @@ public class FungeMethodGeneratorTests
                 sealed class InputFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['A'] = async ctx =>
+                            ['A'] = new FingerprintInstructionDefinition(async ctx =>
                             {
                                 if (ctx is not IFungeInputContext input)
                                 {
@@ -3355,7 +3355,7 @@ public class FungeMethodGeneratorTests
                                 }
 
                                 ctx.Push(int.Parse(line, CultureInfo.InvariantCulture));
-                            },
+                            }),
                         };
                 }
             }
@@ -3404,8 +3404,8 @@ public class FungeMethodGeneratorTests
                 {
                     public int Handprint => FingerprintHandprint.Compute("PEST");
                     public List<string> Events { get; } = new();
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>();
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>();
 
                     public void OnInstructionPointerCloned(int parentInstructionPointerId, int childInstructionPointerId)
                         => Events.Add($"clone:{parentInstructionPointerId}->{childInstructionPointerId}");
@@ -3464,27 +3464,27 @@ public class FungeMethodGeneratorTests
                 sealed class JumpAndSemanticsFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("JUMP");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; }
-                        = new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['A'] = ctx => { ctx.Push(42); return default; },
-                            ['Z'] = ctx =>
+                            ['A'] = new FingerprintInstructionDefinition(ctx => { ctx.Push(42); return default; }),
+                            ['Z'] = new FingerprintInstructionDefinition(ctx =>
                             {
                                 if (ctx is not IFungeSemanticsContext sem) { ctx.Reflect(); return default; }
                                 var dst = (char)ctx.Pop();
                                 var src = (char)ctx.Pop();
                                 var op = sem.PeekSemantic(src);
-                                if (op is not null) sem.PushSemantic(dst, op);
+                                if (op is not null) sem.PushSemantic(dst, op.Value);
                                 return default;
-                            },
-                            ['J'] = ctx =>
+                            }),
+                            ['J'] = new FingerprintInstructionDefinition(ctx =>
                             {
                                 if (ctx is not IFungePositionContext pos || ctx is not IFungeVectorContext vec) { ctx.Reflect(); return default; }
                                 pos.Position = vec.PopVector();
                                 pos.Delta = (1, 0, 0);
                                 pos.SuppressAdvance();
                                 return default;
-                            },
+                            }),
                         };
                 }
             }
@@ -3539,13 +3539,13 @@ public class FungeMethodGeneratorTests
                 sealed class TestModeFingerprint : IFingerprint
                 {
                     public int Handprint => FingerprintHandprint.Compute("MODE");
-                    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; } =
-                        new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; } =
+                        new Dictionary<char, FingerprintInstructionDefinition>
                         {
-                            ['H'] = ctx => { if (ctx is IFungeModeContext m) m.HoverMode = !m.HoverMode; else ctx.Reflect(); return default; },
-                            ['I'] = ctx => { if (ctx is IFungeModeContext m) m.InvertMode = !m.InvertMode; else ctx.Reflect(); return default; },
-                            ['Q'] = ctx => { if (ctx is IFungeModeContext m) m.QueueMode = !m.QueueMode; else ctx.Reflect(); return default; },
-                            ['S'] = ctx => { if (ctx is IFungeModeContext m) m.SwitchMode = !m.SwitchMode; else ctx.Reflect(); return default; },
+                            ['H'] = new FingerprintInstructionDefinition(ctx => { if (ctx is IFungeModeContext m) m.HoverMode = !m.HoverMode; else ctx.Reflect(); return default; }),
+                            ['I'] = new FingerprintInstructionDefinition(ctx => { if (ctx is IFungeModeContext m) m.InvertMode = !m.InvertMode; else ctx.Reflect(); return default; }),
+                            ['Q'] = new FingerprintInstructionDefinition(ctx => { if (ctx is IFungeModeContext m) m.QueueMode = !m.QueueMode; else ctx.Reflect(); return default; }),
+                            ['S'] = new FingerprintInstructionDefinition(ctx => { if (ctx is IFungeModeContext m) m.SwitchMode = !m.SwitchMode; else ctx.Reflect(); return default; }),
                         };
                 }
             }

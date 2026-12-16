@@ -37,8 +37,7 @@ public class ComplexIntegerFingerprintTests
     static async Task<FingerprintInstruction> Instruction(ComplexIntegerFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     // Push (a+bi): push real first then imag (imag on top)

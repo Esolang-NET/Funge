@@ -1,18 +1,17 @@
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Processor;
 
 abstract partial class FungeFingerprintExecutionContext : IFungeSemanticsContext
 {
     /// <inheritdoc/>
-    public void PushSemantic(char letter, FingerprintInstruction instruction)
+    public void PushSemantic(char letter, FingerprintInstructionDefinition instruction)
         => SemanticsContext.PushSemantic(letter, instruction);
 
     /// <inheritdoc/>
-    public FingerprintInstruction? PopSemantic(char letter)
+    public FingerprintInstructionDefinition? PopSemantic(char letter)
         => SemanticsContext.PopSemantic(letter);
 
     /// <inheritdoc/>
-    public FingerprintInstruction? PeekSemantic(char letter)
+    public FingerprintInstructionDefinition? PeekSemantic(char letter)
         => SemanticsContext.PeekSemantic(letter);
 }

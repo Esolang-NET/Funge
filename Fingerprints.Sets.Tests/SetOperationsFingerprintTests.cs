@@ -51,8 +51,7 @@ public class SetOperationsFingerprintTests
     static async Task<FingerprintInstruction> Instruction(SetOperationsFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     static void PushSet(TestContext ctx, params int[] elements)
@@ -215,7 +214,8 @@ public class SetOperationsFingerprintTests
         var bottom = PopSet(ctx);
         await Assert.That(top).IsEquivalentTo((int[])[1, 2], CollectionOrdering.Any);
         await Assert.That(bottom).IsEquivalentTo((int[])[3, 4], CollectionOrdering.Any);
-    }
+    }
+
     [Test]
     public async Task Instruction_C_Count_KeepsSetAndPushesCount()
     {

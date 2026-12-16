@@ -40,8 +40,7 @@ public class ThreeDeeSpaceFingerprintTests
     static async Task<FingerprintInstruction> Instruction(ThreeDeeSpaceFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     static int SingleToInt32Bits(float value)
@@ -208,7 +207,8 @@ public class ThreeDeeSpaceFingerprintTests
         var ctx = new BasicContext();
         await (await Instruction(fp, 'P'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
-    }
+    }
+
     [Test]
     public async Task Instruction_M_ComponentMultiply()
     {

@@ -528,26 +528,26 @@ public sealed class ProbeFingerprint : IFingerprint
 {
     public int Handprint => FingerprintHandprint.Compute("PROB");
 
-    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; } =
-        new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; } =
+        new Dictionary<char, FingerprintInstructionDefinition>
         {
-            ['A'] = Core,
-            ['B'] = Input,
-            ['C'] = Output,
-            ['D'] = Delay,
-            ['E'] = ctx => { SetModes(ctx, hover: true); return default; },
-            ['F'] = ctx => { SetModes(ctx, invert: true); return default; },
-            ['G'] = QueueOn,
-            ['H'] = ctx => { SetModes(ctx, switchMode: true); return default; },
-            ['I'] = ctx => { SetModes(ctx); return default; },
-            ['J'] = ReseedOne,
-            ['K'] = ReflectSouth,
-            ['L'] = Throw,
-            ['N'] = Semantics,
-            ['O'] = PositionDelta,
-            ['P'] = RandomOps,
-            ['Q'] = StackSpace,
-            ['R'] = ModesToggle,
+            ['A'] = new FingerprintInstructionDefinition(Core),
+            ['B'] = new FingerprintInstructionDefinition(Input),
+            ['C'] = new FingerprintInstructionDefinition(Output),
+            ['D'] = new FingerprintInstructionDefinition(Delay),
+            ['E'] = new FingerprintInstructionDefinition(ctx => { SetModes(ctx, hover: true); return default; }),
+            ['F'] = new FingerprintInstructionDefinition(ctx => { SetModes(ctx, invert: true); return default; }),
+            ['G'] = new FingerprintInstructionDefinition(QueueOn),
+            ['H'] = new FingerprintInstructionDefinition(ctx => { SetModes(ctx, switchMode: true); return default; }),
+            ['I'] = new FingerprintInstructionDefinition(ctx => { SetModes(ctx); return default; }),
+            ['J'] = new FingerprintInstructionDefinition(ReseedOne),
+            ['K'] = new FingerprintInstructionDefinition(ReflectSouth),
+            ['L'] = new FingerprintInstructionDefinition(Throw),
+            ['N'] = new FingerprintInstructionDefinition(Semantics),
+            ['O'] = new FingerprintInstructionDefinition(PositionDelta),
+            ['P'] = new FingerprintInstructionDefinition(RandomOps),
+            ['Q'] = new FingerprintInstructionDefinition(StackSpace),
+            ['R'] = new FingerprintInstructionDefinition(ModesToggle),
         };
 
     static ValueTask Core(IFungeExecutionContext ctx)
@@ -650,15 +650,15 @@ public sealed class ProbeFingerprint : IFingerprint
         {
             _ = semantics.PeekSemantic('Y');
             _ = semantics.PopSemantic('Y');
-            semantics.PushSemantic('Z', static inner =>
+            semantics.PushSemantic('Z', new FingerprintInstructionDefinition(static inner =>
             {
                 inner.Push(99);
                 return default;
-            });
+            }));
             _ = semantics.PeekSemantic('Z');
             var popped = semantics.PopSemantic('Z');
             if (popped is not null)
-                semantics.PushSemantic('Z', popped);
+                semantics.PushSemantic('Z', popped.Value);
         }
         return default;
     }
@@ -756,8 +756,8 @@ public sealed class LifecycleFingerprint : IFingerprint, IFungeInstructionPointe
 
     public int Handprint => FingerprintHandprint.Compute("LIFE");
 
-    public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions { get; } =
-        new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>();
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; } =
+        new Dictionary<char, FingerprintInstructionDefinition>();
 
     public void OnInstructionPointerCloned(int parentInstructionPointerId, int childInstructionPointerId)
         => Interlocked.Increment(ref clonedCount);

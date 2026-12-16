@@ -17,8 +17,7 @@ public class TurtleFingerprintTests
     static async Task<FingerprintInstruction> Instruction(TurtleFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     [Test]
@@ -165,7 +164,8 @@ public class TurtleFingerprintTests
         ctx2.Push(-1);
         await display(ctx2);
         await Assert.That(ctx2.Reflected).IsTrue();
-    }
+    }
+
     [Test]
     public async Task PenStateAndColorProperties_ReflectState()
     {

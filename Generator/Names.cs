@@ -50,6 +50,7 @@ static class Names
     public const string ArgumentOutOfRangeException = "global::System.ArgumentOutOfRangeException";
     public const string InvalidOperationException = "global::System.InvalidOperationException";
     public const string IFingerprint = "global::Esolang.Funge.IFingerprint";
+    public const string FingerprintInstructionDefinition = "global::Esolang.Funge.FingerprintInstructionDefinition";
     public const string IFungeExecutionContext = "global::Esolang.Funge.IFungeExecutionContext";
     public const string IFungeInstructionPointerLifecycle = "global::Esolang.Funge.IFungeInstructionPointerLifecycle";
     public const string FungeRuntime = "global::Esolang.Funge.__Generated.FungeRuntime";

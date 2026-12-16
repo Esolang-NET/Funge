@@ -47,8 +47,7 @@ public class OrthogonalFingerprintTests
     static async Task<FingerprintInstruction> Instruction(OrthogonalFingerprint fp, char ch)
     {
         await Assert.That(fp.Instructions.TryGetValue(ch, out var instr)).IsTrue();
-        Assert.NotNull(instr);
-        return instr;
+        return instr.Handler;
     }
 
     [Test]

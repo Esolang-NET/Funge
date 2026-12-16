@@ -69,8 +69,7 @@ public class IndirectVectorFingerprintTests
     static async Task<FingerprintInstruction> Instruction(IndirectVectorFingerprint fingerprint, char instruction)
     {
         await Assert.That(fingerprint.Instructions.TryGetValue(instruction, out var handler)).IsTrue();
-        Assert.NotNull(handler);
-        return handler;
+        return handler.Handler;
     }
 
     static void PushVector(TestContext context, int x, int y, int z)

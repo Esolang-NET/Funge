@@ -2,14 +2,13 @@ using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge.Fingerprints.Sock;
 
 /// <summary>
 /// Provides the standard Funge-98 <c>SOCK</c> fingerprint (handprint <c>0x534F434B</c>).
 /// </summary>
-public sealed class SocketFingerprint(string? name = null) : IFingerprint, IDisposable
+public sealed partial class SocketFingerprint(string? name = null) : IFingerprint, IDisposable
 {
     readonly object _sync = new();
     readonly Dictionary<int, Socket> _sockets = [];
@@ -24,10 +23,10 @@ public sealed class SocketFingerprint(string? name = null) : IFingerprint, IDisp
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstruction>? _instructions;
+    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
 
     /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstruction> Instructions
+    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
             .Add('A', Accept)
             .Add('B', Bind)
