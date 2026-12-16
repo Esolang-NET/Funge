@@ -70,9 +70,7 @@ public static class FungeInterpreterExtensions
             {
                 foreach (var fingerprint in fingerprints ?? [])
                 {
-                    if (fingerprint is IAsyncDisposable asyncDisposable)
-                        await asyncDisposable.DisposeAsync();
-                    else if (fingerprint is IDisposable disposable)
+                    if (fingerprint is IDisposable disposable)
                         disposable.Dispose();
                 }
             }

@@ -217,4 +217,40 @@ public class FixedPointFingerprintTests
             await Assert.That(value is >= -5 and < 0).IsTrue();
         }
     }
+
+    [Test]
+    public async Task R_OneToNegativePower_IsOne()
+    {
+        var fingerprint = new FixedPointFingerprint();
+        var context = CreateContext(1, -3);
+
+        await (await Instruction(fingerprint, 'R'))(context);
+
+        await Assert.That(context.Pop()).IsEqualTo(1);
+        await Assert.That(context.Reflected).IsFalse();
+    }
+
+    [Test]
+    public async Task T_ReflectsWhenResultOverflows()
+    {
+        var fingerprint = new FixedPointFingerprint();
+        // 89.9999 degrees: tan is huge, scaled result exceeds int range.
+        var context = CreateContext(899999);
+
+        await (await Instruction(fingerprint, 'T'))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task P_ReflectsWhenResultOverflows()
+    {
+        var fingerprint = new FixedPointFingerprint();
+        var context = CreateContext(int.MaxValue);
+
+        await (await Instruction(fingerprint, 'P'))(context);
+
+        await Assert.That(context.Reflected).IsTrue();
+    }
+
 }

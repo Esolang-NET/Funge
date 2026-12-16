@@ -28,4 +28,29 @@ public class StandardFingerprintsTests
         await Assert.That(handprints.Contains(FingerprintHandprint.Compute("FING"))).IsTrue();
         await Assert.That(handprints.Contains(FingerprintHandprint.Compute("MODE"))).IsTrue();
     }
+
+    [Test]
+    public async Task Indexer_AndNonGenericEnumerator_ExposeItems()
+    {
+        using var all = StandardFingerprints.CreateAll();
+        await Assert.That(all[0].Handprint).IsEqualTo(FingerprintHandprint.Compute("NULL"));
+
+        var count = 0;
+        foreach (var item in (System.Collections.IEnumerable)all)
+        {
+            await Assert.That(item is IFingerprint).IsTrue();
+            count++;
+        }
+        await Assert.That(count).IsEqualTo(all.Count);
+    }
+
+    [Test]
+    public async Task Dispose_Twice_IsNoOpSecondTime()
+    {
+        var all = StandardFingerprints.CreateSandboxSafe();
+        all.Dispose();
+        all.Dispose();
+        await Assert.That(all.Count).IsEqualTo(32);
+    }
+
 }

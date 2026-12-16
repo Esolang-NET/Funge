@@ -11,6 +11,26 @@ sealed class TestContext : IFungeExecutionContext
     public void Reflect() => Reflected = true;
 }
 
+sealed class OutputContext : IFungeExecutionContext, IFungeOutputContext
+{
+    readonly Stack<int> _stack = new();
+    readonly System.Text.StringBuilder _output = new();
+    public bool Reflected { get; set; }
+    public string Output => _output.ToString();
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public async Task WriteStringAsync(string value)
+    {
+        await Task.Yield();
+        _output.Append(value);
+    }
+    public Task WriteLineAsync(string value) => throw new NotImplementedException();
+    public Task WriteCharAsync(char value) => throw new NotImplementedException();
+    public Task WriteIntAsync(int value) => throw new NotImplementedException();
+}
+
 public class SinglePrecisionFloatFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(SinglePrecisionFloatFingerprint fp, char ch)
@@ -162,4 +182,52 @@ public class SinglePrecisionFloatFingerprintTests
         await Assert.That(PopFloat(ctx)).IsEqualTo(1024.0f).Within(0.01f);
         await Assert.That(ctx.Reflected).IsFalse();
     }
+
+    [Test]
+    [Arguments('B', 0f, 0f)]
+    [Arguments('C', 0f, 1f)]
+    [Arguments('E', 0f, 0f)]
+    [Arguments('G', 0f, 0f)]
+    [Arguments('H', 1f, 0f)]
+    [Arguments('K', 1f, 0f)]
+    [Arguments('L', 100f, 2f)]
+    [Arguments('T', 0f, 0f)]
+    [Arguments('X', 0f, 1f)]
+    public async Task UnaryInstructions_ProduceExpectedResult(char instruction, float input, float expected)
+    {
+        var fp = new SinglePrecisionFloatFingerprint();
+        var ctx = new TestContext();
+        PushFloat(ctx, input);
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(PopFloat(ctx)).IsEqualTo(expected).Within(0.0001f);
+        await Assert.That(ctx.Reflected).IsFalse();
+    }
+
+    [Test]
+    public async Task Instruction_P_PrintsValue()
+    {
+        var fp = new SinglePrecisionFloatFingerprint();
+        var ctx = new OutputContext();
+        ctx.Push(SingleToInt32Bits(1.5f));
+
+        await (await Instruction(fp, 'P'))(ctx);
+
+        await Assert.That(ctx.Output).IsEqualTo("1.5");
+        await Assert.That(ctx.Reflected).IsFalse();
+    }
+
+    [Test]
+    public async Task Instruction_P_NoOutput_Reflects()
+    {
+        var fp = new SinglePrecisionFloatFingerprint();
+        var ctx = new TestContext();
+        PushFloat(ctx, 1.5f);
+
+        await (await Instruction(fp, 'P'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

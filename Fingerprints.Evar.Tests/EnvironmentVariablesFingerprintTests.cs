@@ -114,4 +114,25 @@ public class EnvironmentVariablesFingerprintTests
         await (await Instruction(fp, 'V'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    [Test]
+    public async Task Instruction_V_ValidIndex_PushesNameValuePair()
+    {
+        var fp = new EnvironmentVariablesFingerprint();
+        var ctx = new TestContext();
+        var key = "EVAR_TEST_V_" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            Environment.SetEnvironmentVariable(key, "value");
+            ctx.Push(0);
+            await (await Instruction(fp, 'V'))(ctx);
+            await Assert.That(ctx.Reflected).IsFalse();
+            await Assert.That(Pop0gnirts(ctx).Contains("=")).IsTrue();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, null);
+        }
+    }
+
 }

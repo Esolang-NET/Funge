@@ -137,23 +137,6 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstruction fun
                 // waiting for next event
                 response.TrySetResult();
 
-                if (cancelTask.IsCompletedSuccessfully)
-                {
-                    state = State.Finished;
-                    return false;
-                }
-
-                if (ioEventRequestWaiters.Count <= i)
-                {
-                    if (functionTask.IsCompleted)
-                    {
-                        state = State.Finished;
-                        return false;
-                    }
-                    await Task.Yield();
-                    return await MoveNextAsync();
-                }
-
                 lock (ioEventRequestWaiters)
                 {
                     request = ioEventRequestWaiters[i++];

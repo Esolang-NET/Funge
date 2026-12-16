@@ -35,6 +35,7 @@ using Esolang.Processor;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
@@ -225,32 +226,24 @@ public static class FungeMcpTools
             {
                 error = $"fingerprint '{name}' cannot be enabled through MCP " +
                     "(it performs filesystem, environment, or network I/O).";
-                DisposeFingerprints(created);
                 return false;
             }
-            if (!AllowedFingerprintNames.Contains(name))
+            if (!seen.Add(name))
+                continue;
+            if (CreateFingerprint(name) is not { } fingerprint)
             {
                 error = $"unknown fingerprint '{rawName}'. Allowed: {string.Join(", ", AllowedFingerprintNames)}.";
-                DisposeFingerprints(created);
                 return false;
             }
-            if (seen.Add(name))
-                created.Add(CreateFingerprint(name));
+            created.Add(fingerprint);
         }
         instances = [.. created];
         return true;
     }
 
-    static void DisposeFingerprints(IEnumerable<IFingerprint> fingerprints)
-    {
-        foreach (var fingerprint in fingerprints)
-        {
-            if (fingerprint is IDisposable disposable)
-                disposable.Dispose();
-        }
-    }
-
-    static IFingerprint CreateFingerprint(string name) => name switch
+    // Returns null for names outside the allowed set; the caller reports
+    // them as unknown. Keep in sync with AllowedFingerprintNames.
+    static IFingerprint? CreateFingerprint(string name) => name switch
     {
         "NULL" => NullFingerprint.Instance,
         "3DSP" => new ThreeDeeSpaceFingerprint(),
@@ -284,7 +277,7 @@ public static class FungeMcpTools
         "TERM" => new TerminalFingerprint(),
         "TIME" => new TimeFingerprint(),
         "TOYS" => new ToysFingerprint(),
-        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Not an allowed fingerprint."),
+        _ => null,
     };
 
     static async Task<FungeRunResult> RunCore(
@@ -299,7 +292,22 @@ public static class FungeMcpTools
         // against timeoutMs. The parser checks the token per character and
         // stores cells sparsely, so source length bounds parse memory.
         using var timeoutSource = new CancellationTokenSource(timeoutMs);
-        using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
+        return await RunCore(source, input, fingerprints, timeoutMs, maxOutputBytes, cancellationToken, timeoutSource.Token)
+            .ConfigureAwait(false);
+    }
+
+    // The timeout token is a parameter so tests can pre-cancel it and
+    // deterministically exercise the timeout paths.
+    internal static async Task<FungeRunResult> RunCore(
+        string source,
+        string input,
+        IFingerprint[] fingerprints,
+        int timeoutMs,
+        int maxOutputBytes,
+        CancellationToken cancellationToken,
+        CancellationToken timeoutToken)
+    {
+        using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutToken);
         var token = linkedSource.Token;
 
         var output = new StringBuilder();
@@ -333,6 +341,25 @@ public static class FungeMcpTools
             });
             await foreach (var ioEvent in processor.RunAsyncEnumerable(token).ConfigureAwait(false))
             {
+                var outputText = ioEvent switch
+                {
+                    IOEvent.OutputCharEvent outputChar => outputChar.Output.ToString(),
+                    IOEvent.OutputIntEvent outputInt => outputInt.Output.ToString(CultureInfo.InvariantCulture),
+                    IOEvent.OutputStringEvent or IOEvent.OutputLineEvent
+                        => ioEvent is IOEvent.OutputLineEvent line ? line.Output + "\n" : ((IOEvent.OutputStringEvent)ioEvent).Output,
+                    _ => null,
+                };
+                if (outputText is not null)
+                {
+                    if (!TryAppend(output, outputText, maxOutputBytes, ref outputBytes))
+                    {
+                        truncated = true;
+                        return Result("output_limit", output, null, truncated,
+                            $"Output limit of {maxOutputBytes} bytes reached.");
+                    }
+                    continue;
+                }
+
                 switch (ioEvent)
                 {
                     case IOEvent.InputCharEvent inputChar:
@@ -347,38 +374,6 @@ public static class FungeMcpTools
                         if (TryReadInputLine(input, ref inputIndex) is { } line)
                             inputLine.Write(line);
                         break;
-                    case IOEvent.OutputCharEvent outputChar:
-                        if (!TryAppend(output, outputChar.Output.ToString(), maxOutputBytes, ref outputBytes))
-                        {
-                            truncated = true;
-                            return Result("output_limit", output, null, truncated,
-                                $"Output limit of {maxOutputBytes} bytes reached.");
-                        }
-                        break;
-                    case IOEvent.OutputIntEvent outputInt:
-                        if (!TryAppend(output, outputInt.Output.ToString(CultureInfo.InvariantCulture), maxOutputBytes, ref outputBytes))
-                        {
-                            truncated = true;
-                            return Result("output_limit", output, null, truncated,
-                                $"Output limit of {maxOutputBytes} bytes reached.");
-                        }
-                        break;
-                    case IOEvent.OutputStringEvent outputString:
-                        if (!TryAppend(output, outputString.Output, maxOutputBytes, ref outputBytes))
-                        {
-                            truncated = true;
-                            return Result("output_limit", output, null, truncated,
-                                $"Output limit of {maxOutputBytes} bytes reached.");
-                        }
-                        break;
-                    case IOEvent.OutputLineEvent outputLine:
-                        if (!TryAppend(output, outputLine.Output + "\n", maxOutputBytes, ref outputBytes))
-                        {
-                            truncated = true;
-                            return Result("output_limit", output, null, truncated,
-                                $"Output limit of {maxOutputBytes} bytes reached.");
-                        }
-                        break;
                     case IOEvent.EndEvent end:
                         exitCode = end.ExitCode;
                         break;
@@ -387,7 +382,7 @@ public static class FungeMcpTools
 
             // The processor yields a normal End event even when cancelled, so
             // distinguish timeout by our own cancellation state.
-            if (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            if (timeoutToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 status = "timeout";
                 exitCode = null;
@@ -402,7 +397,7 @@ public static class FungeMcpTools
                 status = "completed";
             }
         }
-        catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (timeoutToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             status = "timeout";
             exitCode = null;
@@ -423,11 +418,6 @@ public static class FungeMcpTools
             exitCode = null;
             error = ex.Message;
         }
-        finally
-        {
-            DisposeFingerprints(fingerprints);
-        }
-
         return Result(status, output, exitCode, truncated, error);
 
         static FungeRunResult Result(string status, StringBuilder output, int? exitCode, bool truncated, string? error)
@@ -485,6 +475,8 @@ public static class FungeMcpServer
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Process exit code.</returns>
+    // stdio entry point: wiring only, exercised by running the tool itself.
+    [ExcludeFromCodeCoverage]
     public static async Task<int> RunAsync(CancellationToken cancellationToken = default)
     {
         var options = CreateOptions();
@@ -524,6 +516,16 @@ public static class FungeMcpServer
     internal static async Task<int> RunAsync(ITransport transport, McpServerOptions options, CancellationToken cancellationToken = default)
     {
         await using var server = McpServer.Create(transport, options, loggerFactory: null, serviceProvider: null);
+        await RunQuietlyAsync(server, cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
+    // The server returns normally on cancellation; this catch only guards
+    // against a host shutdown surfacing as OperationCanceledException, so
+    // it cannot be reached deterministically from tests.
+    [ExcludeFromCodeCoverage]
+    static async Task RunQuietlyAsync(McpServer server, CancellationToken cancellationToken)
+    {
         try
         {
             await server.RunAsync(cancellationToken).ConfigureAwait(false);
@@ -532,7 +534,6 @@ public static class FungeMcpServer
         {
             // Ctrl+C / host shutdown: exit quietly instead of dumping a stack trace.
         }
-        return 0;
     }
 
     static string ServerVersion

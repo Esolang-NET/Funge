@@ -158,4 +158,100 @@ public class DateFingerprintTests
 
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    [Test]
+    public async Task Instruction_A_InvalidDate_Reflects()
+    {
+        var fp = new DateFingerprint();
+        var ctx = new TestContext();
+        PushDate(ctx, 2024, 13, 1);
+        ctx.Push(1);
+
+        await (await Instruction(fp, 'A'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_A_ResultOutOfRange_Reflects()
+    {
+        var fp = new DateFingerprint();
+        var ctx = new TestContext();
+        PushDate(ctx, 9999, 12, 31);
+        ctx.Push(int.MaxValue);
+
+        await (await Instruction(fp, 'A'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
+    public async Task Instruction_C_InvalidJulianDay_Reflects(int julianDay)
+    {
+        var fp = new DateFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(julianDay);
+
+        await (await Instruction(fp, 'C'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_D_InvalidSecondDate_Reflects()
+    {
+        var fp = new DateFingerprint();
+        var ctx = new TestContext();
+        PushDate(ctx, 2024, 1, 1);
+        PushDate(ctx, 2024, 2, 30);
+
+        await (await Instruction(fp, 'D'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_D_InvalidFirstDate_Reflects()
+    {
+        var fp = new DateFingerprint();
+        var ctx = new TestContext();
+        PushDate(ctx, 0, 1, 1);
+        PushDate(ctx, 2024, 1, 1);
+
+        await (await Instruction(fp, 'D'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    [Arguments('W')]
+    [Arguments('Y')]
+    public async Task InvalidDate_ReflectsForWeekAndYearDay(char instruction)
+    {
+        var fp = new DateFingerprint();
+        var ctx = new TestContext();
+        PushDate(ctx, 2023, 2, 29);
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(10000)]
+    public async Task Instruction_T_InvalidYear_Reflects(int year)
+    {
+        var fp = new DateFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(year);
+        ctx.Push(0);
+
+        await (await Instruction(fp, 'T'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

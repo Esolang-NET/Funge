@@ -37,6 +37,28 @@ sealed class BasicContext : IFungeExecutionContext
     public void Reflect() => Reflected = true;
 }
 
+sealed class PositionVectorContext : IFungeExecutionContext, IFungePositionContext, IFungeVectorContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public (int X, int Y, int Z) Position { get; set; }
+    public (int X, int Y, int Z) Delta { get; set; } = (1, 0, 0);
+    public void SuppressAdvance() { }
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop(); var y = Pop(); var x = Pop();
+        return (x, y, z);
+    }
+    public void PushVector(int x, int y, int z)
+    {
+        Push(x); Push(y); Push(z);
+    }
+}
+
 public class IntercalFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(IntercalFingerprint fp, char ch)
@@ -160,4 +182,122 @@ public class IntercalFingerprintTests
         await (await Instruction(fp, 'R'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    [Test]
+    [Arguments('O', 0b1011, 0x800F)]
+    [Arguments('X', 0b1011, 0x800E)]
+    [Arguments('O', 0x30000, 0x38000)]
+    [Arguments('X', 0x30000, 0x28000)]
+    public async Task UnaryOrXor_RotatesWithinWidth(char instruction, int input, int expected)
+    {
+        var fp = new IntercalFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(input);
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.Pop()).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Instruction_N_NoIpContext_Reflects()
+    {
+        var fp = new IntercalFingerprint();
+        var ctx = new PositionVectorContext();
+        ctx.PushVector(1, 2, 0);
+
+        await (await Instruction(fp, 'N'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_N_ReflectsWhenAddressStackIsFull()
+    {
+        var fp = new IntercalFingerprint();
+        var ctx = new TestContext { Position = (0, 0, 0) };
+        var next = await Instruction(fp, 'N');
+        for (var i = 0; i < 79; i++)
+        {
+            ctx.PushVector(i, 0, 0);
+            await next(ctx);
+            await Assert.That(ctx.Reflected).IsFalse();
+        }
+
+        ctx.PushVector(99, 0, 0);
+        await next(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_R_NoPositionContext_Reflects()
+    {
+        var fp = new IntercalFingerprint();
+        var ctx = new BasicContext();
+        ctx.Push(1);
+
+        await (await Instruction(fp, 'R'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_R_NoIpContext_Reflects()
+    {
+        var fp = new IntercalFingerprint();
+        var ctx = new PositionVectorContext();
+        ctx.Push(1);
+
+        await (await Instruction(fp, 'R'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_F_NoIpContext_Reflects()
+    {
+        var fp = new IntercalFingerprint();
+        var ctx = new BasicContext();
+        ctx.Push(1);
+
+        await (await Instruction(fp, 'F'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_F_NegativeN_Reflects()
+    {
+        var fp = new IntercalFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(-1);
+
+        await (await Instruction(fp, 'F'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task OnCloned_CopiesAddressStack_AndOnTerminated_RemovesIt()
+    {
+        var fp = new IntercalFingerprint();
+        var parent = new TestContext { InstructionPointerId = 1, Position = (5, 5, 0) };
+        parent.PushVector(10, 10, 0);
+        await (await Instruction(fp, 'N'))(parent);
+
+        fp.OnInstructionPointerCloned(1, 2);
+        var child = new TestContext { InstructionPointerId = 2, Position = (10, 10, 0) };
+        child.Push(1);
+        await (await Instruction(fp, 'R'))(child);
+        await Assert.That(child.Position).IsEqualTo((5, 5, 0));
+
+        fp.OnInstructionPointerTerminated(1);
+        var resumed = new TestContext { InstructionPointerId = 1, Position = (7, 7, 0) };
+        resumed.Push(1);
+        await (await Instruction(fp, 'R'))(resumed);
+        await Assert.That(resumed.Position).IsEqualTo((7, 7, 0));
+    }
+
 }

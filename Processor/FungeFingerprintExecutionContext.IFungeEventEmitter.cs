@@ -13,9 +13,13 @@ abstract partial class FungeFingerprintExecutionContext
             last = ioEventRequestWaiters[^1];
             ioEventRequestWaiters.Add(new());
         }
-        last.TrySetResult(ioEvent);
+        // Register the response waiter before signalling the request:
+        // the consumer wakes on the request and immediately looks the
+        // response waiter up by index, so signalling first races with
+        // this registration when an instruction emits several IO events.
         TaskCompletionSource source = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ioEventResponseWaiters.Add(source);
+        last.TrySetResult(ioEvent);
         return source.Task;
     }
 }

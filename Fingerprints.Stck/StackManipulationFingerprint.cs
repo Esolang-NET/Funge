@@ -333,12 +333,6 @@ public sealed class StackManipulationFingerprint(string? name = null) : IFingerp
         var nextTerminator = values.IndexOf(0, 1);
         var segmentEndExclusive = nextTerminator >= 0 ? nextTerminator : values.Count;
         var segment = values.Take(segmentEndExclusive).ToList();
-        if (segment.Count == 0)
-        {
-            ctx.Reflect();
-            return;
-        }
-
         var converted = segment.Skip(1).Append(0).Concat(values.Skip(segmentEndExclusive)).ToList();
         ReplaceTopStack(ctx, stack.StackDepth, converted);
     }

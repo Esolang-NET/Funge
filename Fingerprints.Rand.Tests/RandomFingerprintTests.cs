@@ -154,4 +154,21 @@ public class RandomFingerprintTests
 
         await Assert.That(context.Reflected).IsTrue();
     }
+
+    [Test]
+    [Arguments('I')]
+    [Arguments('R')]
+    [Arguments('S')]
+    [Arguments('T')]
+    public async Task MissingRandomCapability_ReflectsForAll(char instruction)
+    {
+        var fp = new RandomFingerprint();
+        var ctx = new CoreOnlyContext();
+        ctx.Push(1);
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

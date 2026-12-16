@@ -109,4 +109,17 @@ public class ReferencedCellsFingerprintTests
 
         await Assert.That(ref2).IsNotEqualTo(ref1);
     }
+
+    [Test]
+    public async Task Instruction_D_NoVector_Reflects()
+    {
+        var fp = new ReferencedCellsFingerprint();
+        var ctx = new NoVectorContext();
+        ctx.Push(0);
+
+        await (await Instruction(fp, 'D'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

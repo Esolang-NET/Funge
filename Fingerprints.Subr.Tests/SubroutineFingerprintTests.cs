@@ -51,6 +51,37 @@ sealed class CoreOnlyContext : IFungeExecutionContext
     public void Reflect() => Reflected = true;
 }
 
+sealed class NoOffsetContext :
+    IFungeExecutionContext,
+    IFungeInstructionPointerContext,
+    IFungePositionContext,
+    IFungeVectorContext
+{
+    readonly Stack<int> _stack = new();
+    public bool Reflected { get; set; }
+    public int InstructionPointerId { get; set; } = 1;
+    public (int X, int Y, int Z) Position { get; set; } = (2, 3, 0);
+    public (int X, int Y, int Z) Delta { get; set; } = (1, 0, 0);
+    public void Push(int value) => _stack.Push(value);
+    public int Pop() => _stack.Count > 0 ? _stack.Pop() : 0;
+    public int Peek() => _stack.Count > 0 ? _stack.Peek() : 0;
+    public void Reflect() => Reflected = true;
+    public void SuppressAdvance() { }
+    public (int X, int Y, int Z) PopVector()
+    {
+        var z = Pop();
+        var y = Pop();
+        var x = Pop();
+        return (x, y, z);
+    }
+    public void PushVector(int x, int y, int z)
+    {
+        Push(x);
+        Push(y);
+        Push(z);
+    }
+}
+
 public class SubroutineFingerprintTests
 {
     static async Task<FingerprintInstruction> Instruction(SubroutineFingerprint fp, char ch)
@@ -166,4 +197,37 @@ public class SubroutineFingerprintTests
             await Assert.That(ctx.Reflected).IsTrue();
         }
     }
+
+    [Test]
+    public async Task RelativeCall_AppliesStorageOffsetToTarget()
+    {
+        var fp = new SubroutineFingerprint();
+        var ctx = new TestContext { InstructionPointerId = 1, StorageOffset = (10, 20, 30) };
+
+        await (await Instruction(fp, 'O'))(ctx);
+        ctx.PushVector(1, 2, 3);
+        ctx.Push(0); // arg count
+        await (await Instruction(fp, 'C'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.Position).IsEqualTo((11, 22, 33));
+    }
+
+    [Test]
+    [Arguments('C')]
+    [Arguments('J')]
+    public async Task RelativeModeWithoutOffsetCapability_Reflects(char instruction)
+    {
+        var fp = new SubroutineFingerprint();
+        var ctx = new NoOffsetContext();
+
+        await (await Instruction(fp, 'O'))(ctx);
+        ctx.PushVector(1, 2, 3);
+        if (instruction == 'C')
+            ctx.Push(0);
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

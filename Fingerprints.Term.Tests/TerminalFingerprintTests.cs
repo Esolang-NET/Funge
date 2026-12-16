@@ -142,4 +142,24 @@ public class TerminalFingerprintTests
         await (await Instruction(fp, 'C'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    [Test]
+    [Arguments('D')]
+    [Arguments('G')]
+    [Arguments('H')]
+    [Arguments('L')]
+    [Arguments('S')]
+    [Arguments('U')]
+    public async Task NoOutput_Reflects(char instruction)
+    {
+        var fp = new TerminalFingerprint();
+        var ctx = new NoOutputContext();
+        ctx.Push(1);
+        ctx.Push(1);
+
+        await (await Instruction(fp, instruction))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
 }

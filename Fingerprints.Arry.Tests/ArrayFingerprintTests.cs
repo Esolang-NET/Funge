@@ -192,4 +192,17 @@ public class ArrayFingerprintTests
 
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    [Test]
+    public async Task MissingCapabilities_AllInstructionsReflect()
+    {
+        var fp = new ArrayFingerprint();
+        foreach (var ch in new[] { 'A', 'B', 'C', 'D', 'E', 'F', 'G' })
+        {
+            var ctx = new CoreOnlyContext();
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+        }
+    }
+
 }
