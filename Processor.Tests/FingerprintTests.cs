@@ -73,7 +73,7 @@ public class FingerprintTests
         var proc = new FungeProcessor(space, fingerprints: fingerprints);
         await Task.Run(async () =>
         {
-            await foreach (var ev in proc.RunAsyncEnumerable(CancellationToken))
+            await foreach (var ev in proc.RunAsyncEnumerable(cancellationToken: CancellationToken))
             {
                 testContext.OutputWriter.WriteLine($"Event: {ev.GetType().Name}");
                 switch (ev)
@@ -121,7 +121,7 @@ public class FingerprintTests
         return await Task.Run(async () =>
         {
             var exitCode = 0;
-            await foreach (var ev in proc.RunAsyncEnumerable(CancellationToken))
+            await foreach (var ev in proc.RunAsyncEnumerable(cancellationToken: CancellationToken))
             {
                 switch (ev)
                 {

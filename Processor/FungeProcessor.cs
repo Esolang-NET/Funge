@@ -27,6 +27,49 @@ public sealed partial class FungeProcessor
     int _nextIpId;
 
     /// <summary>
+    /// Initializes the processor to execute the given context, which
+    /// carries the program space, execution options, step limit, and
+    /// (after a run) the executed step count and last completed step.
+    /// </summary>
+    /// <param name="context">The execution context.</param>
+    /// <remarks>
+    /// Note: <c>new FungeProcessor(null)</c> is ambiguous between this
+    /// constructor and the program-space overloads (CS0121); pass a
+    /// cast to disambiguate.
+    /// </remarks>
+    public FungeProcessor(FungeContext context)
+    {
+        Context = context ?? throw new ArgumentNullException(nameof(context));
+        _space = context.Space;
+        _options = context.Options;
+        ValidateLimit(_options.MaxStackCells, nameof(FungeProcessorOptions.MaxStackCells));
+        ValidateLimit(_options.MaxSpaceCells, nameof(FungeProcessorOptions.MaxSpaceCells));
+        ValidateLimit(_options.MaxInstructionPointers, nameof(FungeProcessorOptions.MaxInstructionPointers));
+        ValidateLimit(_options.MaxCellsPerInstruction, nameof(FungeProcessorOptions.MaxCellsPerInstruction));
+        _stackQuota = new StackCellQuota(_options.MaxStackCells);
+        _operationBudget = new InstructionOperationBudget(_options.MaxCellsPerInstruction);
+        _commandLineArguments = (_options.CommandLineArguments ?? Environment.GetCommandLineArgs())
+#pragma warning disable IDE0305 // コレクションの初期化を簡略化します
+                .ToArray();
+#pragma warning restore IDE0305 // コレクションの初期化を簡略化します
+        _environmentVariables = [.. _options.EnvironmentVariables
+                 ?? Environment.GetEnvironmentVariables()
+                .Cast<DictionaryEntry>()
+                .Select(static entry => $"{entry.Key}={entry.Value}")];
+        _fingerprintMap = _options.Fingerprints is not null
+            ? _options.Fingerprints.ToDictionary(static f => f.Handprint)
+            : [];
+    }
+
+    /// <summary>
+    /// The execution context this processor runs, including the step
+    /// limit and, after a run, the executed step count
+    /// (<see cref="FungeContext.Steps"/>) and last completed step
+    /// (<see cref="FungeContext.LastStep"/>).
+    /// </summary>
+    public FungeContext Context { get; }
+
+    /// <summary>
     /// Initializes a new <see cref="FungeProcessor"/> with the given program space and optional I/O.
     /// All host capability gates (<c>=</c>, <c>i</c>, <c>o</c>) are enabled; use the
     /// <see cref="FungeProcessorOptions"/> constructor to disable them.
@@ -73,26 +116,8 @@ public sealed partial class FungeProcessor
     /// <c>options: null</c> or a cast to disambiguate.
     /// </remarks>
     public FungeProcessor(FungeSpace space, FungeProcessorOptions? options)
+        : this(new FungeContext(space, options))
     {
-        _space = space;
-        _options = options ?? new FungeProcessorOptions();
-        ValidateLimit(_options.MaxStackCells, nameof(FungeProcessorOptions.MaxStackCells));
-        ValidateLimit(_options.MaxSpaceCells, nameof(FungeProcessorOptions.MaxSpaceCells));
-        ValidateLimit(_options.MaxInstructionPointers, nameof(FungeProcessorOptions.MaxInstructionPointers));
-        ValidateLimit(_options.MaxCellsPerInstruction, nameof(FungeProcessorOptions.MaxCellsPerInstruction));
-        _stackQuota = new StackCellQuota(_options.MaxStackCells);
-        _operationBudget = new InstructionOperationBudget(_options.MaxCellsPerInstruction);
-        _commandLineArguments = (_options.CommandLineArguments ?? Environment.GetCommandLineArgs())
-#pragma warning disable IDE0305 // コレクションの初期化を簡略化します
-                .ToArray();
-#pragma warning restore IDE0305 // コレクションの初期化を簡略化します
-        _environmentVariables = [.. _options.EnvironmentVariables
-                 ?? Environment.GetEnvironmentVariables()
-                .Cast<DictionaryEntry>()
-                .Select(static entry => $"{entry.Key}={entry.Value}")];
-        _fingerprintMap = _options.Fingerprints is not null
-            ? _options.Fingerprints.ToDictionary(static f => f.Handprint)
-            : [];
     }
 
     void NotifyInstructionPointerCloned(int parentInstructionPointerId, int childInstructionPointerId)
@@ -143,11 +168,95 @@ public sealed partial class FungeProcessor
         _space[pos] = value;
     }
 
+    // One step is one instruction execution by one instruction pointer,
+    // including k operand executions (which recurse through here) and
+    // fingerprint calls. The limit is checked before the instruction
+    // runs so the exceeding step produces no output; Steps counts
+    // completed steps, so the step event carries the completion ordinal
+    // and consecutive step events increase by one even for nested k.
     async IAsyncEnumerable<IOEvent> ExecuteInstructionAsync(
         InstructionPointer ip,
         LinkedList<InstructionPointer> ips,
         LinkedListNode<InstructionPointer> ipNode,
         FungeState state,
+        bool emitStepEvents,
+        int? overrideCell = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var info = BeginStep(ip, overrideCell, out var waitingToken);
+        var completed = false;
+        try
+        {
+            await foreach (var ev in ExecuteInstructionCoreAsync(
+                ip, ips, ipNode, state, emitStepEvents, overrideCell, cancellationToken))
+                yield return ev;
+            completed = true;
+        }
+        finally
+        {
+            if (waitingToken is not null && Context.WaitingToken == waitingToken)
+            {
+                Context.WaitingToken = null;
+                Context.WaitingForInput = [];
+            }
+        }
+
+        if (completed)
+        {
+            Context.Steps++;
+            Context.LastStep = info;
+            if (emitStepEvents)
+                yield return Step(Context.Steps);
+        }
+    }
+
+    // Counts the step about to start and, when the instruction may wait
+    // for input, publishes it on the context before the handler runs:
+    // for a fingerprint instruction this comes from the declared
+    // descriptor on the semantics stack top, ahead of dispatch.
+    FungeStepInfo BeginStep(InstructionPointer ip, int? overrideCell, out object? waitingToken)
+    {
+        if (Context.MaxSteps is { } maxSteps && Context.StartedSteps >= maxSteps)
+            throw new FungeStepLimitException(maxSteps);
+        Context.StartedSteps++;
+
+        var cell = overrideCell ?? _space[ip.Position];
+        FingerprintInstructionDescriptor? descriptor = null;
+        var mayWaitForInput = false;
+        if (!ip.StringMode)
+        {
+            if (cell is '&' or '~')
+            {
+                // Core input always yields an input event to the host,
+                // regardless of the fingerprint input gate.
+                mayWaitForInput = true;
+            }
+            else if (cell is >= 'A' and <= 'Z'
+                && ip.Semantics.TryGetValue((char)cell, out var semStack)
+                && semStack.Count > 0)
+            {
+                descriptor = semStack.Peek().Descriptor;
+                mayWaitForInput = descriptor.MayWaitForInput && _options.EnableInput;
+            }
+        }
+
+        var info = new FungeStepInfo(ip.Id, cell, ip.Position, mayWaitForInput, descriptor);
+        waitingToken = null;
+        if (mayWaitForInput)
+        {
+            waitingToken = new object();
+            Context.WaitingToken = waitingToken;
+            Context.WaitingForInput = [info];
+        }
+        return info;
+    }
+
+    async IAsyncEnumerable<IOEvent> ExecuteInstructionCoreAsync(
+        InstructionPointer ip,
+        LinkedList<InstructionPointer> ips,
+        LinkedListNode<InstructionPointer> ipNode,
+        FungeState state,
+        bool emitStepEvents,
         int? overrideCell = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -553,7 +662,7 @@ public sealed partial class FungeProcessor
                         {
                             CheckCancellationPeriodic(ref iterateCounter, cancellationToken);
                             var subState = new FungeState { ExitCode = state.ExitCode, Quit = state.Quit, SuppressAdvance = false };
-                            await foreach (var ev in ExecuteInstructionAsync(ip, ips, ipNode, subState, operand, cancellationToken))
+                            await foreach (var ev in ExecuteInstructionAsync(ip, ips, ipNode, subState, emitStepEvents, operand, cancellationToken))
                                 yield return ev;
                             state.ExitCode = subState.ExitCode;
                             state.Quit = subState.Quit;

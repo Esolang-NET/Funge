@@ -15,6 +15,7 @@ public class FungeMcpToolsTests
         await Assert.That(result.Status).IsEqualTo("completed");
         await Assert.That(result.OutputText).IsEqualTo("Hello, World!\n");
         await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(result.Steps).IsGreaterThan(0);
         await Assert.That(result.Truncated).IsFalse();
         await Assert.That(result.Error).IsNull();
     }
@@ -276,6 +277,8 @@ public class FungeMcpToolsTests
             await Assert.That(outputSchema).Contains("completed");
             await Assert.That(outputSchema).Contains("output_limit");
             await Assert.That(outputSchema).Contains("exitCode");
+            await Assert.That(outputSchema).Contains("step_limit");
+            await Assert.That(outputSchema).Contains("steps");
 
             var callResult = await client.CallToolAsync(
                 "funge_run",
@@ -285,11 +288,51 @@ public class FungeMcpToolsTests
                 ?? throw new InvalidOperationException("structuredContent missing");
             await Assert.That(structured.GetProperty("status").GetString()).IsEqualTo("completed");
             await Assert.That(structured.GetProperty("exitCode").GetInt32()).IsEqualTo(7);
+            await Assert.That(structured.GetProperty("steps").GetInt64()).IsEqualTo(2);
         }
         finally
         {
             await cancellation.CancelAsync();
             await serverTask;
         }
+    }
+
+    [Test]
+    public async Task RunAsync_StepLimit_ReportsStepLimitAndSteps()
+    {
+        var result = await FungeMcpTools.RunAsync("1.1.1.@", maxSteps: 3);
+
+        await Assert.That(result.Status).IsEqualTo("step_limit");
+        await Assert.That(result.OutputText).IsEqualTo("1 ");
+        await Assert.That(result.ExitCode).IsNull();
+        await Assert.That(result.Steps).IsEqualTo(3);
+        await Assert.That(result.Error).Contains("3");
+    }
+
+    [Test]
+    public async Task RunAsync_StepsCountedOnCompletion()
+    {
+        var result = await FungeMcpTools.RunAsync("12+.@");
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.Steps).IsEqualTo(5);
+    }
+
+    [Test]
+    public async Task RunAsync_NonPositiveMaxSteps_IsInvalidRequest()
+    {
+        var result = await FungeMcpTools.RunAsync("@", maxSteps: 0);
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+        await Assert.That(result.Steps).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task RunAsync_MaxStepsAboveCap_IsCapped()
+    {
+        var result = await FungeMcpTools.RunAsync("@", maxSteps: long.MaxValue);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.Steps).IsEqualTo(1);
     }
 }

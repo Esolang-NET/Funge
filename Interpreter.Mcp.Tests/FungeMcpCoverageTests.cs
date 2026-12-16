@@ -131,6 +131,7 @@ public class FungeMcpCoverageTests
             [],
             timeoutMs: 1234,
             maxOutputBytes: 1024,
+            maxSteps: 1000,
             cancellationToken: CancellationToken.None,
             timeoutToken: timeout.Token);
 
@@ -159,7 +160,7 @@ public class FungeMcpCoverageTests
         var runFingerprint = new DisposableFingerprint();
         var result = await FungeMcpTools.RunCore(
             "@", string.Empty, [runFingerprint],
-            timeoutMs: 5000, maxOutputBytes: 1024,
+            timeoutMs: 5000, maxOutputBytes: 1024, maxSteps: 1000,
             cancellationToken: CancellationToken.None,
             timeoutToken: CancellationToken.None);
         await Assert.That(result.Status).IsEqualTo("completed");

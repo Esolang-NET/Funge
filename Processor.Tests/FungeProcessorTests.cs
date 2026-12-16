@@ -19,7 +19,7 @@ public class FungeProcessorTests
        => Task.Run(async () =>
         {
             var exitCode = 0;
-            await foreach (var ev in proc.RunAsyncEnumerable(ct))
+            await foreach (var ev in proc.RunAsyncEnumerable(cancellationToken: ct))
             {
                 switch (ev)
                 {
@@ -442,7 +442,7 @@ public class FungeProcessorTests
         var space = Parser.FungeParser.Parse(source, ct);
         var proc = new FungeProcessor(space, options);
         var output = new StringWriter();
-        await foreach (var ev in proc.RunAsyncEnumerable(ct))
+        await foreach (var ev in proc.RunAsyncEnumerable(cancellationToken: ct))
         {
             switch (ev)
             {
