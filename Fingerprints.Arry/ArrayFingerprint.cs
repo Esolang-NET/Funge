@@ -13,121 +13,138 @@ public sealed partial class ArrayFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    IReadOnlyDictionary<char, FingerprintInstructionDefinition>? _instructions;
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
-        => _instructions ??= new FingerprintBuilder()
-            .Add('A', Store1D)
-            .Add('B', Retrieve1D)
-            .Add('C', Store2D)
-            .Add('D', Retrieve2D)
-            .Add('E', Store3D)
-            .Add('F', Retrieve3D)
-            .Add('G', GetMaximumDimensions)
-            .BuildInstructions();
-
-    static bool TryGetSpaceAndVectorContexts(
-        IFungeExecutionContext ctx,
-        out IFungeSpaceContext space,
-        out IFungeVectorContext vector)
+    // The adapter pops the declared operands before the handler runs, so
+    // when the space capability is missing the handler pushes the operands
+    // back (in reverse pop order) before reflecting, preserving the stack
+    // state of the pre-migration handler, which checked capabilities
+    // before popping anything.
+    static bool TryGetSpace(IFungeExecutionContext ctx, out IFungeSpaceContext space)
     {
-        if (ctx is not IFungeSpaceContext foundSpace || ctx is not IFungeVectorContext foundVector)
+        if (ctx is IFungeSpaceContext found)
         {
-            space = null!;
-            vector = null!;
-            ctx.Reflect();
-            return false;
+            space = found;
+            return true;
         }
 
-        space = foundSpace;
-        vector = foundVector;
-        return true;
+        space = null!;
+        return false;
     }
 
+    static void PushVector(IFungeExecutionContext ctx, VectorOperand vector)
+    {
+        ctx.Push(vector.X);
+        ctx.Push(vector.Y);
+        ctx.Push(vector.Z);
+    }
+
+    [FingerprintInstruction('A', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void Store1D(int indexX, int value, VectorOperand vector, IFungeExecutionContext ctx)
+    {
+        if (!TryGetSpace(ctx, out var space))
+        {
+            PushVector(ctx, vector);
+            ctx.Push(value);
+            ctx.Push(indexX);
+            ctx.Reflect();
+            return;
+        }
+
+        space.SetCell(vector.X + indexX, vector.Y, vector.Z, value);
+        PushVector(ctx, vector);
+    }
+
+    [FingerprintInstruction('B', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    static void Retrieve1D(int indexX, VectorOperand vector, IFungeExecutionContext ctx)
+    {
+        if (!TryGetSpace(ctx, out var space))
+        {
+            PushVector(ctx, vector);
+            ctx.Push(indexX);
+            ctx.Reflect();
+            return;
+        }
+
+        PushVector(ctx, vector);
+        ctx.Push(space.GetCell(vector.X + indexX, vector.Y, vector.Z));
+    }
+
+    [FingerprintInstruction('C', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void Store2D(int indexY, int indexX, int value, VectorOperand vector, IFungeExecutionContext ctx)
+    {
+        if (!TryGetSpace(ctx, out var space))
+        {
+            PushVector(ctx, vector);
+            ctx.Push(value);
+            ctx.Push(indexX);
+            ctx.Push(indexY);
+            ctx.Reflect();
+            return;
+        }
+
+        space.SetCell(vector.X + indexX, vector.Y + indexY, vector.Z, value);
+        PushVector(ctx, vector);
+    }
+
+    [FingerprintInstruction('D', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    static void Retrieve2D(int indexY, int indexX, VectorOperand vector, IFungeExecutionContext ctx)
+    {
+        if (!TryGetSpace(ctx, out var space))
+        {
+            PushVector(ctx, vector);
+            ctx.Push(indexX);
+            ctx.Push(indexY);
+            ctx.Reflect();
+            return;
+        }
+
+        PushVector(ctx, vector);
+        ctx.Push(space.GetCell(vector.X + indexX, vector.Y + indexY, vector.Z));
+    }
+
+    [FingerprintInstruction('E', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    static void Store3D(int indexZ, int indexY, int indexX, int value, VectorOperand vector, IFungeExecutionContext ctx)
+    {
+        if (!TryGetSpace(ctx, out var space))
+        {
+            PushVector(ctx, vector);
+            ctx.Push(value);
+            ctx.Push(indexX);
+            ctx.Push(indexY);
+            ctx.Push(indexZ);
+            ctx.Reflect();
+            return;
+        }
+
+        space.SetCell(vector.X + indexX, vector.Y + indexY, vector.Z + indexZ, value);
+        PushVector(ctx, vector);
+    }
+
+    [FingerprintInstruction('F', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    static void Retrieve3D(int indexZ, int indexY, int indexX, VectorOperand vector, IFungeExecutionContext ctx)
+    {
+        if (!TryGetSpace(ctx, out var space))
+        {
+            PushVector(ctx, vector);
+            ctx.Push(indexX);
+            ctx.Push(indexY);
+            ctx.Push(indexZ);
+            ctx.Reflect();
+            return;
+        }
+
+        PushVector(ctx, vector);
+        ctx.Push(space.GetCell(vector.X + indexX, vector.Y + indexY, vector.Z + indexZ));
+    }
+
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
     static void GetMaximumDimensions(IFungeExecutionContext ctx)
     {
-        if (ctx is not IFungeSpaceContext space)
+        if (!TryGetSpace(ctx, out var space))
         {
             ctx.Reflect();
             return;
         }
 
         ctx.Push(space.Dimensions);
-    }
-
-    static void Store1D(IFungeExecutionContext ctx)
-    {
-        if (!TryGetSpaceAndVectorContexts(ctx, out var space, out var vector))
-            return;
-
-        var indexX = ctx.Pop();
-        var value = ctx.Pop();
-        var (x, y, z) = vector.PopVector();
-        space.SetCell(x + indexX, y, z, value);
-        vector.PushVector(x, y, z);
-    }
-
-    static void Retrieve1D(IFungeExecutionContext ctx)
-    {
-        if (!TryGetSpaceAndVectorContexts(ctx, out var space, out var vector))
-            return;
-
-        var indexX = ctx.Pop();
-        var (x, y, z) = vector.PopVector();
-        vector.PushVector(x, y, z);
-        ctx.Push(space.GetCell(x + indexX, y, z));
-    }
-
-    static void Store2D(IFungeExecutionContext ctx)
-    {
-        if (!TryGetSpaceAndVectorContexts(ctx, out var space, out var vector))
-            return;
-
-        var indexY = ctx.Pop();
-        var indexX = ctx.Pop();
-        var value = ctx.Pop();
-        var (x, y, z) = vector.PopVector();
-        space.SetCell(x + indexX, y + indexY, z, value);
-        vector.PushVector(x, y, z);
-    }
-
-    static void Retrieve2D(IFungeExecutionContext ctx)
-    {
-        if (!TryGetSpaceAndVectorContexts(ctx, out var space, out var vector))
-            return;
-
-        var indexY = ctx.Pop();
-        var indexX = ctx.Pop();
-        var (x, y, z) = vector.PopVector();
-        vector.PushVector(x, y, z);
-        ctx.Push(space.GetCell(x + indexX, y + indexY, z));
-    }
-
-    static void Store3D(IFungeExecutionContext ctx)
-    {
-        if (!TryGetSpaceAndVectorContexts(ctx, out var space, out var vector))
-            return;
-
-        var indexZ = ctx.Pop();
-        var indexY = ctx.Pop();
-        var indexX = ctx.Pop();
-        var value = ctx.Pop();
-        var (x, y, z) = vector.PopVector();
-        space.SetCell(x + indexX, y + indexY, z + indexZ, value);
-        vector.PushVector(x, y, z);
-    }
-
-    static void Retrieve3D(IFungeExecutionContext ctx)
-    {
-        if (!TryGetSpaceAndVectorContexts(ctx, out var space, out var vector))
-            return;
-
-        var indexZ = ctx.Pop();
-        var indexY = ctx.Pop();
-        var indexX = ctx.Pop();
-        var (x, y, z) = vector.PopVector();
-        vector.PushVector(x, y, z);
-        ctx.Push(space.GetCell(x + indexX, y + indexY, z + indexZ));
     }
 }
