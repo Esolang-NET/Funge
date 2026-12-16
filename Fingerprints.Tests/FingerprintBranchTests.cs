@@ -237,4 +237,19 @@ public class FingerprintBranchTests
         var sockCtx = await Run(sock, 'K', 1);
         await Assert.That(sockCtx.Reflected).IsTrue();
     }
+
+    [Test]
+    public async Task Fixp_OutOfRangeResultsReflect()
+    {
+        var fixp = new Fixp.FixedPointFingerprint();
+        foreach (var (letter, value) in new (char, int)[]
+        {
+            ('T', 899_999), ('T', -899_999),
+            ('P', int.MaxValue), ('P', int.MinValue),
+        })
+        {
+            var ctx = await Run(fixp, letter, value);
+            await Assert.That(ctx.Reflected).IsTrue();
+        }
+    }
 }
