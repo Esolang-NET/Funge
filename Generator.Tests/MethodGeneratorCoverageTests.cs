@@ -90,14 +90,14 @@ public class MethodGeneratorCoverageTests
     static string GeneratedText(Compilation compilation)
         => string.Join("\n", compilation.SyntaxTrees.Select(static t => t.ToString()));
 
-    static async Task<Assembly> EmitAsync(Compilation compilation, CancellationToken cancellationToken)
+    static async Task<System.Reflection.Assembly> EmitAsync(Compilation compilation, CancellationToken cancellationToken)
     {
         using var ms = new MemoryStream();
         var result = compilation.Emit(ms, cancellationToken: cancellationToken);
         await Assert.That(result.Success).IsTrue();
         ms.Seek(0, SeekOrigin.Begin);
 #if NET48
-        return Assembly.Load(ms.ToArray());
+        return System.Reflection.Assembly.Load(ms.ToArray());
 #else
         var ctx = new System.Runtime.Loader.AssemblyLoadContext(
             $"{nameof(MethodGeneratorCoverageTests)}_{compilation.AssemblyName}",

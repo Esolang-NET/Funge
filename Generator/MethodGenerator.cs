@@ -614,7 +614,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {
                     using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
                     await {{Names.FungeRuntime}}.RunTask(
-                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}});
+                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
                 }
         """);
                     }
@@ -641,7 +641,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {
                     using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
                     return await {{Names.FungeRuntime}}.RunTaskInt(
-                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}});
+                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
                 }
         """);
                 }
@@ -672,7 +672,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
                 async {{Names.Task}}<string?> __RunTaskNullableString()
                     => await {{Names.FungeRuntime}}.RunTaskString(
-                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}});
+                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
         """);
                 break;
 
@@ -687,7 +687,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {
                     using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
                     await {{Names.FungeRuntime}}.RunValueTask(
-                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}});
+                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
                 }
         """);
                     }
@@ -714,7 +714,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {
                     using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
                     return await {{Names.FungeRuntime}}.RunValueTaskInt(
-                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}});
+                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
                 }
         """);
                 }
@@ -743,7 +743,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
                 async {{Names.ValueTask}}<string?> __RunValueTaskNullableString()
                     => await {{Names.FungeRuntime}}.RunValueTaskString(
-                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}});
+                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
         """);
                 break;
 

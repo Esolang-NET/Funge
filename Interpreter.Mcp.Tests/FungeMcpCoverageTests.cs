@@ -138,4 +138,32 @@ public class FungeMcpCoverageTests
         await Assert.That(result.ExitCode).IsNull();
         await Assert.That(result.Error).Contains("1234");
     }
+
+    sealed class DisposableFingerprint : IFingerprint, IDisposable
+    {
+        public bool Disposed { get; private set; }
+        public int Handprint => 0;
+        public IReadOnlyDictionary<char, Func<IFungeExecutionContext, ValueTask>> Instructions =>
+            new Dictionary<char, Func<IFungeExecutionContext, ValueTask>>();
+        public void Dispose() => Disposed = true;
+    }
+
+    [Test]
+    public async Task DisposeFingerprints_DisposesDisposableFingerprints()
+    {
+        var fingerprint = new DisposableFingerprint();
+        FungeMcpTools.DisposeFingerprints([fingerprint]);
+        await Assert.That(fingerprint.Disposed).IsTrue();
+
+        // RunCore also disposes the fingerprints it was given.
+        var runFingerprint = new DisposableFingerprint();
+        var result = await FungeMcpTools.RunCore(
+            "@", string.Empty, [runFingerprint],
+            timeoutMs: 5000, maxOutputBytes: 1024,
+            cancellationToken: CancellationToken.None,
+            timeoutToken: CancellationToken.None);
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(runFingerprint.Disposed).IsTrue();
+    }
+
 }

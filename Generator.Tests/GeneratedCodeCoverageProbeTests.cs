@@ -228,7 +228,7 @@ public sealed class GeneratedCodeCoverageProbeTests
         await Assert.That(FungeProbe.RunAbsoluteDeltaEast()).IsEqualTo("");
         await Assert.That(FungeProbe.RunAbsoluteDeltaSouth()).IsEqualTo("");
         await Assert.That(FungeProbe.RunTrampoline()).IsEqualTo("2 ");
-        await Assert.That(FungeProbe.RunJumpForward()).IsEqualTo("2 ");
+        await Assert.That(FungeProbe.RunJumpForward()).IsEqualTo("0 ");
         await Assert.That(FungeProbe.RunJumpBackward()).IsEqualTo("");
         await Assert.That(FungeProbe.RunJumpZero()).IsEqualTo("");
         await Assert.That(FungeProbe.RunComment()).IsEqualTo("1 ");

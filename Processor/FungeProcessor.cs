@@ -357,7 +357,7 @@ public sealed partial class FungeProcessor
                 ip.Position = _space.Advance(ip.Position, ip.Delta);
                 break;
 
-            case 'j': // Jump Forward s cells (suppressAdvance: sets position directly)
+            case 'j': // Jump Forward: move s cells, then the normal advance (1j acts like #)
                 {
                     var s = ip.StackStack.Pop();
                     CheckInstructionCount(Math.Abs((long)s));
@@ -368,7 +368,6 @@ public sealed partial class FungeProcessor
                         CheckCancellationPeriodic(ref jumpCounter, cancellationToken);
                         ip.Position = _space.Advance(ip.Position, dir);
                     }
-                    state.SuppressAdvance = true;
                     break;
                 }
 

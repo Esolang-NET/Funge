@@ -139,10 +139,13 @@ public class CoverageTests
     [Timeout(Constant.Timeout)]
     public async Task Jump_ForwardAndBackward(CancellationToken cancellationToken)
     {
-        // 2j lands on '.' with an empty stack.
-        await Assert.That(await Run("2j1.@", cancellationToken: cancellationToken)).IsEqualTo("0 ");
-        // Jump backwards over the setup onto '@'.
-        await Assert.That(await Run("#@04-j", cancellationToken: cancellationToken)).IsEqualTo(string.Empty);
+        // 1j acts like #: jumps over '1', '.' prints empty-stack 0.
+        await Assert.That(await Run("1j1.@", cancellationToken: cancellationToken)).IsEqualTo("0 ");
+        // 0j jumps over nothing and execution continues normally.
+        await Assert.That(await Run("0j1.@", cancellationToken: cancellationToken)).IsEqualTo("1 ");
+        // Jump backwards, then advance normally onto 'j' with an empty
+        // stack (0j) and fall through to '@'.
+        await Assert.That(await Run("01-j@", cancellationToken: cancellationToken)).IsEqualTo(string.Empty);
     }
 
     [Test]
@@ -715,4 +718,5 @@ public class CoverageTests
         await Assert.That(semantics.PopSemantic('Z') == instruction).IsTrue();
         await Assert.That(semantics.PopSemantic('Z') is null).IsTrue();
     }
+
 }

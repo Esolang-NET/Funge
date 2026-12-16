@@ -224,6 +224,7 @@ public static class FungeMcpTools
             var name = rawName?.Trim().ToUpperInvariant() ?? string.Empty;
             if (BlockedFingerprintNames.Contains(name))
             {
+                DisposeFingerprints(created);
                 error = $"fingerprint '{name}' cannot be enabled through MCP " +
                     "(it performs filesystem, environment, or network I/O).";
                 return false;
@@ -232,6 +233,7 @@ public static class FungeMcpTools
                 continue;
             if (CreateFingerprint(name) is not { } fingerprint)
             {
+                DisposeFingerprints(created);
                 error = $"unknown fingerprint '{rawName}'. Allowed: {string.Join(", ", AllowedFingerprintNames)}.";
                 return false;
             }
@@ -418,10 +420,27 @@ public static class FungeMcpTools
             exitCode = null;
             error = ex.Message;
         }
+        finally
+        {
+            DisposeFingerprints(fingerprints);
+        }
         return Result(status, output, exitCode, truncated, error);
 
         static FungeRunResult Result(string status, StringBuilder output, int? exitCode, bool truncated, string? error)
             => new(status, output.ToString(), exitCode, truncated, error);
+    }
+
+    // No currently allowed fingerprint is IDisposable, but disposal is
+    // part of the lifecycle contract: a future allowed fingerprint (or
+    // an internal caller) must not silently leak. Internal so tests can
+    // cover it with a disposable fake.
+    internal static void DisposeFingerprints(IEnumerable<IFingerprint> fingerprints)
+    {
+        foreach (var fingerprint in fingerprints)
+        {
+            if (fingerprint is IDisposable disposable)
+                disposable.Dispose();
+        }
     }
 
     // Consumes one line from the input and parses it as an integer, matching the

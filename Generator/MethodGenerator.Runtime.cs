@@ -1181,7 +1181,8 @@ partial class MethodGenerator
                                     int count = {{Names.Math}}.Abs(s);
                                     for (int i = 0; i < count; i++)
                                         ip.Position = Advance(ip.Position, step);
-                                    suppressAdvance = count != 0;
+                                    // Jump over count cells; the normal advance
+                                    // then moves one more (1j acts like #).
                                     break;
                                 }
                             case ';':
