@@ -208,5 +208,204 @@ public class ThreeDeeSpaceFingerprintTests
         var ctx = new BasicContext();
         await (await Instruction(fp, 'P'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
+    }
+    [Test]
+    public async Task Instruction_M_ComponentMultiply()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        var ctx = new TestContext();
+        PushVec3(ctx, 1f, 2f, 3f);
+        PushVec3(ctx, 4f, 5f, 6f);
+        await (await Instruction(fp, 'M'))(ctx);
+        var (rX, rY, rZ) = PopVec3(ctx);
+        await Assert.That(rX).IsEqualTo(4f).Within(0.0001f);
+        await Assert.That(rY).IsEqualTo(10f).Within(0.0001f);
+        await Assert.That(rZ).IsEqualTo(18f).Within(0.0001f);
+        await Assert.That(ctx.Reflected).IsFalse();
+    }
+
+    [Test]
+    public async Task Instruction_N_NormalizeZeroVector_StaysZero()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        var ctx = new TestContext();
+        PushVec3(ctx, 0f, 0f, 0f);
+        await (await Instruction(fp, 'N'))(ctx);
+        var (rX, rY, rZ) = PopVec3(ctx);
+        await Assert.That(rX).IsEqualTo(0f).Within(0.0001f);
+        await Assert.That(rY).IsEqualTo(0f).Within(0.0001f);
+        await Assert.That(rZ).IsEqualTo(0f).Within(0.0001f);
+    }
+
+    [Test]
+    public async Task Instruction_V_PerspectiveDivide()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        var ctx = new TestContext();
+        PushVec3(ctx, 4f, 6f, 2f);
+        await (await Instruction(fp, 'V'))(ctx);
+        var y = PopFloat(ctx);
+        var x = PopFloat(ctx);
+        await Assert.That(x).IsEqualTo(2f).Within(0.0001f);
+        await Assert.That(y).IsEqualTo(3f).Within(0.0001f);
+
+        // z == 0 divides by 1 instead of producing infinity.
+        PushVec3(ctx, 4f, 6f, 0f);
+        await (await Instruction(fp, 'V'))(ctx);
+        y = PopFloat(ctx);
+        x = PopFloat(ctx);
+        await Assert.That(x).IsEqualTo(4f).Within(0.0001f);
+        await Assert.That(y).IsEqualTo(6f).Within(0.0001f);
+        await Assert.That(ctx.Reflected).IsFalse();
+    }
+
+    static void SetMatrixCell(TestContext ctx, int originX, int originY, int row, int col, float value)
+        => ctx.SetCell(originX + col, originY + row, 0, SingleToInt32Bits(value));
+
+    static float GetMatrixCell(TestContext ctx, int originX, int originY, int row, int col)
+        => Int32BitsToSingle(ctx.GetCell(originX + col, originY + row, 0));
+
+    static void SetIdentity(TestContext ctx, int originX, int originY)
+    {
+        for (var i = 0; i < 4; i++)
+            SetMatrixCell(ctx, originX, originY, i, i, 1f);
+    }
+
+    [Test]
+    public async Task Instruction_P_CopyMatrix()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        var ctx = new TestContext();
+        SetIdentity(ctx, 0, 0);
+        SetMatrixCell(ctx, 0, 0, 0, 3, 7f);
+        ctx.PushVector(0, 0, 0);   // source (below)
+        ctx.PushVector(10, 10, 0); // destination (on top)
+        await (await Instruction(fp, 'P'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(GetMatrixCell(ctx, 10, 10, 0, 0)).IsEqualTo(1f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 10, 10, 0, 3)).IsEqualTo(7f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 10, 10, 3, 3)).IsEqualTo(1f).Within(0.0001f);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    public async Task Instruction_R_RotationMatrix_PerAxis(int axis)
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        var ctx = new TestContext();
+        PushFloat(ctx, 90f);       // angle (below)
+        ctx.Push(axis);            // axis
+        ctx.PushVector(0, 0, 0);   // destination (on top)
+        await (await Instruction(fp, 'R'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        // The rotation axis itself is preserved and w stays 1; a 90 degree
+        // rotation has cos ~= 0 and |sin| ~= 1 off the diagonal.
+        await Assert.That(GetMatrixCell(ctx, 0, 0, axis - 1, axis - 1)).IsEqualTo(1f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 0, 0, 3, 3)).IsEqualTo(1f).Within(0.0001f);
+        var offDiagonal = 0f;
+        for (var row = 0; row < 3; row++)
+            for (var col = 0; col < 3; col++)
+                if (row != col)
+                    offDiagonal += Math.Abs(GetMatrixCell(ctx, 0, 0, row, col));
+        await Assert.That(offDiagonal).IsEqualTo(2f).Within(0.001f);
+    }
+
+    [Test]
+    public async Task Instruction_R_InvalidAxis_Reflects()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        var ctx = new TestContext();
+        PushFloat(ctx, 45f);
+        ctx.Push(9);
+        ctx.PushVector(0, 0, 0);
+        await (await Instruction(fp, 'R'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Instruction_S_ScaleMatrix()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        var ctx = new TestContext();
+        PushVec3(ctx, 2f, 3f, 4f); // scale (below)
+        ctx.PushVector(0, 0, 0);   // destination (on top)
+        await (await Instruction(fp, 'S'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(GetMatrixCell(ctx, 0, 0, 0, 0)).IsEqualTo(2f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 0, 0, 1, 1)).IsEqualTo(3f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 0, 0, 2, 2)).IsEqualTo(4f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 0, 0, 3, 3)).IsEqualTo(1f).Within(0.0001f);
+    }
+
+    [Test]
+    public async Task Instruction_T_TranslationMatrix()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        var ctx = new TestContext();
+        PushVec3(ctx, 5f, 6f, 7f); // offset (below)
+        ctx.PushVector(0, 0, 0);   // destination (on top)
+        await (await Instruction(fp, 'T'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(GetMatrixCell(ctx, 0, 0, 0, 0)).IsEqualTo(1f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 0, 0, 0, 3)).IsEqualTo(5f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 0, 0, 1, 3)).IsEqualTo(6f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 0, 0, 2, 3)).IsEqualTo(7f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 0, 0, 3, 3)).IsEqualTo(1f).Within(0.0001f);
+    }
+
+    [Test]
+    public async Task Instruction_X_TransformVector()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        var ctx = new TestContext();
+        SetIdentity(ctx, 0, 0);
+        // Translation row (row vector convention): w row adds (10, 20, 30).
+        SetMatrixCell(ctx, 0, 0, 3, 0, 10f);
+        SetMatrixCell(ctx, 0, 0, 3, 1, 20f);
+        SetMatrixCell(ctx, 0, 0, 3, 2, 30f);
+        PushVec3(ctx, 1f, 2f, 3f); // vector (below)
+        ctx.PushVector(0, 0, 0);   // matrix source (on top)
+        await (await Instruction(fp, 'X'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        var (rX, rY, rZ) = PopVec3(ctx);
+        await Assert.That(rX).IsEqualTo(11f).Within(0.0001f);
+        await Assert.That(rY).IsEqualTo(22f).Within(0.0001f);
+        await Assert.That(rZ).IsEqualTo(33f).Within(0.0001f);
+    }
+
+    [Test]
+    public async Task Instruction_Y_MultiplyMatrices()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        var ctx = new TestContext();
+        // A = scale (2, 3, 4) at (0, 0); B = identity at (10, 0); target (20, 0).
+        SetMatrixCell(ctx, 0, 0, 0, 0, 2f);
+        SetMatrixCell(ctx, 0, 0, 1, 1, 3f);
+        SetMatrixCell(ctx, 0, 0, 2, 2, 4f);
+        SetMatrixCell(ctx, 0, 0, 3, 3, 1f);
+        SetIdentity(ctx, 10, 0);
+        ctx.PushVector(0, 0, 0);   // A (below)
+        ctx.PushVector(10, 0, 0);  // B
+        ctx.PushVector(20, 0, 0);  // target (on top)
+        await (await Instruction(fp, 'Y'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(GetMatrixCell(ctx, 20, 0, 0, 0)).IsEqualTo(2f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 20, 0, 1, 1)).IsEqualTo(3f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 20, 0, 2, 2)).IsEqualTo(4f).Within(0.0001f);
+        await Assert.That(GetMatrixCell(ctx, 20, 0, 3, 3)).IsEqualTo(1f).Within(0.0001f);
+    }
+
+    [Test]
+    public async Task MatrixInstructions_NoSpaceContext_Reflect()
+    {
+        var fp = new ThreeDeeSpaceFingerprint();
+        foreach (var ch in "PRSTXY")
+        {
+            var ctx = new BasicContext();
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+        }
     }
 }

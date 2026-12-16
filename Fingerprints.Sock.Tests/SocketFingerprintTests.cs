@@ -240,5 +240,290 @@ public class SocketFingerprintTests
         var core2 = new CoreOnlyContext();
         await write(core2);
         await Assert.That(core2.Reflected).IsTrue();
+    }
+    static async Task<int> CreateSocket(SocketFingerprint fp, TestContext ctx, int family, int type, int protocol)
+    {
+        ctx.Push(family);
+        ctx.Push(type);
+        ctx.Push(protocol);
+        await (await Instruction(fp, 'S'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        return ctx.Pop();
+    }
+
+    static async Task<int> LoopbackAddress(SocketFingerprint fp, TestContext ctx)
+    {
+        ctx.PushString("127.0.0.1");
+        await (await Instruction(fp, 'I'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        return ctx.Pop();
+    }
+
+    [Test]
+    public async Task TryGetLocalPort_UnknownOrUnbound_ReturnsFalse()
+    {
+        using var fp = new SocketFingerprint();
+        await Assert.That(fp.TryGetLocalPort(999, out var unknownPort)).IsFalse();
+        await Assert.That(unknownPort).IsEqualTo(0);
+
+        var ctx = new TestContext();
+        var handle = await CreateSocket(fp, ctx, 2, 2, 1);
+        await Assert.That(fp.TryGetLocalPort(handle, out var unboundPort)).IsFalse();
+        await Assert.That(unboundPort).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task InvalidHandle_ReflectsForEveryInstruction()
+    {
+        using var fp = new SocketFingerprint();
+
+        async Task Check(char ch, Action<TestContext> arrange)
+        {
+            var ctx = new TestContext();
+            arrange(ctx);
+            await (await Instruction(fp, ch))(ctx);
+            await Assert.That(ctx.Reflected).IsTrue();
+        }
+
+        await Check('A', ctx => ctx.Push(999));
+        await Check('B', ctx => { ctx.Push(999); ctx.Push(2); ctx.Push(0); ctx.Push(0); });
+        await Check('C', ctx => { ctx.Push(999); ctx.Push(2); ctx.Push(0); ctx.Push(0); });
+        await Check('L', ctx => { ctx.Push(4); ctx.Push(999); });
+        await Check('O', ctx => { ctx.Push(1); ctx.Push(2); ctx.Push(999); });
+        await Check('R', ctx => { ctx.PushVector(0, 0, 0); ctx.Push(1); ctx.Push(999); });
+        await Check('W', ctx => { ctx.PushVector(0, 0, 0); ctx.Push(1); ctx.Push(999); });
+    }
+
+    [Test]
+    public async Task BindAndConnect_InvalidFamilyOrPort_Reflect()
+    {
+        using var fp = new SocketFingerprint();
+        var ctx = new TestContext();
+        var handle = await CreateSocket(fp, ctx, 2, 2, 1);
+        var addr = await LoopbackAddress(fp, ctx);
+
+        foreach (var ch in "BC")
+        {
+            foreach (var (family, port) in new[] { (1, 0), (99, 0), (2, -1), (2, 65536) })
+            {
+                var attempt = new TestContext();
+                attempt.Push(handle);
+                attempt.Push(family);
+                attempt.Push(port);
+                attempt.Push(addr);
+                await (await Instruction(fp, ch))(attempt);
+                await Assert.That(attempt.Reflected).IsTrue();
+            }
+        }
+    }
+
+    [Test]
+    public async Task BindTwice_AndConnectRefused_Reflect()
+    {
+        using var fp = new SocketFingerprint();
+        var ctx = new TestContext();
+        var addr = await LoopbackAddress(fp, ctx);
+
+        var server = await CreateSocket(fp, ctx, 2, 2, 1);
+        ctx.Push(server);
+        ctx.Push(2);
+        ctx.Push(0);
+        ctx.Push(addr);
+        await (await Instruction(fp, 'B'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(fp.TryGetLocalPort(server, out var port)).IsTrue();
+
+        // Binding an already-bound socket fails.
+        var rebind = new TestContext();
+        rebind.Push(server);
+        rebind.Push(2);
+        rebind.Push(0);
+        rebind.Push(addr);
+        await (await Instruction(fp, 'B'))(rebind);
+        await Assert.That(rebind.Reflected).IsTrue();
+
+        // Close the listener, then connecting to its port is refused.
+        ctx.Push(server);
+        await (await Instruction(fp, 'K'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+
+        var client = await CreateSocket(fp, ctx, 2, 2, 1);
+        var connect = new TestContext();
+        connect.Push(client);
+        connect.Push(2);
+        connect.Push(port);
+        connect.Push(addr);
+        await (await Instruction(fp, 'C'))(connect);
+        await Assert.That(connect.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task AcceptAndListen_OnUnsuitableSockets_Reflect()
+    {
+        using var fp = new SocketFingerprint();
+        var ctx = new TestContext();
+
+        // Accept on a socket that is not listening.
+        var tcp = await CreateSocket(fp, ctx, 2, 2, 1);
+        var accept = new TestContext();
+        accept.Push(tcp);
+        await (await Instruction(fp, 'A'))(accept);
+        await Assert.That(accept.Reflected).IsTrue();
+
+        // Negative backlog.
+        var badBacklog = new TestContext();
+        badBacklog.Push(-1);
+        badBacklog.Push(tcp);
+        await (await Instruction(fp, 'L'))(badBacklog);
+        await Assert.That(badBacklog.Reflected).IsTrue();
+
+        // Listen on a UDP socket.
+        var udp = await CreateSocket(fp, ctx, 2, 1, 2);
+        var listen = new TestContext();
+        listen.Push(4);
+        listen.Push(udp);
+        await (await Instruction(fp, 'L'))(listen);
+        await Assert.That(listen.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task SetOption_AllOptionsAndInvalidOption()
+    {
+        using var fp = new SocketFingerprint();
+        var ctx = new TestContext();
+        var handle = await CreateSocket(fp, ctx, 2, 2, 1);
+
+        // Options 1..6 map to Debug/ReuseAddress/KeepAlive/DontRoute/
+        // Broadcast/OutOfBandInline. Some (Debug) need privileges the test
+        // process may not have, so only execution is asserted here; a
+        // failure must reflect rather than throw.
+        for (var option = 1; option <= 6; option++)
+        {
+            var attempt = new TestContext();
+            attempt.Push(1);
+            attempt.Push(option);
+            attempt.Push(handle);
+            await (await Instruction(fp, 'O'))(attempt);
+        }
+
+        var invalid = new TestContext();
+        invalid.Push(1);
+        invalid.Push(99);
+        invalid.Push(handle);
+        await (await Instruction(fp, 'O'))(invalid);
+        await Assert.That(invalid.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task CreateSocket_VariantsAndInvalidCombinations()
+    {
+        using var fp = new SocketFingerprint();
+        var ctx = new TestContext();
+
+        // UDP socket.
+        var udp = await CreateSocket(fp, ctx, 2, 1, 2);
+        await Assert.That(udp).IsGreaterThan(0);
+
+        // Unix family: the protocol is forced to Unspecified. Creation may
+        // be unavailable on some platforms, in which case it reflects.
+        var unix = new TestContext();
+        unix.Push(1);
+        unix.Push(2);
+        unix.Push(1);
+        await (await Instruction(fp, 'S'))(unix);
+        if (!unix.Reflected)
+        {
+            var unixHandle = unix.Pop();
+            unix.Push(unixHandle);
+            await (await Instruction(fp, 'K'))(unix);
+            await Assert.That(unix.Reflected).IsFalse();
+        }
+
+        foreach (var (family, type, protocol) in new[] { (2, 99, 1), (2, 2, 99), (2, 2, 2), (2, 1, 1) })
+        {
+            var attempt = new TestContext();
+            attempt.Push(family);
+            attempt.Push(type);
+            attempt.Push(protocol);
+            await (await Instruction(fp, 'S'))(attempt);
+            await Assert.That(attempt.Reflected).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task ReceiveAndWrite_ZeroNegativeAndUnconnected()
+    {
+        using var fp = new SocketFingerprint();
+        var ctx = new TestContext();
+        var handle = await CreateSocket(fp, ctx, 2, 2, 1);
+
+        foreach (var ch in "RW")
+        {
+            var zero = new TestContext();
+            zero.PushVector(0, 0, 0);
+            zero.Push(0);
+            zero.Push(handle);
+            await (await Instruction(fp, ch))(zero);
+            await Assert.That(zero.Reflected).IsFalse();
+            await Assert.That(zero.Pop()).IsEqualTo(0);
+
+            var negative = new TestContext();
+            negative.PushVector(0, 0, 0);
+            negative.Push(-1);
+            negative.Push(handle);
+            await (await Instruction(fp, ch))(negative);
+            await Assert.That(negative.Reflected).IsTrue();
+
+            // A TCP socket that was never connected cannot transfer data.
+            var unconnected = new TestContext();
+            unconnected.PushVector(0, 0, 0);
+            unconnected.Push(1);
+            unconnected.Push(handle);
+            await (await Instruction(fp, ch))(unconnected);
+            await Assert.That(unconnected.Reflected).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task Kill_UnconnectedSocket_ThenKillAgainReflects()
+    {
+        using var fp = new SocketFingerprint();
+        var ctx = new TestContext();
+        var handle = await CreateSocket(fp, ctx, 2, 2, 1);
+
+        // Shutdown on an unconnected socket fails internally and is ignored.
+        ctx.Push(handle);
+        await (await Instruction(fp, 'K'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+
+        ctx.Push(handle);
+        await (await Instruction(fp, 'K'))(ctx);
+        await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task Dispose_WithOpenSockets_AndUseAfterDispose()
+    {
+        var fp = new SocketFingerprint();
+        var ctx = new TestContext();
+        var handle = await CreateSocket(fp, ctx, 2, 2, 1);
+        await CreateSocket(fp, ctx, 2, 1, 2);
+
+        fp.Dispose();
+        fp.Dispose();
+
+        await Assert.That(fp.TryGetLocalPort(handle, out _)).IsFalse();
+
+        var kill = new TestContext();
+        kill.Push(handle);
+        await (await Instruction(fp, 'K'))(kill);
+        await Assert.That(kill.Reflected).IsTrue();
+
+        var create = new TestContext();
+        create.Push(2);
+        create.Push(2);
+        create.Push(1);
+        await (await Instruction(fp, 'S'))(create);
+        await Assert.That(create.Reflected).IsTrue();
     }
 }
