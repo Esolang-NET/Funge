@@ -115,13 +115,16 @@ count (`steps`, default 1,000, capped at 100,000,000; `0` observes the
 initial state) and returns the interpreter state at that point. Increase
 `steps` to advance, decrease it to go back, and pass the full `input` text
 on every call; `inputConsumed` reports how much of it was read. Programs
-using nondeterministic instructions (`?`, and the `RAND`, `TIME`, and
-`DATE` fingerprints) may take a different path on each call, so the same
+using nondeterministic instructions (such as `?`, `y`, and the `RAND`,
+`TIME`, `DATE`, `HRTI`, and `TOYS` fingerprints) may take a different
+path on each call, so the same
 call can return different states — that is inherent to those instructions.
 
 If the program needs more input than supplied, the result status is
-`waiting_input` and the input instruction is not executed (it does not
-reflect); append input and call again, or pass `inputClosed: true` to
+`waiting_input` and the input instruction does not complete (it does not
+reflect; effects it already applied, such as a fingerprint adapter
+popping its operands, are visible in `state` even though the step is not
+counted); append input and call again, or pass `inputClosed: true` to
 declare the input complete, in which case reads past the end reflect as in
 `funge_run`. An integer (`&`) or line (`BASE` `I` / `STRN` `I`) input
 whose line is not yet newline-terminated also waits, unless `inputClosed`
@@ -150,10 +153,13 @@ completed; a program ending exactly at the requested step count reports
 `error`.
 
 `state` reports the last completed step, the instruction pointers in
-execution order (position before advancing to the next cell, delta,
-storage offset, string mode, active `MODE` modes, the stack stack as
-nested arrays — bottom stack first, each stack bottom element first — and
-loaded semantics letters), and the funge-space cells that differ from the
+execution order (`id`, position — at a paused boundary, where the
+instruction pointer sits after the completed step, before advancing to
+the next cell — delta, storage offset, string mode, `isStopped`, active
+`MODE` modes, the stack stack as nested arrays — bottom stack first, each
+stack bottom element first — and loaded semantics letters), the steps
+currently waiting for input (`state.waitingForInput`), and the
+funge-space cells that differ from the
 initial parsed source. Reporting is bounded: at most 256 instruction
 pointers, 32 stacks per instruction pointer, 256 elements per stack, and
 256 changed cells, with totals (`instructionPointerCount`,

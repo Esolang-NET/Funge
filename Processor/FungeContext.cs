@@ -284,9 +284,10 @@ public sealed class FungeContext
         // AllStacks enumerates TOSS first and each stack enumerates its
         // top element first; the snapshot shows both bottom-first, so
         // keep the topmost stacks/elements and then reverse for display.
-        var allStacks = ip.StackStack.AllStacks.ToList();
-        var shownStacks = allStacks.Take(maxStacksPerInstructionPointer).ToList();
-        var truncated = shownStacks.Count < allStacks.Count;
+        // Only the shown stacks are materialized; the total comes from
+        // the stack stack itself, so the limit bounds capture work.
+        var shownStacks = ip.StackStack.AllStacks.Take(maxStacksPerInstructionPointer).ToList();
+        var truncated = shownStacks.Count < ip.StackStack.StackCount;
         List<IReadOnlyList<int>> stackStack = [];
         List<int> stackDepths = [];
         for (var i = shownStacks.Count - 1; i >= 0; i--)
@@ -323,7 +324,7 @@ public sealed class FungeContext
             modes,
             stackStack,
             stackDepths,
-            allStacks.Count,
+            ip.StackStack.StackCount,
             truncated,
             semantics);
     }
@@ -333,13 +334,20 @@ public sealed class FungeContext
         if (InitialCells is null)
             return ([], 0);
 
+        // The diff scans the stored cells (counting and sorting the
+        // changes requires it); iterating both dictionaries directly
+        // avoids a union key set and redundant lookups.
         var currentCells = Space.SnapshotCells();
         var changes = new List<FungeSpaceChange>();
-        foreach (var position in InitialCells.Keys.Union(currentCells.Keys))
+        foreach (var (position, before) in InitialCells)
         {
-            var before = InitialCells.TryGetValue(position, out var initialCell) ? initialCell : ' ';
             var after = currentCells.TryGetValue(position, out var currentCell) ? currentCell : ' ';
             if (before != after)
+                changes.Add(new FungeSpaceChange(position, after));
+        }
+        foreach (var (position, after) in currentCells)
+        {
+            if (!InitialCells.ContainsKey(position))
                 changes.Add(new FungeSpaceChange(position, after));
         }
 

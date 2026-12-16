@@ -144,7 +144,7 @@ public sealed record FungeStepInstructionPointer(
     [property: Description("Instruction pointer ID, unique within the execution.")]
     int Id,
     [property: JsonPropertyName("position")]
-    [property: Description("Current position. At a paused step boundary this is where the instruction pointer sits after the completed step, before advancing to the next cell; delta shows where it goes next.")]
+    [property: Description("Current position. At a paused step boundary (steps > 0) this is where the instruction pointer sits after the completed step, before advancing to the next cell; delta shows where it goes next. At steps 0 it is the initial cell about to execute. For waiting_input, output_limit, timeout, and runtime_error stops, the instruction pointer is at the waiting or failing instruction, and effects that instruction already applied (such as operand pops) are visible in the state even though its step is not counted.")]
     FungeStepPosition Position,
     [property: JsonPropertyName("delta")]
     [property: Description("Movement delta (direction and step size).")]
@@ -293,7 +293,7 @@ public sealed record FungeStepResult(
     [property: Description("Program exit code: the value popped by q, or 0 when the program ends without q (for example via @). Null unless status is completed. A program that ends exactly at the requested step count reports paused, not completed, so increase steps by one to observe completion and the exit code.")]
     int? ExitCode,
     [property: JsonPropertyName("state")]
-    [property: Description("Interpreter state at the stop point (last completed step, instruction pointers with their stack stacks, funge-space changes from the initial source, and waiting steps). Null when status is invalid_request, or when timeout struck during parsing.")]
+    [property: Description("Interpreter state at the stop point (last completed step, instruction pointers with their stack stacks, funge-space changes from the initial source, and waiting steps). Null when status is invalid_request, or when no execution started (for example timeout during parsing).")]
     FungeStepState? State,
     [property: JsonPropertyName("error")]
     [property: Description("Error or limit detail, or null when status is paused, waiting_input, or completed.")]
@@ -431,7 +431,7 @@ public static class FungeMcpTools
         if (ValidateRequest(source, input, timeoutMs, maxOutputBytes) is { } validationError)
             return Invalid(validationError);
         if (maxSteps is <= 0)
-            return Invalid("timeoutMs, maxOutputBytes, and maxSteps must be positive when specified.");
+            return Invalid("maxSteps must be positive when specified.");
         if (!TryCreateFingerprints(fingerprints, out var fingerprintInstances, out var fingerprintError))
             return Invalid(fingerprintError);
 
@@ -475,7 +475,7 @@ public static class FungeMcpTools
         "at that point, for debugging. " +
         "The server is stateless: every call re-executes from the beginning, so increase steps to advance, " +
         "decrease it to go back, and pass the full input text each time. " +
-        "Programs using nondeterministic instructions (the ? instruction and the RAND, TIME, and DATE fingerprints) " +
+        "Programs using nondeterministic instructions (such as ?, y, and the RAND, TIME, DATE, HRTI, and TOYS fingerprints) " +
         "may take a different path on each call, so the same call can return different states; that is inherent to those instructions. " +
         "If the program needs more input than supplied, status is waiting_input unless inputClosed is true, " +
         "in which case reads past the end reflect as in funge_run; an integer or line input whose line is not yet " +
@@ -487,7 +487,7 @@ public static class FungeMcpTools
         "Fingerprints are disabled unless named in the fingerprints parameter; only the sandbox-safe set can be enabled " +
         "(DIRF, EVAR, FILE, SOCK, and TURT are rejected). " +
         "The reported state is bounded: at most 256 instruction pointers, 32 stacks per instruction pointer, " +
-        "256 elements per stack, and 256 changed funge-space cells, with totals and truncation flags reporting what was omitted. " +
+        "256 elements per stack, and 256 changed funge-space cells, with totals and stackTruncated reporting what was omitted. " +
         "One step is one instruction execution by one instruction pointer, totaled over all instruction pointers; a fingerprint call counts as one step. " +
         "Execution is bounded by steps, timeoutMs, and maxOutputBytes (server-side caps apply), plus the same fixed resource limits as funge_run, " +
         "which fail with runtime_error when exceeded. " +
@@ -532,7 +532,7 @@ public static class FungeMcpTools
         if (input is not null && input.Length > MaxInputLength)
             return $"input must be at most {MaxInputLength} characters.";
         if (timeoutMs is <= 0 || maxOutputBytes is <= 0)
-            return "timeoutMs, maxOutputBytes, and maxSteps must be positive when specified.";
+            return "timeoutMs and maxOutputBytes must be positive when specified.";
         return null;
     }
 
@@ -811,6 +811,10 @@ public static class FungeMcpTools
         int? exitCode = null;
         long completedSteps = 0;
         var inputIndex = 0;
+        // Input consumption is committed only when its step completes,
+        // like output: input read by a step stopped by waiting_input,
+        // output_limit, timeout, or runtime_error is not reported.
+        var committedInputIndex = 0;
         string status;
         string? error = null;
 
@@ -841,11 +845,17 @@ public static class FungeMcpTools
                     outputBytes += pendingOutputBytes;
                     pendingOutput.Clear();
                     pendingOutputBytes = 0;
+                    committedInputIndex = inputIndex;
                     if (completedSteps >= requestedSteps)
                     {
                         return Result("paused", output, completedSteps, requestedSteps,
-                            truncated, inputIndex, null, null, BuildState(context), null);
+                            truncated, committedInputIndex, null, null, BuildState(context), null);
                     }
+                    // Checked here too, not only before I/O events: a
+                    // timeout that fired during a non-I/O step must
+                    // stop at this boundary instead of resuming the
+                    // processor for the post-step advance.
+                    token.ThrowIfCancellationRequested();
                     continue;
                 }
 
@@ -869,7 +879,7 @@ public static class FungeMcpTools
                             // Stop with the input step unexecuted; the
                             // instruction does not reflect.
                             return Result("waiting_input", output, completedSteps, requestedSteps,
-                                truncated, inputIndex, Waiting(context, "char"), null,
+                                truncated, committedInputIndex, Waiting(context, "char"), null,
                                 BuildState(context), null);
                         }
                         // inputClosed: write nothing (EOF reflects).
@@ -880,7 +890,7 @@ public static class FungeMcpTools
                             if (!inputClosed)
                             {
                                 return Result("waiting_input", output, completedSteps, requestedSteps,
-                                    truncated, inputIndex, Waiting(context, "int"), null,
+                                    truncated, committedInputIndex, Waiting(context, "int"), null,
                                     BuildState(context), null);
                             }
                             // inputClosed: write nothing (EOF reflects).
@@ -892,7 +902,7 @@ public static class FungeMcpTools
                             // rest of the line and re-executing reads it
                             // whole.
                             return Result("waiting_input", output, completedSteps, requestedSteps,
-                                truncated, inputIndex, Waiting(context, "int"), null,
+                                truncated, committedInputIndex, Waiting(context, "int"), null,
                                 BuildState(context), null);
                         }
                         else if (TryReadInputInt(input, ref inputIndex, out var value))
@@ -908,7 +918,7 @@ public static class FungeMcpTools
                             if (!inputClosed)
                             {
                                 return Result("waiting_input", output, completedSteps, requestedSteps,
-                                    truncated, inputIndex, Waiting(context, "line"), null,
+                                    truncated, committedInputIndex, Waiting(context, "line"), null,
                                     BuildState(context), null);
                             }
                             // inputClosed: write nothing (EOF reflects).
@@ -916,7 +926,7 @@ public static class FungeMcpTools
                         else if (input.IndexOf('\n', inputIndex) < 0 && !inputClosed)
                         {
                             return Result("waiting_input", output, completedSteps, requestedSteps,
-                                truncated, inputIndex, Waiting(context, "line"), null,
+                                truncated, committedInputIndex, Waiting(context, "line"), null,
                                 BuildState(context), null);
                         }
                         else if (TryReadInputLine(input, ref inputIndex) is { } line)
@@ -937,7 +947,7 @@ public static class FungeMcpTools
                         {
                             truncated = true;
                             return Result("output_limit", output, completedSteps, requestedSteps,
-                                truncated, inputIndex, null, null, BuildState(context),
+                                truncated, committedInputIndex, null, null, BuildState(context),
                                 $"Output limit of {maxOutputBytes} bytes reached.");
                         }
                         break;
@@ -978,7 +988,7 @@ public static class FungeMcpTools
             DisposeFingerprints(fingerprints);
         }
         return Result(status, output, context?.Steps ?? completedSteps, requestedSteps,
-            truncated, inputIndex, null, exitCode,
+            truncated, committedInputIndex, null, exitCode,
             context is null ? null : BuildState(context), error);
 
         static FungeStepResult Result(
@@ -1028,9 +1038,10 @@ public static class FungeMcpTools
             info.MayWaitForInput,
             info.Descriptor is not null);
 
-    // Bounded state capture: the limits are applied while converting
-    // in CaptureState, so a huge stack stack or space is never copied
-    // in full only to be truncated here.
+    // Bounded state capture: the reporting limits are applied in
+    // CaptureState, so the returned state stays small however large
+    // the stack stack or space grew (the space diff itself still
+    // scans the stored cells to count and sort the changes).
     static FungeStepState BuildState(FungeContext context)
     {
         var snapshot = context.CaptureState(
