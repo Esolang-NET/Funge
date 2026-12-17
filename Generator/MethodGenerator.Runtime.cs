@@ -452,8 +452,10 @@ partial class MethodGenerator
 
                     internal float NextSingle()
                     {
+                        // One raw draw, as in the Processor runtime, so
+                        // both runtimes derive the same sequence from a seed.
                         lock (_sync)
-                            return (float)_random.NextDouble();
+                            return (NextRawUInt32() >> 8) * (1.0f / 16777216.0f);
                     }
 
                     internal void Reseed(uint seed)

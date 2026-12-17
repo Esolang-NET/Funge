@@ -946,4 +946,57 @@ public class FileFingerprintTests
             SafeDispose(readFp);
         }
     }
+
+    [Test]
+    public async Task StateCapture_DeclinesWhileHandleOpen_ThenCapturesCounters()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using var fp = new FileFingerprint();
+            var ctx = new TestContext();
+            var handle = await OpenHandle(fp, ctx, path, 1);
+
+            await Assert.That(fp.TryCaptureState(out var declined)).IsFalse();
+            await Assert.That(declined.Count).IsEqualTo(0);
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => Task.Run(() => fp.RestoreState([])));
+
+            ctx.Push(handle);
+            await (await Instruction(fp, 'C'))(ctx);
+            await Assert.That(fp.TryCaptureState(out var entries)).IsTrue();
+            await Assert.That(entries.Count).IsEqualTo(1);
+            // Next handle counter survives the round trip.
+            await Assert.That(entries[0].Values[0]).IsEqualTo(handle + 1);
+
+            using var restored = new FileFingerprint();
+            restored.RestoreState(entries);
+            var restoredCtx = new TestContext();
+            var restoredHandle = await OpenHandle(restored, restoredCtx, path, 1);
+            await Assert.That(restoredHandle).IsEqualTo(handle + 1);
+        }
+        finally
+        {
+            if (System.IO.File.Exists(path))
+                System.IO.File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task StateCapture_InvalidEntries_Throw()
+    {
+        using var fp = new FileFingerprint();
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => Task.Run(() => fp.RestoreState(null!)));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(-1, [1])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(1, [])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(1, [0])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(1, [1]), new FingerprintStateEntry(1, [2])])));
+    }
+
 }

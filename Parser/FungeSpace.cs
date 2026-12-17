@@ -73,6 +73,13 @@ public sealed class FungeSpace
     /// </summary>
     public void EnsureBounds(FungeVector pos) => IncludeInBounds(pos);
 
+    /// <summary>
+    /// Whether the bounding box has been established, by storing a cell
+    /// or by <see cref="EnsureBounds"/>. An empty space without bounds
+    /// does not wrap in <see cref="Advance"/>.
+    /// </summary>
+    public bool HasBounds => _hasAny;
+
     /// <summary>Minimum X coordinate of the populated bounding box.</summary>
     public int MinX => _minX;
 

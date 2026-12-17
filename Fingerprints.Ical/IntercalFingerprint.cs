@@ -3,7 +3,7 @@ namespace Esolang.Funge.Fingerprints.Ical;
 /// <summary>
 /// Provides the standard Funge-98 <c>ICAL</c> fingerprint (handprint <c>0x4943414C</c>).
 /// </summary>
-public sealed partial class IntercalFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle
+public sealed partial class IntercalFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle, IFingerprintStateCapture
 {
     readonly Dictionary<int, Stack<(int X, int Y, int Z)>> _addressStacks = [];
     /// <summary>
@@ -169,4 +169,40 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
     /// <inheritdoc/>
     public void OnInstructionPointerTerminated(int instructionPointerId)
         => _addressStacks.Remove(instructionPointerId);
+
+    // One entry per instruction pointer: key is the IP ID, values are
+    // the address stack flattened bottom-first as x, y, z triples.
+    /// <inheritdoc/>
+    public bool TryCaptureState(out IReadOnlyList<FingerprintStateEntry> entries)
+    {
+        entries = [.. _addressStacks
+            .OrderBy(static pair => pair.Key)
+            .Select(static pair => new FingerprintStateEntry(
+                pair.Key,
+                pair.Value.Reverse().SelectMany(static v => new long[] { v.X, v.Y, v.Z })))];
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public void RestoreState(IReadOnlyList<FingerprintStateEntry> entries)
+    {
+        if (entries is null)
+            throw new ArgumentNullException(nameof(entries));
+        var stacks = new Dictionary<int, Stack<(int X, int Y, int Z)>>();
+        foreach (var entry in entries)
+        {
+            if (entry.Key is < 0 or > int.MaxValue
+                || entry.Values.Count % 3 != 0
+                || entry.Values.Any(static v => v is < int.MinValue or > int.MaxValue)
+                || stacks.ContainsKey((int)entry.Key))
+                throw new ArgumentException("Invalid ICAL state entry.", nameof(entries));
+            var stack = new Stack<(int X, int Y, int Z)>();
+            for (var i = 0; i < entry.Values.Count; i += 3)
+                stack.Push(((int)entry.Values[i], (int)entry.Values[i + 1], (int)entry.Values[i + 2]));
+            stacks[(int)entry.Key] = stack;
+        }
+        _addressStacks.Clear();
+        foreach (var pair in stacks)
+            _addressStacks[pair.Key] = pair.Value;
+    }
 }

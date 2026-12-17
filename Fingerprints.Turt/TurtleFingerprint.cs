@@ -7,7 +7,7 @@ namespace Esolang.Funge.Fingerprints.Turt;
 /// Provides the standard Funge-98 <c>TURT</c> fingerprint (handprint <c>0x54555254</c>),
 /// a simple turtle graphics library capable of rendering drawings as SVG.
 /// </summary>
-public sealed partial class TurtleFingerprint : IFingerprint
+public sealed partial class TurtleFingerprint : IFingerprint, IFingerprintStateCapture
 {
     readonly struct Segment(int fromX, int fromY, int toX, int toY, uint color)
     {
@@ -396,4 +396,95 @@ public sealed partial class TurtleFingerprint : IFingerprint
         ctx.Push(MaxCoordinate);
         ctx.Push(MaxCoordinate);
     }
+
+    // The drawing is plain values, so it captures in full: a key -1
+    // header entry (heading degrees as IEEE 754 bits, position, bounds,
+    // pen/background colors with -1 for unset background, pen-down and
+    // moved-without-draw flags), then one key -2 entry per segment
+    // (from/to coordinates and color) and one key -3 entry per dot.
+    /// <inheritdoc/>
+    public bool TryCaptureState(out IReadOnlyList<FingerprintStateEntry> entries)
+    {
+        var captured = new List<FingerprintStateEntry>
+        {
+            new(-1,
+            [
+                BitConverter.DoubleToInt64Bits(_headingDegrees),
+                _x, _y, _minX, _maxX, _minY, _maxY,
+                _penColor,
+                _backgroundColor is { } background ? background : -1L,
+                _penDown ? 1L : 0L,
+                _movedWithoutDraw ? 1L : 0L,
+            ]),
+        };
+        captured.AddRange(_segments.Select(static segment => new FingerprintStateEntry(
+            -2, [segment.FromX, segment.FromY, segment.ToX, segment.ToY, segment.Color])));
+        captured.AddRange(_dots.Select(static dot => new FingerprintStateEntry(
+            -3, [dot.X, dot.Y, dot.Color])));
+        entries = captured;
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public void RestoreState(IReadOnlyList<FingerprintStateEntry> entries)
+    {
+        if (entries is null)
+            throw new ArgumentNullException(nameof(entries));
+        long[]? header = null;
+        var segments = new List<Segment>();
+        var dots = new List<Dot>();
+        foreach (var entry in entries)
+        {
+            switch (entry.Key)
+            {
+                case -1 when header is null && entry.Values.Count == 11:
+                    header = [.. entry.Values];
+                    break;
+                case -2 when entry.Values.Count == 5
+                    && entry.Values.Take(4).All(static v => v is >= int.MinValue and <= int.MaxValue)
+                    && entry.Values[4] is >= 0 and <= uint.MaxValue:
+                    segments.Add(new Segment(
+                        (int)entry.Values[0], (int)entry.Values[1],
+                        (int)entry.Values[2], (int)entry.Values[3],
+                        (uint)entry.Values[4]));
+                    break;
+                case -3 when entry.Values.Count == 3
+                    && entry.Values.Take(2).All(static v => v is >= int.MinValue and <= int.MaxValue)
+                    && entry.Values[2] is >= 0 and <= uint.MaxValue:
+                    dots.Add(new Dot(
+                        (int)entry.Values[0], (int)entry.Values[1], (uint)entry.Values[2]));
+                    break;
+                default:
+                    throw new ArgumentException("Invalid TURT state entry.", nameof(entries));
+            }
+        }
+        if (header is null
+            || header.Skip(1).Take(6).Any(static v => v is < int.MinValue or > int.MaxValue)
+            || header[7] is < 0 or > uint.MaxValue
+            || header[8] is < -1 or > uint.MaxValue
+            || header[9] is not (0 or 1)
+            || header[10] is not (0 or 1)
+            || header[3] > header[4] || header[5] > header[6]
+            || !IsFinite(BitConverter.Int64BitsToDouble(header[0])))
+            throw new ArgumentException("Invalid TURT state entry.", nameof(entries));
+
+        _headingDegrees = NormalizeHeading(BitConverter.Int64BitsToDouble(header[0]));
+        _x = (int)header[1];
+        _y = (int)header[2];
+        _minX = (int)header[3];
+        _maxX = (int)header[4];
+        _minY = (int)header[5];
+        _maxY = (int)header[6];
+        _penColor = (uint)header[7];
+        _backgroundColor = header[8] < 0 ? null : (uint)header[8];
+        _penDown = header[9] == 1;
+        _movedWithoutDraw = header[10] == 1;
+        _segments.Clear();
+        _segments.AddRange(segments);
+        _dots.Clear();
+        _dots.AddRange(dots);
+    }
+
+    // double.IsFinite is not available on netstandard2.0.
+    static bool IsFinite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
 }

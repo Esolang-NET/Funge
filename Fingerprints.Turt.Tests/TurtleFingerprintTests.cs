@@ -269,4 +269,85 @@ public class TurtleFingerprintTests
         await (await Instruction(fp, 'I'))(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
     }
+
+    [Test]
+    public async Task StateCapture_RoundTripsDrawing()
+    {
+        var fp = new TurtleFingerprint();
+        fp.RestoreState(
+        [
+            new FingerprintStateEntry(-1,
+                [BitConverter.DoubleToInt64Bits(90.0),
+                 3, 4, -1, 5, -2, 6, 0xFF0000, 0x00FF00, 1, 0]),
+            new FingerprintStateEntry(-2, [0, 0, 3, 4, 0xFF0000]),
+            new FingerprintStateEntry(-3, [1, 1, 0x0000FF]),
+        ]);
+        await Assert.That(fp.X).IsEqualTo(3);
+        await Assert.That(fp.Y).IsEqualTo(4);
+        await Assert.That(fp.HeadingDegrees).IsEqualTo(90);
+        await Assert.That(fp.IsPenDown).IsTrue();
+        await Assert.That(fp.PenColor).IsEqualTo(0xFF0000u);
+        await Assert.That(fp.BackgroundColor).IsEqualTo(0x00FF00u);
+
+        await Assert.That(fp.TryCaptureState(out var entries)).IsTrue();
+        await Assert.That(entries.Count).IsEqualTo(3);
+        await Assert.That(entries[1].Key).IsEqualTo(-2);
+        await Assert.That(entries[2].Key).IsEqualTo(-3);
+
+        var restored = new TurtleFingerprint();
+        restored.RestoreState(entries);
+        await Assert.That(restored.ToSvg()).IsEqualTo(fp.ToSvg());
+    }
+
+    [Test]
+    public async Task StateCapture_InvalidEntries_Throw()
+    {
+        var fp = new TurtleFingerprint();
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => Task.Run(() => fp.RestoreState(null!)));
+        // Missing header.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([])));
+        // Unknown key.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(0, [])])));
+        // Duplicate header.
+        var header = new FingerprintStateEntry(-1,
+            [0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1]);
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([header, header])));
+        // Bad segment shape.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [header, new FingerprintStateEntry(-2, [1, 2])])));
+        // Bad dot shape.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [header, new FingerprintStateEntry(-3, [1])])));
+        // Non-finite heading.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(-1,
+                    [BitConverter.DoubleToInt64Bits(double.NaN),
+                     0, 0, 0, 0, 0, 0, 0, -1, 0, 1])])));
+        // Out-of-range flag.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(-1,
+                    [0, 0, 0, 0, 0, 0, 0, 0, -1, 2, 1])])));
+        // Inverted bounds.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(-1,
+                    [0, 0, 0, 5, 0, 0, 0, 0, -1, 0, 1])])));
+        // Segment coordinate past int / negative color.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [header, new FingerprintStateEntry(-2,
+                    [(long)int.MaxValue + 1, 0, 0, 0, 0])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [header, new FingerprintStateEntry(-3, [0, 0, -1])])));
+    }
+
 }

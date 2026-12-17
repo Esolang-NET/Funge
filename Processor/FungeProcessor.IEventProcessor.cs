@@ -55,29 +55,76 @@ public sealed partial class FungeProcessor : IEventProcessor
 
     async IAsyncEnumerable<IOEvent> RunCoreAsyncEnumerable(bool emitStepEvents, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        Context.Steps = 0;
-        Context.StartedSteps = 0;
+        // A restored state continues step counting (including against
+        // MaxSteps) and starts from its instruction pointers instead
+        // of a fresh initial one.
+        var pending = _pendingState;
+        _pendingState = null;
+        _hasRun = true;
+        _runActive = true;
+        _atStepBoundary = false;
+        _boundaryPending = false;
+        _inMayWaitStep = false;
+        _atInputEvent = false;
+        _terminationNotified.Clear();
+        _cancelledState = null;
+        _cancelledUnavailableReason = null;
+        _stepLimitState = null;
+        _stepLimitUnavailableReason = null;
+        Context.Steps = pending?.Steps ?? 0;
+        Context.StartedSteps = pending?.Steps ?? 0;
         Context.LastStep = null;
         Context.WaitingForInput = [];
         Context.WaitingToken = null;
         Context.ExitCode = 0;
-        var ips = new LinkedList<InstructionPointer>();
-        ips.AddFirst(new InstructionPointer(_nextIpId++, _stackQuota, _operationBudget));
+        var ips = pending is not null
+            ? BuildRestoredInstructionPointers(pending)
+            : new LinkedList<InstructionPointer>(
+                [new InstructionPointer(_nextIpId++, _stackQuota, _operationBudget)]);
         // Publish the live list for CaptureState and, for step-event
-        // runs, record the starting cells for its space diff. A run
-        // without step events records nothing and clears any earlier
-        // recording, so its space diff stays empty.
+        // runs (or execution-state capture), record the starting cells
+        // for the space diff. A restored run diffs against the space
+        // the state was restored onto, not the mutated space. A run
+        // recording nothing clears any earlier recording, so its space
+        // diff stays empty.
         Context.LiveInstructionPointers = ips;
-        Context.InitialCells = emitStepEvents ? _space.SnapshotCells() : null;
-        var state = new FungeState();
+        Context.InitialCells = emitStepEvents || _options.EnableExecutionStateCapture
+            ? _pendingInitialCells ?? _space.SnapshotCells()
+            : null;
+        _pendingInitialCells = null;
+        if (!_options.EnableExecutionStateCapture)
+        {
+            // No tracked diff without capture (display snapshots scan
+            // against the recorded initial cells instead), including
+            // on a resumed run whose restore seeded the tracked diff.
+            _trackedSpaceChanges = null;
+        }
+        else if (pending is null)
+        {
+            // Fresh run: the tracked diff starts empty.
+            _trackedSpaceChanges = [];
+        }
+        var state = new FungeState
+        {
+            ExitCode = pending?.ExitCode ?? 0,
+            Quit = pending?.Quit ?? false,
+        };
 
+        var cancelledMidInstruction = false;
         try
         {
-            while (ips.Count > 0 && !state.Quit && !cancellationToken.IsCancellationRequested)
+            while (ips.Count > 0 && !state.Quit)
             {
                 var node = ips.First;
-                while (node is not null && !state.Quit && !cancellationToken.IsCancellationRequested)
+                while (node is not null && !state.Quit)
                 {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        if (emitStepEvents || _options.EnableExecutionStateCapture)
+                            CaptureCancelledBoundary(ips, node, state.Quit, state.ExitCode);
+                        node = null;
+                        break;
+                    }
                     var nextNode = node.Next;
                     var ip = node.Value;
 
@@ -116,7 +163,10 @@ public sealed partial class FungeProcessor : IEventProcessor
                     }
 
                     if (cancelled)
+                    {
+                        cancelledMidInstruction = true;
                         break;
+                    }
 
                     if (ip.IsStopped)
                     {
@@ -132,10 +182,33 @@ public sealed partial class FungeProcessor : IEventProcessor
 
                     node = nextNode;
                 }
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    // Cancellation after the last IP of a round: the
+                    // next IP to execute wraps to the first, already
+                    // advanced past its completed step.
+                    if (!cancelledMidInstruction
+                        && _cancelledState is null
+                        && _cancelledUnavailableReason is null
+                        && ips.Count > 0
+                        && (emitStepEvents || _options.EnableExecutionStateCapture))
+                        CaptureCancelledBoundary(ips, ips.First!, state.Quit, state.ExitCode);
+                    break;
+                }
             }
         }
         finally
         {
+            // Cancellation through the enumerator token disposes this
+            // iterator without resuming it, so snapshot the last step
+            // boundary here, before termination notifications clear
+            // per-IP fingerprint state.
+            if (cancellationToken.IsCancellationRequested
+                && _cancelledState is null && _cancelledUnavailableReason is null
+                && _boundaryPending
+                && (emitStepEvents || _options.EnableExecutionStateCapture))
+                TryCaptureBoundaryState(
+                    out _cancelledState, out _cancelledUnavailableReason);
             // Termination notifications and quota releases happen as
             // before, but the list itself is kept (not emptied) so
             // CaptureState can still report the instruction pointers
@@ -147,6 +220,8 @@ public sealed partial class FungeProcessor : IEventProcessor
                 remaining.StackStack.ReleaseQuota();
                 ReleaseSemanticsQuota(remaining);
             }
+            _runActive = false;
+            _atStepBoundary = false;
         }
 
         Context.ExitCode = state.ExitCode;

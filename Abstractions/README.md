@@ -20,6 +20,7 @@ and ships a set of standard fingerprints that have no external dependencies.
 | `FingerprintHandprint` | Utility to compute a handprint integer from a 4-letter name |
 | `FingerprintBuilder` | Fluent builder for `IReadOnlyDictionary<char, FingerprintInstructionDefinition>` |
 | `NullFingerprint` | Built-in `NULL` fingerprint (all 26 instructions reflect) |
+| `IFingerprintStateCapture` | Optional capability to capture/restore fingerprint-internal state as integer entries (for resumable execution states); fingerprints holding live resources (open files/sockets) decline capture |
 
 ## Built-in Fingerprints
 

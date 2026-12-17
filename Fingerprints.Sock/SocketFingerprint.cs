@@ -7,7 +7,7 @@ namespace Esolang.Funge.Fingerprints.Sock;
 /// <summary>
 /// Provides the standard Funge-98 <c>SOCK</c> fingerprint (handprint <c>0x534F434B</c>).
 /// </summary>
-public sealed partial class SocketFingerprint(string? name = null) : IFingerprint, IDisposable
+public sealed partial class SocketFingerprint(string? name = null) : IFingerprint, IDisposable, IFingerprintStateCapture
 {
     readonly object _sync = new();
     readonly Dictionary<int, Socket> _sockets = [];
@@ -419,6 +419,45 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         catch
         {
             ctx.Reflect();
+        }
+    }
+
+    // Open sockets are live connections and cannot be captured as
+    // values: capture declines while any socket is open, so the host
+    // gives up serializing the execution instead of losing the
+    // connection. With none open, only the next-handle counter remains
+    // (a single key -1 entry).
+    /// <inheritdoc/>
+    public bool TryCaptureState(out IReadOnlyList<FingerprintStateEntry> entries)
+    {
+        lock (_sync)
+        {
+            if (_sockets.Count > 0)
+            {
+                entries = [];
+                return false;
+            }
+            entries = [new FingerprintStateEntry(-1, [_nextHandle])];
+            return true;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void RestoreState(IReadOnlyList<FingerprintStateEntry> entries)
+    {
+        if (entries is null)
+            throw new ArgumentNullException(nameof(entries));
+        lock (_sync)
+        {
+            if (_sockets.Count > 0)
+                throw new InvalidOperationException(
+                    "Cannot restore SOCK state while sockets are open.");
+            if (entries.Count != 1
+                || entries[0].Key != -1
+                || entries[0].Values.Count != 1
+                || entries[0].Values[0] is < 1 or > int.MaxValue)
+                throw new ArgumentException("Invalid SOCK state entry.", nameof(entries));
+            _nextHandle = (int)entries[0].Values[0];
         }
     }
 

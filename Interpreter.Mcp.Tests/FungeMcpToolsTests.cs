@@ -280,6 +280,11 @@ public class FungeMcpToolsTests
             await Assert.That(stepSchema).Contains("requestedSteps");
             await Assert.That(stepSchema).Contains("instructionPointers");
             await Assert.That(stepSchema).Contains("spaceChanges");
+            await Assert.That(stepSchema).Contains("stateToken");
+            await Assert.That(stepSchema).Contains("stateTokenUnavailableReason");
+            var stepInputSchema = tools[1].ProtocolTool.InputSchema.GetRawText();
+            await Assert.That(stepInputSchema).Contains("advanceSteps");
+            await Assert.That(stepInputSchema).Contains("includeStateSource");
 
             var outputSchema = tools[0].ReturnJsonSchema?.GetRawText() ?? string.Empty;
             await Assert.That(outputSchema).Contains("completed");
@@ -287,6 +292,12 @@ public class FungeMcpToolsTests
             await Assert.That(outputSchema).Contains("exitCode");
             await Assert.That(outputSchema).Contains("step_limit");
             await Assert.That(outputSchema).Contains("steps");
+            await Assert.That(outputSchema).Contains("inputConsumed");
+            await Assert.That(outputSchema).Contains("stateToken");
+            await Assert.That(outputSchema).Contains("stateTokenUnavailableReason");
+            var runInputSchema = tools[0].ProtocolTool.InputSchema.GetRawText();
+            await Assert.That(runInputSchema).Contains("state");
+            await Assert.That(runInputSchema).Contains("includeStateSource");
 
             var callResult = await client.CallToolAsync(
                 "funge_run",
@@ -309,6 +320,67 @@ public class FungeMcpToolsTests
             await Assert.That(stepStructured.GetProperty("state")
                 .GetProperty("instructionPointers")[0]
                 .GetProperty("stackStack")[0][1].GetInt32()).IsEqualTo(2);
+
+            // State token round trip over the protocol: resume the
+            // paused execution incrementally to completion.
+            var stateToken = stepStructured.GetProperty("stateToken").GetString();
+            await Assert.That(stateToken).IsNotNull();
+            var resumeResult = await client.CallToolAsync(
+                "funge_step",
+                new Dictionary<string, object?>
+                {
+                    ["state"] = stateToken,
+                    ["advanceSteps"] = 100,
+                },
+                cancellationToken: cancellation.Token);
+            var resumeStructured = resumeResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(resumeStructured.GetProperty("status").GetString())
+                .IsEqualTo("completed");
+            await Assert.That(resumeStructured.GetProperty("outputText").GetString())
+                .IsEqualTo("3 ");
+            await Assert.That(resumeStructured.GetProperty("stateToken").ValueKind)
+                .IsEqualTo(System.Text.Json.JsonValueKind.Null);
+
+            // An initial token from funge_step steps 0 runs in
+            // funge_run without repeating the source.
+            var initialResult = await client.CallToolAsync(
+                "funge_step",
+                new Dictionary<string, object?> { ["source"] = "12+.@", ["steps"] = 0 },
+                cancellationToken: cancellation.Token);
+            var initialStructured = initialResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            var initialToken = initialStructured.GetProperty("stateToken").GetString();
+            await Assert.That(initialToken).IsNotNull();
+            var runResumeResult = await client.CallToolAsync(
+                "funge_run",
+                new Dictionary<string, object?> { ["state"] = initialToken },
+                cancellationToken: cancellation.Token);
+            var runResumeStructured = runResumeResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(runResumeStructured.GetProperty("status").GetString())
+                .IsEqualTo("completed");
+            await Assert.That(runResumeStructured.GetProperty("outputText").GetString())
+                .IsEqualTo("3 ");
+            await Assert.That(runResumeStructured.GetProperty("steps").GetInt64())
+                .IsEqualTo(5);
+            await Assert.That(runResumeStructured.GetProperty("stateToken").ValueKind)
+                .IsEqualTo(System.Text.Json.JsonValueKind.Null);
+
+            // A tampered token is invalid_request, not a protocol error.
+            var tamperedResult = await client.CallToolAsync(
+                "funge_step",
+                new Dictionary<string, object?>
+                {
+                    ["state"] = stateToken + "1",
+                    ["advanceSteps"] = 1,
+                },
+                cancellationToken: cancellation.Token);
+            await Assert.That(tamperedResult.IsError ?? false).IsFalse();
+            var tamperedStructured = tamperedResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(tamperedStructured.GetProperty("status").GetString())
+                .IsEqualTo("invalid_request");
 
             var waitingResult = await client.CallToolAsync(
                 "funge_step",

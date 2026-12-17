@@ -7,7 +7,8 @@ sealed class FungeStackContext(
     FungeSpace space,
     int dimensions = 3,
     int? maxSpaceCells = null,
-    InstructionOperationBudget? budget = null) : IFungeSpaceContext
+    InstructionOperationBudget? budget = null,
+    Action<FungeVector, int>? onWrite = null) : IFungeSpaceContext
 {
     public int Dimensions
     {
@@ -30,5 +31,6 @@ sealed class FungeStackContext(
         if (maxSpaceCells is { } max && value != ' ' && space[pos] == ' ' && space.CellCount >= max)
             throw new FungeResourceLimitException(nameof(FungeProcessorOptions.MaxSpaceCells), max);
         space[pos] = value;
+        onWrite?.Invoke(pos, value);
     }
 }

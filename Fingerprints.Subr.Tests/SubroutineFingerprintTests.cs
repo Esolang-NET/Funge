@@ -397,4 +397,34 @@ public class SubroutineFingerprintTests
         }
     }
 
+
+    [Test]
+    public async Task StateCapture_RoundTripsFlags()
+    {
+        var fp = new SubroutineFingerprint();
+        fp.RestoreState(
+            [new FingerprintStateEntry(1, [1]), new FingerprintStateEntry(2, [0])]);
+        await Assert.That(fp.TryCaptureState(out var entries)).IsTrue();
+        await Assert.That(entries.Count).IsEqualTo(2);
+        await Assert.That(entries[0].Values).IsEquivalentTo([1L]);
+        await Assert.That(entries[1].Values).IsEquivalentTo([0L]);
+    }
+
+    [Test]
+    public async Task StateCapture_InvalidEntries_Throw()
+    {
+        var fp = new SubroutineFingerprint();
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => Task.Run(() => fp.RestoreState(null!)));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(-1, [1])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(1, [])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(1, [2])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(1, [1]), new FingerprintStateEntry(1, [0])])));
+    }
+
 }

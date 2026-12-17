@@ -37,12 +37,38 @@ arguments. Point your MCP client at it, for example:
 
 | Tool | Description |
 | --- | --- |
-| `funge_run` | Run a Funge-98 program once and return its output and exit code. |
-| `funge_step` | Re-execute a Funge-98 program up to a total step count and return the interpreter state at that point. |
+| `funge_run` | Run a Funge-98 program (from source, or resumed from a state token) and return its output and exit code. |
+| `funge_step` | Execute a Funge-98 program up to a step count (re-execution or state-token resume) and return the interpreter state at that point. |
 
-`funge_run` is one-shot: input is supplied up front and there is no session
-state or interactive I/O. The source space is parsed fresh for every run, so
-`p` rewrites do not persist between calls.
+`funge_run` runs a program from `source`, or resumes from a state token:
+pass `state` (the `stateToken` from a previous `funge_run` or `funge_step`
+result) to continue from that exact state for up to `maxSteps` more steps in
+this call, without repeating the source when the token embeds it — for
+example, take an initial token from `funge_step` with `steps: 0` and run it
+here. A hash-only token (`includeStateSource: false`) requires the same
+`source` again (hash-checked), a supplied `source`/`fingerprints` that do
+not match the token are `invalid_request`, and the enabled fingerprints are
+restored from the token and re-checked against the allowlist below. There
+is no session state or interactive I/O; without a token the source space is
+parsed fresh for every run, so `p` rewrites do not persist between calls.
+
+On a resume, `input` is the logical input stream starting at the token's
+cumulative `inputConsumed` offset (usually just the appended increment; any
+supplied-but-unconsumed tail must be included again), `outputText` is only
+this call's increment, and `steps`/`inputConsumed` are cumulative, while
+`maxSteps` bounds this call only. Input supplied to `funge_run` is always
+declared complete (reads past the end reflect), and a token whose input
+was already declared closed rejects appended input here too. The issued
+token stores the closure only once the supplied input was fully consumed,
+staying open while an unconsumed remainder remains so it can be
+re-supplied on resume. Continuable results (`step_limit`, and a `timeout` landing on a step
+boundary) carry a fresh `stateToken` for resuming in `funge_run` or
+`funge_step`; `completed` carries none, and a stop that cannot be resumed
+(stopped inside nested `k` iteration, mid-instruction `output_limit` or
+`runtime_error`, oversized state) carries `null` with
+`stateTokenUnavailableReason`. The token format and validation are the same
+as for `funge_step` below, including rejecting tokens with enabled
+host-access gates.
 
 Input semantics follow the `dotnet-funge` console interpreter: character
 input (`~`) consumes one character from `input`, integer input (`&`) consumes
@@ -75,12 +101,14 @@ or network I/O and are rejected with `invalid_request`.
 
 | Parameter | Default | Server-side cap | Meaning |
 | --- | --- | --- | --- |
-| `source` | (required) | 1,000,000 characters | Funge-98 source text |
-| `input` | none | 65,536 characters | Input text for character/integer input |
-| `fingerprints` | none | sandbox-safe set only | Fingerprint names to enable |
-| `timeoutMs` | 5,000 | 30,000 | Timeout in milliseconds, including source parsing |
-| `maxOutputBytes` | 65,536 | 1,048,576 | Maximum output bytes returned (UTF-8 bytes) |
-| `maxSteps` | 10,000,000 | 100,000,000 | Maximum executed steps (one step is one instruction execution by one instruction pointer, totaled over all instruction pointers; a fingerprint call is one step) |
+| `source` | (required without `state`) | 1,000,000 characters | Funge-98 source text; with a source-embedding token optional but must match, with a hash-only token required and must match |
+| `input` | none | 65,536 characters | Input text in full, or from the cumulative `inputConsumed` offset when resuming; always declared complete |
+| `fingerprints` | none | sandbox-safe set only | Fingerprint names to enable; restored from the token when resuming (must match if supplied) |
+| `timeoutMs` | 5,000 | 30,000 | Timeout in milliseconds, including source parsing and token decoding |
+| `maxOutputBytes` | 65,536 | 1,048,576 | Maximum output bytes returned by this call (UTF-8 bytes; incremental output when resuming) |
+| `maxSteps` | 10,000,000 | 100,000,000 | Maximum steps executed by this call, including when resuming (one step is one instruction execution by one instruction pointer, totaled over all instruction pointers; a fingerprint call is one step) |
+| `state` | none | 1,000,000 characters | State token from a previous `funge_run` or `funge_step` result to resume from |
+| `includeStateSource` | `true` | — | Embed the source in the issued token; `false` embeds only a source hash |
 
 Execution is bounded by steps, time, and output size, plus
 fixed resource limits that fail with `runtime_error` when exceeded (they are
@@ -101,71 +129,134 @@ output limits alone cannot interrupt. The cell caps align with the
 
 The structured result contains `status` (`completed`, `step_limit`,
 `timeout`, `output_limit`, `invalid_request`, or `runtime_error` — always
-check this field for the outcome), `outputText`, `exitCode` (the value
-popped by `q`, or 0 when the program ends without `q`; null unless
-completed), `truncated`, `error`, and `steps` (completed steps; equal to
-the effective step limit on `step_limit`, except when the limit stops the
-run inside nested `k` iteration).
+check this field for the outcome), `outputText` (full output, or only this
+call's increment when resuming), `exitCode` (the value popped by `q`, or 0
+when the program ends without `q`; null unless completed), `truncated`,
+`error`, `steps` and `inputConsumed` (cumulative across resumes; on
+`step_limit` the increment executed by this call equals the effective
+`maxSteps`, except when the limit stops the run inside nested `k`
+iteration), `stateToken`, and `stateTokenUnavailableReason`.
 
 ### `funge_step`
 
-`funge_step` is the debugging counterpart of `funge_run`. It is stateless:
-every call re-executes the program from the beginning up to a total step
-count (`steps`, default 1,000, capped at 100,000,000; `0` observes the
-initial state) and returns the interpreter state at that point. Increase
-`steps` to advance, decrease it to go back, and pass the full `input` text
-on every call; `inputConsumed` reports how much of it was read. Programs
-using nondeterministic instructions (such as `?`, `y`, and the `RAND`,
-`TIME`, `DATE`, `HRTI`, and `TOYS` fingerprints) may take a different
-path on each call, so the same
-call can return different states — that is inherent to those instructions.
+`funge_step` is the debugging counterpart of `funge_run`. It has two
+modes:
+
+- **Re-execution**: pass `source` and `steps` (total step count from
+  the start, default 1,000, capped at 100,000,000; `0` observes the
+  initial state) and the full `input` text. The server is stateless
+  and re-executes from the beginning, so increase `steps` to advance
+  and decrease it to go back. Programs using nondeterministic
+  instructions (such as `?`, `y`, and the `RAND`, `TIME`, `DATE`,
+  `HRTI`, and `TOYS` fingerprints) may take a different path on each
+  re-execution call — that is inherent to those instructions.
+- **Resume**: pass `state` (the `stateToken` from a previous
+  `funge_step` or `funge_run` result) and `advanceSteps` (increment, default 1,000,
+  capped at 100,000,000; `0` re-observes the token state) to continue
+  incrementally from that exact state without re-executing, so
+  nondeterministic instructions stay continuous (the random state is
+  carried in the token as seed plus consumed draws). `steps` and
+  `state` are mutually exclusive.
+
+Every resumable stop (`paused`, `waiting_input`, and a `timeout` that
+lands on a step boundary) returns a fresh `stateToken`: an opaque,
+copyable base58 string encoding the full execution state (compressed;
+the smallest of uncompressed/Deflate/Brotli is chosen automatically).
+`completed` returns `stateToken: null`; a stop that cannot be resumed
+— paused inside nested `k` iteration, stopped mid-instruction by
+`output_limit` or a runtime error, or a state too large to encode —
+returns `null` with `stateTokenUnavailableReason` explaining why.
+The token embeds the source and the enabled fingerprints by default,
+so resuming needs only the token (supplying `source`/`fingerprints`
+anyway is allowed when they match). With `includeStateSource: false`
+the token embeds only a SHA-256 source hash (first 16 bytes) for a
+smaller token, and resuming requires passing the same `source` again.
+Tokens issued by other language servers, corrupted or truncated
+tokens, and tokens whose source/fingerprints do not match are
+rejected with `invalid_request`; the fingerprint allowlist and
+resource limits are re-applied on restore, so a crafted token cannot
+enable `FILE`/`SOCK`/etc. or exceed the limits. Tokens also carry
+the host-access gates in effect (system execution and file
+input/output; never environment variables or arguments) — MCP always
+issues them disabled and rejects tokens with any gate enabled. The token format is
+versioned and shared in shape with the Brainfuck/Piet servers
+(magic `ES`, version, language tag, flags for compression and
+source-embedding, CRC32), and the codec itself
+(`FungeStateTokenCodec`) lives in `Esolang.Funge.Processor`, so the
+CLI and other hosts resume from the same token. It is not signed and not human-readable;
+pass it back unchanged. There is no state-to-JSON conversion.
+
+On a resume call, `input` is the logical input stream starting at the
+token's cumulative `inputConsumed` offset — usually just the appended
+increment, but any supplied-but-unconsumed tail (such as an
+unterminated partial integer/line) must be included again, because
+the token carries only the consumed count, not the input itself.
+`outputText` is only the increment produced since the token, while
+`steps`, `requestedSteps` (token steps + clamped `advanceSteps`), and
+`inputConsumed` are cumulative. On a re-execution call, `outputText`
+is the output from the start and `requestedSteps` is the clamped
+`steps`.
 
 If the program needs more input than supplied, the result status is
-`waiting_input` and the input instruction does not complete (it does not
-reflect; effects it already applied, such as a fingerprint adapter
-popping its operands, are visible in `state` even though the step is not
-counted); append input and call again, or pass `inputClosed: true` to
-declare the input complete, in which case reads past the end reflect as in
-`funge_run`. An integer (`&`) or line (`BASE` `I` / `STRN` `I`) input
-whose line is not yet newline-terminated also waits, unless `inputClosed`
-declares it the final line.
+`waiting_input` and the input instruction does not complete (it does
+not reflect; effects it already applied, such as a fingerprint
+adapter popping its operands, are visible in `state` even though the
+step is not counted — the issued `stateToken` nevertheless captures
+the state from before that instruction, so resuming re-executes it
+cleanly); append input and call again (or resume from the token), or
+pass `inputClosed: true` to declare the input complete, in which case
+reads past the end reflect as in `funge_run`. The declaration is
+stored in the issued state token once the supplied input was fully
+consumed: resuming such a token accepts no appended input and cannot
+reopen the input. While supplied input is still unconsumed at the stop
+point, the token stays open so the remainder can be re-supplied when
+resuming (declare `inputClosed` again there to close it). An integer (`&`) or
+line (`BASE` `I` / `STRN` `I`) input whose line is not yet
+newline-terminated also waits, unless `inputClosed` declares it the
+final line.
 
 | Parameter | Default | Server-side cap | Meaning |
 | --- | --- | --- | --- |
-| `source` | (required) | 1,000,000 characters | Funge-98 source text |
-| `input` | none | 65,536 characters | Input text in full |
-| `fingerprints` | none | sandbox-safe set only | Fingerprint names to enable |
-| `steps` | 1,000 | 100,000,000 | Total step count to reach from the start |
-| `inputClosed` | `false` | — | Declare the input complete (EOF reflects) |
-| `timeoutMs` | 5,000 | 30,000 | Timeout in milliseconds, including source parsing |
-| `maxOutputBytes` | 65,536 | 1,048,576 | Maximum output bytes returned (UTF-8 bytes) |
+| `source` | (required without `state`) | 1,000,000 characters | Funge-98 source text; with a source-embedding token optional but must match, with a hash-only token required and must match |
+| `input` | none | 65,536 characters | Input text in full, or from the cumulative `inputConsumed` offset when resuming |
+| `fingerprints` | none | sandbox-safe set only | Fingerprint names to enable; restored from the token when resuming (must match if supplied) |
+| `steps` | 1,000 | 100,000,000 | Total step count to reach from the start (mutually exclusive with `state`) |
+| `inputClosed` | `false` | — | Declare the input complete (EOF reflects); stored in the token once the supplied input was fully consumed, after which appended input is rejected |
+| `timeoutMs` | 5,000 | 30,000 | Timeout in milliseconds, including source parsing and token decoding |
+| `maxOutputBytes` | 65,536 | 1,048,576 | Maximum output bytes returned (UTF-8 bytes; incremental output when resuming) |
+| `state` | none | 1,000,000 characters | State token from a previous `funge_step` or `funge_run` result to resume from |
+| `advanceSteps` | 1,000 | 100,000,000 | Increment of steps to execute from `state` (requires `state`) |
+| `includeStateSource` | `true` | — | Embed the source in the issued token; `false` embeds only a source hash |
 
-The structured result contains `status` (`paused` when the requested step
-count was reached, `waiting_input`, `completed` when the program finished
-before the requested count, `timeout`, `output_limit`,
-`invalid_request`, or `runtime_error`), `outputText` (output of completed
-steps from the start; output of a step that did not complete is not
-included), `steps`, `requestedSteps`, `truncated`, `inputConsumed`,
-`waitingForInput` (the awaited input kind — `char`, `int`, or `line` —
-and the waiting instruction, when waiting), `exitCode` (null unless
-completed; a program ending exactly at the requested step count reports
-`paused`, so increase `steps` by one to observe completion), `state`, and
-`error`.
+The structured result contains `status` (`paused` when the requested
+step count was reached, `waiting_input`, `completed` when the program
+finished before the requested count, `timeout`, `output_limit`,
+`invalid_request`, or `runtime_error`), `outputText` (output of
+completed steps — from the start, or the increment since the token
+when resuming; output of a step that did not complete is not
+included), `steps` and `inputConsumed` (cumulative), `requestedSteps`,
+`truncated`, `waitingForInput` (the awaited input kind — `char`,
+`int`, or `line` — and the waiting instruction, when waiting),
+`exitCode` (null unless completed; a program ending exactly at the
+requested step count reports `paused`, so advance by one more step to
+observe completion), `state`, `error`, `stateToken`, and
+`stateTokenUnavailableReason`.
 
 `state` reports the last completed step, the instruction pointers in
 execution order (`id`, position — at a paused boundary, where the
-instruction pointer sits after the completed step, before advancing to
-the next cell — delta, storage offset, string mode, `isStopped`, active
-`MODE` modes, the stack stack as nested arrays — bottom stack first, each
-stack bottom element first — and loaded semantics letters), the steps
-currently waiting for input (`state.waitingForInput`), and the
-funge-space cells that differ from the
-initial parsed source. Reporting is bounded: at most 256 instruction
-pointers, 32 stacks per instruction pointer, 256 elements per stack, and
-256 changed cells, with totals (`instructionPointerCount`,
-`stackDepths`/`stackCount`, `spaceChangeCount`) and `stackTruncated`
-reporting what was omitted. The same host-access gates, fingerprint
-allowlist, and fixed resource limits as `funge_run` apply.
+instruction pointer sits after the completed step, before advancing
+to the next cell — delta, storage offset, string mode, `isStopped`,
+active `MODE` modes, the stack stack as nested arrays — bottom stack
+first, each stack bottom element first — and loaded semantics
+letters), the steps currently waiting for input
+(`state.waitingForInput`), and the funge-space cells that differ from
+the initial parsed source. Reporting is bounded: at most 256
+instruction pointers, 32 stacks per instruction pointer, 256 elements
+per stack, and 256 changed cells, with totals
+(`instructionPointerCount`, `stackDepths`/`stackCount`,
+`spaceChangeCount`) and `stackTruncated` reporting what was omitted.
+The same host-access gates, fingerprint allowlist, and fixed resource
+limits as `funge_run` apply.
 
 ## See also
 

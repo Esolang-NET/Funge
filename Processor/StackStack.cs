@@ -135,6 +135,22 @@ sealed class StackStack
     /// <summary>Enumerates all stacks from TOSS downward.</summary>
     public IEnumerable<LinkedList<int>> AllStacks => _stacks;
 
+    // Builds a stack stack from captured state: stacks bottom-first,
+    // each stack bottom element first. Charges the cells against the
+    // quota, as Clone does.
+    internal static StackStack FromState(
+        IReadOnlyList<IReadOnlyList<int>> stacks,
+        bool invertMode,
+        bool queueMode,
+        StackCellQuota quota)
+    {
+        quota.Charge(stacks.Sum(static stack => (long)stack.Count));
+        var list = new LinkedList<LinkedList<int>>();
+        foreach (var stack in stacks)
+            list.AddFirst(new LinkedList<int>(stack.Reverse()));
+        return new StackStack(list, invertMode, queueMode, quota);
+    }
+
     /// <summary>Creates a deep copy of this stack stack.</summary>
     public StackStack Clone()
     {

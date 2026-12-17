@@ -131,6 +131,12 @@ public sealed partial class FungeProcessor
 
     void NotifyInstructionPointerTerminated(int instructionPointerId)
     {
+        // Capture at a stopped IP's step boundary notifies early so
+        // its fingerprint state does not leak into the token; the
+        // run loop notifies again when it removes the IP. Each IP
+        // is notified once per run.
+        if (!_terminationNotified.Add(instructionPointerId))
+            return;
         foreach (var fingerprint in _fingerprintMap.Values.OfType<IFungeInstructionPointerLifecycle>())
             fingerprint.OnInstructionPointerTerminated(instructionPointerId);
     }
@@ -166,6 +172,7 @@ public sealed partial class FungeProcessor
         if (_options.MaxSpaceCells is { } max && value != ' ' && _space[pos] == ' ' && _space.CellCount >= max)
             throw new FungeResourceLimitException(nameof(FungeProcessorOptions.MaxSpaceCells), max);
         _space[pos] = value;
+        RecordSpaceChange(pos, value);
     }
 
     // One step is one instruction execution by one instruction pointer,
@@ -183,30 +190,108 @@ public sealed partial class FungeProcessor
         int? overrideCell = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var info = BeginStep(ip, overrideCell, out var waitingToken);
+        _stepDepth++;
+        var isTopLevel = _stepDepth == 1;
+        if (isTopLevel)
+        {
+            _boundaryPending = false;
+            _boundaryNextInstructionPointerId = ipNode.Next?.Value.Id;
+        }
+        _pausedInsideNestedStep = false;
+        var info = default(FungeStepInfo);
         var completed = false;
         try
         {
-            await foreach (var ev in ExecuteInstructionCoreAsync(
-                ip, ips, ipNode, state, emitStepEvents, overrideCell, cancellationToken).ConfigureAwait(false))
-                yield return ev;
-            completed = true;
+            object? waitingToken;
+            try
+            {
+                info = BeginStep(ip, overrideCell, out waitingToken);
+            }
+            catch (FungeStepLimitException)
+            {
+                // The limit stops the run before this instruction:
+                // snapshot the resumable boundary (or record why a
+                // nested-k stop cannot resume) before the exception
+                // unwinds past the termination notifications that
+                // clear per-IP fingerprint state. Only BeginStep
+                // throws this, so the innermost frame records it.
+                if (_options.EnableExecutionStateCapture)
+                    CaptureStepLimitState(ips, ipNode, isTopLevel);
+                throw;
+            }
+            // Snapshot the resumable state before an instruction that
+            // may wait for input runs: by the time its input event
+            // reaches the host it may already have popped operands, so
+            // the live state is no longer the boundary state.
+            if (isTopLevel && info.MayWaitForInput
+                && _options.EnableExecutionStateCapture)
+                CapturePreWaitState(ip, ips);
+            try
+            {
+                var sawIoEvent = false;
+                await foreach (var ev in ExecuteInstructionCoreAsync(
+                    ip, ips, ipNode, state, emitStepEvents, overrideCell, cancellationToken).ConfigureAwait(false))
+                {
+                    // The pre-wait snapshot is resumable only while
+                    // stopped at the instruction's first input event:
+                    // after any output or answered input, resuming
+                    // from before the instruction would duplicate it.
+                    _atInputEvent = _stepDepth == 1 && !sawIoEvent
+                        && ev is IOEvent.InputCharEvent
+                            or IOEvent.InputIntEvent
+                            or IOEvent.InputLineEvent;
+                    sawIoEvent = true;
+                    yield return ev;
+                    _atInputEvent = false;
+                }
+                completed = true;
+            }
+            finally
+            {
+                if (waitingToken is not null && Context.WaitingToken == waitingToken)
+                {
+                    Context.WaitingToken = null;
+                    Context.WaitingForInput = [];
+                }
+                if (isTopLevel)
+                {
+                    _inMayWaitStep = false;
+                    _atInputEvent = false;
+                    _preWaitState = null;
+                    _preWaitUnavailableReason = null;
+                }
+            }
         }
         finally
         {
-            if (waitingToken is not null && Context.WaitingToken == waitingToken)
-            {
-                Context.WaitingToken = null;
-                Context.WaitingForInput = [];
-            }
+            _stepDepth--;
         }
 
         if (completed)
         {
             Context.Steps++;
             Context.LastStep = info;
+            if (isTopLevel)
+            {
+                // Record the boundary before yielding the step event:
+                // a consumer stopped there can capture the resumable
+                // state (see TryCaptureExecutionState).
+                _boundaryInstructionPointerId = ip.Id;
+                _boundarySuppressAdvance =
+                    state.SuppressAdvance || ip.SuppressAdvanceRequested;
+                _boundaryQuit = state.Quit;
+                _boundaryExitCode = state.ExitCode;
+                _atStepBoundary = true;
+                _boundaryPending = true;
+            }
+            else
+            {
+                _atStepBoundary = false;
+                _pausedInsideNestedStep = true;
+            }
             if (emitStepEvents)
                 yield return Step(Context.Steps);
+            _atStepBoundary = false;
         }
     }
 
@@ -679,6 +764,9 @@ public sealed partial class FungeProcessor
                 {
                     if (_options.MaxInstructionPointers is { } maxIps && ips.Count >= maxIps)
                         throw new FungeResourceLimitException(nameof(FungeProcessorOptions.MaxInstructionPointers), maxIps);
+                    if (_nextIpId == int.MaxValue)
+                        throw new InvalidOperationException(
+                            "Instruction pointer ID space exhausted.");
                     var child = ip.CreateChild(_nextIpId++);
                     // The child starts moving from the 't' cell in its
                     // reflected direction; without this step it would
@@ -901,7 +989,7 @@ public sealed partial class FungeProcessor
                     var letter = (char)cell;
                     if (ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0)
                     {
-                        var context = (ip.ExecutionContextFactory ??= new(ip, _space, _random, !_options.EnableOutput, !_options.EnableInput, _options.MaxSpaceCells)).CreateContext(semStack.Peek());
+                        var context = (ip.ExecutionContextFactory ??= new(ip, _space, _random, !_options.EnableOutput, !_options.EnableInput, _options.MaxSpaceCells, RecordSpaceChange)).CreateContext(semStack.Peek());
                         _operationBudget.Begin();
                         try
                         {
@@ -1222,6 +1310,6 @@ public sealed partial class FungeProcessor
         // Callers only pass one of the six bracket cells, so the matching
         // opposite bracket is the neighbouring character in this list.
         const string brackets = "[]{}()";
-        _space[ip.Position] = brackets[brackets.IndexOf((char)cell) ^ 1];
+        WriteSpaceCell(ip.Position, brackets[brackets.IndexOf((char)cell) ^ 1]);
     }
 }

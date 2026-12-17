@@ -78,6 +78,18 @@ public class FungeSpaceCoverageTests
     }
 
     [Test]
+    public async Task HasBounds_ReflectsStoredCellsAndEnsureBounds()
+    {
+        var space = new FungeSpace();
+        await Assert.That(space.HasBounds).IsFalse();
+        space.EnsureBounds(new FungeVector(1, 2, 3));
+        await Assert.That(space.HasBounds).IsTrue();
+
+        var parsed = FungeParser.Parse("@");
+        await Assert.That(parsed.HasBounds).IsTrue();
+    }
+
+    [Test]
     public async Task Advance_EmptySpace_ReturnsPositionUnchanged()
     {
         var space = new FungeSpace();
