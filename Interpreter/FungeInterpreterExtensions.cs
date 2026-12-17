@@ -183,7 +183,8 @@ public static class FungeInterpreterExtensions
                     state, source, input, execution.FingerprintNames,
                     execution.InputClosed ? true : null,
                     Policy, validateSource: static source => source.Length == 0 ? "source must not be empty." : null,
-                    timeoutSource?.Token ?? CancellationToken.None, cancellationToken);
+                    timeoutSource?.Token ?? CancellationToken.None, cancellationToken,
+                    execution.TimeoutMs);
                 if (resolved.TimedOut)
                 {
                     return await CliReporting.ReportTimeoutAsync(execution, stdout, stderr)

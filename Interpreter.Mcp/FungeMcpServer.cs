@@ -377,7 +377,7 @@ public static class FungeMcpTools
             fingerprints, out var suppliedNames, out var suppliedError);
         var resolved = FungeStepEngine.ResolveStateToken(state, source, input,
             suppliedValid && fingerprints is not null ? suppliedNames : null,
-            inputClosed, Policy, ValidateSource, timeoutSource.Token, cancellationToken);
+            inputClosed, Policy, ValidateSource, timeoutSource.Token, cancellationToken, timeoutMs);
         if (resolved.TimedOut)
         {
             return new FungeStepResult(
@@ -438,7 +438,7 @@ public static class FungeMcpTools
             fingerprints, out var suppliedNames, out var suppliedError);
         var resolved = FungeStepEngine.ResolveStateToken(state, source, input,
             suppliedValid && fingerprints is not null ? suppliedNames : null,
-            inputClosed: null, Policy, ValidateSource, timeoutSource.Token, cancellationToken);
+            inputClosed: null, Policy, ValidateSource, timeoutSource.Token, cancellationToken, timeoutMs);
         if (resolved.TimedOut)
         {
             return new FungeRunResult(

@@ -59,10 +59,15 @@ static class FungeStepEngine
         FungeHostPolicy policy,
         Func<string, string?>? validateSource,
         CancellationToken timeoutToken,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? timeoutMs = null)
     {
         using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken, timeoutToken);
+        // Timer resolution can lag the budget (notably on Windows),
+        // so a decode that overran the budget but finished before
+        // the timer fired still reports timeout, deterministically.
+        var decodeStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         FungeStateTokenData data;
         bool tokenIncludesSource;
         try
@@ -72,6 +77,11 @@ static class FungeStepEngine
         }
         catch (FungeStateTokenException ex)
         {
+            if (timeoutMs is { } budget
+                && System.Diagnostics.Stopwatch.GetElapsedTime(decodeStarted)
+                    > TimeSpan.FromMilliseconds(budget)
+                && !cancellationToken.IsCancellationRequested)
+                return new ResolvedStateToken(null, null, null, null, false, null, true);
             return new ResolvedStateToken(null, null, null, null, false, ex.Message, false);
         }
         catch (OperationCanceledException) when (
@@ -203,7 +213,11 @@ static class FungeStepEngine
         // cancelled, and issuance must still complete.
         using var encodeSource = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken);
-        encodeSource.CancelAfter(encodeTimeout ?? TimeSpan.FromSeconds(5));
+        var budget = encodeTimeout ?? TimeSpan.FromSeconds(5);
+        if (budget <= TimeSpan.Zero)
+            encodeSource.Cancel();
+        else
+            encodeSource.CancelAfter(budget);
         try
         {
             encoded = FungeStateTokenCodec.Encode(data, includeStateSource, encodeSource.Token);
