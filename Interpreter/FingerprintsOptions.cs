@@ -406,8 +406,8 @@ class FingerprintsOptions : IEnumerable<IOptionAndMakeFingerprintPair>
     /// <summary>
     /// Defines a pair of an <see cref="Option"/> and a factory for creating an <see cref="IFingerprint"/> based on the parsed command-line arguments.
     /// </summary>
-    /// <param name="Option"></param>
-    /// <param name="Factory"></param>
+    /// <param name="Option">The boolean command-line option that enables the fingerprint.</param>
+    /// <param name="Factory">Creates the fingerprint instance from the parse result, or <see langword="null"/> when it should not be enabled.</param>
     record class Pair(Option<bool> Option, Func<ParseResult, IFingerprint?> Factory) : IOptionAndMakeFingerprintPair
     {
         public string OptionName => Option.Name;

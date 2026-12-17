@@ -32,6 +32,7 @@ dotnet add package Esolang.Funge.Fingerprints.Roma
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Roma;
 
 Console.WriteLine(Program.Run());
 

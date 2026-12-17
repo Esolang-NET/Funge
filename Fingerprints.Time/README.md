@@ -35,6 +35,7 @@ dotnet add package Esolang.Funge.Fingerprints.Time
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Time;
 
 Console.WriteLine(Program.Run());
 

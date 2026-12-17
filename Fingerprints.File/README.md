@@ -42,16 +42,16 @@ dotnet add package Esolang.Funge.Fingerprints.File
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.File;
 
 Console.WriteLine(Program.Run());
 
 static partial class Program
 {
-    [GenerateFungeMethod("program.b98")]
-    [FingerprintsProvider(nameof(GetFingerprints))]
+    [GenerateFungeMethod("program.b98", FingerprintsProvider = nameof(GetFingerprints))]
     public static partial string Run();
 
-    IEnumerable<IFingerprint> GetFingerprints()
+    static IEnumerable<IFingerprint> GetFingerprints()
         => [new FileFingerprint()];
 }
 ```
@@ -60,7 +60,7 @@ static partial class Program
 
 ## Target Frameworks
 
-`netstandard2.0` · `netstandard2.1` · `net10.0`
+`netstandard2.0` · `netstandard2.1` · `net10.0` · `net11.0`
 
 AOT / trimming compatible.
 

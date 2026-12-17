@@ -43,6 +43,7 @@ dotnet add package Esolang.Funge.Fingerprints.Fixp
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Fixp;
 
 Console.WriteLine(Program.Run());
 

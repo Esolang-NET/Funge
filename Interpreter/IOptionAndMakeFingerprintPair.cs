@@ -4,7 +4,8 @@ using System.Diagnostics.CodeAnalysis;
 namespace Esolang.Funge.Interpreter;
 
 /// <summary>
-/// 
+/// A command-line option that enables one fingerprint, paired with the
+/// factory that creates the fingerprint instance when the option is set.
 /// </summary>
 interface IOptionAndMakeFingerprintPair : IEnumerable<Option>
 {

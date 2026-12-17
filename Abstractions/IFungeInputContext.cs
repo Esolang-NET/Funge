@@ -9,9 +9,13 @@ public interface IFungeInputContext
     Task<char> ReadCharAsync();
 
     /// <summary>
-    /// Reads an integer from the program's standard input, or <c>null</c> on EOF.
+    /// Reads an integer from the program's standard input.
     /// </summary>
-    /// <returns></returns>
+    /// <returns>
+    /// A task whose result is the integer supplied by the host;
+    /// <c>0</c> when the host supplies none (for example at end of input
+    /// or for an unparsable line).
+    /// </returns>
     Task<int> ReadIntAsync();
 
     /// <summary>Reads one line from the program's standard input, or <c>null</c> on EOF.</summary>
