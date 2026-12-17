@@ -110,7 +110,11 @@ Install all built-in fingerprints at once with the [`Esolang.Funge.Fingerprints`
 | [`TOYS`](./Fingerprints.Toys/README.md) | `0x544F5953` | [Esolang.Funge.Fingerprints.Toys](./Fingerprints.Toys/README.md) | ✅ A B C D E F G H I J K L M N O P Q R S T U V W X Y Z |
 | [`TURT`](./Fingerprints.Turt/README.md) | `0x54555254` | [Esolang.Funge.Fingerprints.Turt](./Fingerprints.Turt/README.md) | ✅ A B C D E F H I L N P Q R T U |
 
-To register fingerprints with the Generator, use `[FingerprintsProvider]` — see [Generator README](./Generator/README.md).
+To register fingerprints with the Generator, set the attribute's `FingerprintsProvider` field — see [Generator README](./Generator/README.md).
+Note the trust boundary: a generated method embeds a compile-time-chosen program, so the generated runtime
+deliberately has no capability gates (`=` / `i` / `o` always enabled), no resource limits, no step
+counting/limit/events, and no state-token capture or resume; those controls live in the Processor, CLI,
+and MCP hosts. See [Generator README](./Generator/README.md#trust-boundary-what-the-generated-runtime-deliberately-does-not-do).
 
 ## Install
 

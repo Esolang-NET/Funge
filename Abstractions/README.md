@@ -21,6 +21,7 @@ and ships a set of standard fingerprints that have no external dependencies.
 | `FingerprintBuilder` | Fluent builder for `IReadOnlyDictionary<char, FingerprintInstructionDefinition>` |
 | `NullFingerprint` | Built-in `NULL` fingerprint (all 26 instructions reflect) |
 | `IFingerprintStateCapture` | Optional capability to capture/restore fingerprint-internal state as integer entries (for resumable execution states); fingerprints holding live resources (open files/sockets) decline capture |
+| `IFingerprintStateText` | Optional capability (extends `IFingerprintStateCapture`) to capture/restore fingerprint state as a fingerprint-defined string for the CLI/MCP `fingerprintState` dictionary; hosts otherwise convert the entry list generically (`v1:<key>=<values>;...`) |
 
 ## Built-in Fingerprints
 
@@ -75,8 +76,7 @@ Console.WriteLine(Program.Run());
 
 static partial class Program
 {
-    [GenerateFungeMethod("program.b98")]
-    [FingerprintsProvider(nameof(GetFingerprints))]
+    [GenerateFungeMethod("program.b98", FingerprintsProvider = nameof(GetFingerprints))]
     public static partial string Run();
 
     static IEnumerable<IFingerprint> GetFingerprints()

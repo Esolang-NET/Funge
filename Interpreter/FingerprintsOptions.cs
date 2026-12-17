@@ -46,19 +46,23 @@ namespace Esolang.Funge.Interpreter;
 class FingerprintsOptions : IEnumerable<IOptionAndMakeFingerprintPair>
 {
     public IEnumerable<Option> Options => this.SelectMany(pair => pair);
-    public IEnumerable<IFingerprint>? GetValues(ParseResult parseResult)
+    // Selected fingerprint handprint names and fresh instances, in
+    // option order. Names are what state tokens store, so step/run
+    // resume can check a supplied --fingerprint-* set against a
+    // token's set.
+    public (string[] Names, IFingerprint[] Instances) GetSelected(ParseResult parseResult)
     {
-        var values = GetValues();
-        if (values.Any())
-            return values;
-        return null;
-        IEnumerable<IFingerprint> GetValues()
+        var names = new List<string>();
+        var instances = new List<IFingerprint>();
+        foreach (var pair in this)
         {
-            foreach (var pair in this)
-                if (pair.TryGetValue(parseResult, out var fingerprint))
-                    yield return fingerprint;
-            yield break;
+            if (pair.TryGetValue(parseResult, out var fingerprint))
+            {
+                names.Add(pair.OptionName["--fingerprint-".Length..].ToUpperInvariant());
+                instances.Add(fingerprint);
+            }
         }
+        return ([.. names], [.. instances]);
     }
 
     public IEnumerator<IOptionAndMakeFingerprintPair> GetEnumerator()
@@ -406,6 +410,8 @@ class FingerprintsOptions : IEnumerable<IOptionAndMakeFingerprintPair>
     /// <param name="Factory"></param>
     record class Pair(Option<bool> Option, Func<ParseResult, IFingerprint?> Factory) : IOptionAndMakeFingerprintPair
     {
+        public string OptionName => Option.Name;
+
         public virtual IEnumerator<Option> GetEnumerator()
         {
             yield return Option;

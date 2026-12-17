@@ -172,11 +172,13 @@ Generated declarations (the `GenerateFungeMethodAttribute` class, each generated
 | [FG0009](Rules/FG0009.md) | Info | Program appears to use input (`&`/`~`) but no input parameter is declared (static best-effort scan; runtime throws if reached) |
 | [FG0010](Rules/FG0010.md) | Hidden | Input parameter declared but program never reads input |
 | [FG0011](Rules/FG0011.md) | Error | Method must be partial |
+| FG0012 | Error | `FingerprintsProvider` member not found or not a valid method/property returning `IEnumerable<IFingerprint>` |
 
 ## Funge-98 Compliance
 
 The generated runtime (`FungeRuntime`) implements Funge-98 core execution including Trefunge 3D navigation (`h` / `l` / `m`),
-concurrency (`t`), and stack stack operations (`{` / `}` / `u`), while still excluding fingerprints.
+concurrency (`t`), and stack stack operations (`{` / `}` / `u`). Fingerprints dispatch when instances are supplied
+through `FingerprintsProvider` (see below); without a provider, `(` / `)` are stubs and `A`–`Z` reflect.
 
 | Category | Instructions | Status |
 | --- | --- | --- |
@@ -197,18 +199,91 @@ concurrency (`t`), and stack stack operations (`{` / `}` / `u`), while still exc
 | System info | `y` | ✅ |
 | File I/O | `i` `o` | ✅ |
 | System exec | `=` | ✅ |
-| Fingerprint load/unload | `(` `)` | ⚠️ Stub (see below) |
-| Fingerprint instructions | `A`–`Z` | ❌ Always reflects |
+| Fingerprint load/unload | `(` `)` | ✅ With `FingerprintsProvider`; ⚠️ stub without one |
+| Fingerprint instructions | `A`–`Z` | ✅ Dispatched when loaded; reflects otherwise |
 | 3D (Trefunge) | `h` `l` `m` | ✅ |
 | ND-generalized space | dimensions > 3 | ❌ not implemented |
 
 ### Fingerprint support detail
 
-| Instruction | Status | Behaviour |
+Supply fingerprint instances at runtime through the attribute's
+`FingerprintsProvider` field, naming a method or property on the
+containing type that returns `IEnumerable<IFingerprint>`:
+
+```csharp
+static partial class Program
+{
+    public static IEnumerable<IFingerprint> GetFingerprints()
+        => [new ModeFingerprint()];
+
+    [GenerateFungeMethod(InlineSource = "\"EDOM\"4($$123Q...@", FingerprintsProvider = nameof(GetFingerprints))]
+    public static partial string QueueMode();
+}
+```
+
+| Instruction | With provider | Without provider |
 | --- | --- | --- |
-| `(` Load Fingerprint | ⚠️ Stub | Pops count `n`, discards `n` chars; pushes fingerprint ID `0` and success flag `1`. No dispatch table is registered. |
-| `)` Unload Fingerprint | ⚠️ Stub | Pops count `n`, discards `n` chars; pushes fingerprint ID `0` and success flag `1`. No dispatch table is modified. |
-| `A`–`Z` Fingerprint Instructions | ❌ Reflects | Always reverses delta. No fingerprint dispatch table is maintained. |
+| `(` Load Fingerprint | Loads semantics from the supplied instances by handprint. | ⚠️ Stub: pops count `n`, discards `n` chars; pushes fingerprint ID `0` and success flag `1`. |
+| `)` Unload Fingerprint | Unloads semantics. | ⚠️ Stub: pops count `n`, discards `n` chars; pushes fingerprint ID `0` and success flag `1`. |
+| `A`–`Z` Fingerprint Instructions | Dispatched to loaded semantics; reflects when nothing is loaded for the letter. | ❌ Always reflects. |
+
+### Trust boundary: what the generated runtime deliberately does not do
+
+A generated method embeds a program the developer chose at compile
+time, so its trust boundary differs from hosts that run other
+people's programs (the MCP server) or arbitrary files (the CLI step
+tooling). By design, the generated runtime has **none** of the
+Processor/MCP execution controls, and this is specification, not an
+omission to be filled in later:
+
+- **No capability gates.** `=` (system execution) and `i` / `o`
+  (file input/output) are always enabled and call `Process` / `File`
+  directly; the `y` capability flags always advertise them
+  (`0x0F`). There is no equivalent of
+  `FungeProcessorOptions.EnableSystemExecution` /
+  `EnableFileInput` / `EnableFileOutput`. Do not embed a program you
+  do not trust, and do not feed it untrusted input that can steer it
+  into `=` / `i` / `o` — use `Esolang.Funge.Processor` with gates
+  disabled, or the MCP server, for that.
+- **No resource limits.** Stack cells, funge-space cells, live
+  instruction pointers, and cells per instruction are unbounded
+  (no equivalents of the Processor `Max*` options).
+- **No step counting, step limit, or step events.** There is no
+  `MaxSteps`, no `StepEvent` / `LastStep` / `WaitingForInput`
+  observation, and no way to pause at a step boundary; the only
+  observation hook is the optional `ILogger` trace. An infinite
+  loop is a bug in your own embedded program, debugged as such;
+  `CancellationToken` only interrupts I/O awaits, not a pure
+  computation loop.
+- **No state capture or state tokens.** Execution state lives in
+  local variables and cannot be captured, serialized, or resumed;
+  generated methods neither issue nor accept the base58 state
+  tokens the CLI and MCP exchange, and fingerprint state cannot be
+  injected or dumped through a generated method. Use the CLI
+  (`dotnet-funge step`, `--state`, `--fingerprint-state`) or MCP
+  (`funge_step` / `funge_run`) for resumable execution.
+
+Known semantic differences from `Esolang.Funge.Processor` that
+follow from the generated runtime's shape:
+
+- **Space bounds are fixed at the initial program bounds.**
+  Instruction pointers wrap inside the initially embedded
+  rectangle; `p` / `i` writes outside it do not expand the
+  least-space bounds the way the Processor's space does, so
+  wrapping and `y` least-point reporting can differ for
+  self-modifying programs that grow the space.
+- **`y` flags are always `0x0F`** (concurrency, file input, file
+  output, and system execution all advertised), matching the
+  always-enabled gates above; the Processor reflects its gate
+  options in the flags. Arguments/environment reported by `y` come
+  from the generated method's parameters, or the host process when
+  no such parameter is declared.
+- **Child instruction pointer IDs are the live IP count at split
+  time** (`t`), so an ID can be reused after another IP terminates;
+  Processor IDs are unique and monotonic within an execution.
+  Per-IP fingerprint state keyed by ID can therefore collide in
+  generated code in split/terminate patterns where the Processor
+  would not.
 
 ## References
 

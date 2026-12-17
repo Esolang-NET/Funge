@@ -93,6 +93,7 @@
   <Project Path="Interpreter.Tests/Esolang.Funge.Interpreter.Tests.csproj" />
   <Project Path="Interpreter/Esolang.Funge.Interpreter.csproj" />
   <Project Path="Interpreter.Mcp.Tests/Esolang.Funge.Interpreter.Mcp.Tests.csproj" />
+  <Project Path="Interpreter.Step/Esolang.Funge.Interpreter.Step.csproj" />
   <Project Path="Interpreter.Mcp/Esolang.Funge.Interpreter.Mcp.csproj" />
   <Project Path="Parser.Tests/Esolang.Funge.Parser.Tests.csproj" />
   <Project Path="Parser/Esolang.Funge.Parser.csproj" />

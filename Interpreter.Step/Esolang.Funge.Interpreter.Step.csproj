@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>Esolang.Funge.Interpreter.Step</AssemblyName>
+    <RootNamespace>Esolang.Funge.Interpreter.Step</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fingerprints\Esolang.Funge.Fingerprints.csproj" />
+    <ProjectReference Include="..\Processor\Esolang.Funge.Processor.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="dotnet-funge" />
+    <InternalsVisibleTo Include="dotnet-funge-mcp" />
+    <InternalsVisibleTo Include="Esolang.Funge.Interpreter.Tests" />
+    <InternalsVisibleTo Include="Esolang.Funge.Interpreter.Mcp.Tests" />
+  </ItemGroup>
+</Project>

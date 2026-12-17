@@ -42,6 +42,76 @@ Standard input / output are connected to the running program (`~` / `&` for inpu
 The process exit code reflects the value passed to `q`; it is `0` if the program ends without `q`.
 If execution is cancelled before or during startup, the CLI returns `0`.
 
+Enable fingerprints individually, for example `--fingerprint-bool --fingerprint-hrti`.
+Unlike the MCP server, the CLI applies no fingerprint allowlist, no capability gates
+(`=` / `i` / `o` stay enabled), and no resource limits: it runs with the same authority
+as a plain root execution on your own machine, and `y` reports the real arguments and
+environment.
+
+### Step execution and state tokens
+
+`dotnet-funge step` executes up to a step count and reports the interpreter state,
+with the same semantics as the MCP server's `funge_step`:
+
+```bash
+dotnet-funge step --path hello.b98 --steps 100
+dotnet-funge step --source '12+.@' --steps 2 --json
+dotnet-funge step --state <stateToken> --advance-steps 100
+dotnet-funge --state <stateToken> --max-steps 100000
+```
+
+- `--steps N` is the cumulative total to reach (default 1000; `0` shows the initial
+  state). A program ending exactly at `N` reports `paused`.
+- `--input TEXT` supplies the input in full (`--input -` reads stdin to end);
+  exhausting it stops with `waiting_input` unless `--input-closed` declares it
+  complete, in which case reads past the end reflect. `--input -` does not imply
+  `--input-closed`.
+- Program output goes to stdout; the state display (status, instruction pointers,
+  stack stacks, space changes, fingerprint state, and `stateToken`) goes to stderr.
+  `--json` prints the same JSON shape as MCP `funge_step` (including `stateToken`)
+  to stdout instead.
+- `--state <token>` resumes a state token issued by `step`, a root `--max-steps`
+  run, or MCP `funge_step` / `funge_run`; the source may then be omitted.
+  `--advance-steps N` (step only) and `--max-steps N` (root only) bound the resumed
+  execution. On the root command, `--state`, `--max-steps`, `--input`,
+  `--input-closed`, `--timeout-ms`, `--max-output-bytes`, and the fingerprint-state
+  options below switch from the interactive console run to this bounded mode, which
+  prints a resumable `stateToken` to stderr on `step_limit` / `waiting_input` /
+  boundary `timeout` stops.
+- Gate handling differs by host on purpose: CLI-issued tokens carry the enabled
+  gates and resume in the CLI as-is, while the MCP server rejects tokens carrying
+  enabled gates. An MCP-issued token (gates disabled) resumed in the CLI stays
+  gate-disabled; the CLI does not silently re-enable gates.
+- Exit codes: `completed` is the `q` value, `paused` / `step_limit` /
+  `output_limit` are 0, `waiting_input` is 3, `timeout` is 124, and errors
+  (including an invalid token; `invalid_request` with `--json`) are 1. A `q` value
+  of 1, 3, or 124 collides with those codes and is reported as-is.
+- `--timeout-ms N` and `--max-output-bytes N` bound the execution (defaults:
+  none / unlimited).
+
+### Fingerprint state
+
+Stateful fingerprints (HRTI, ICAL, REFC, SUBR, TIME, TURT) exchange state with the
+host as a JSON object mapping handprint names to strings — the same
+`fingerprintState` shape as MCP `funge_run` / `funge_step`:
+
+```bash
+dotnet-funge step --source '"ITRH"4(M@' --steps 9 --fingerprint-hrti   --dump-fingerprint-state state.json
+dotnet-funge step --source '"ITRH"4(T.@' --steps 100 --fingerprint-hrti   --fingerprint-state state.json
+```
+
+`--fingerprint-state <path|->` restores state before execution (`-` reads stdin;
+it cannot be combined with `--input -`), overriding any fingerprint state inside a
+resumed token. `--dump-fingerprint-state <path|->` writes the captured state as
+JSON (`-` writes to stdout after the program output; with `step --json` the
+dictionary is already in the result). A missing key means the fingerprint has no
+state. Fingerprints holding live resources (FILE/SOCK with open handles/sockets)
+decline capture: they are omitted from the dump and reported separately as
+unavailable with the reason, never silently dropped. Values are
+fingerprint-defined strings when the fingerprint implements
+`IFingerprintStateText`; otherwise the host converts the fingerprint's integer
+state entries generically as `v1:<key>=<value>,<value>;<key>=...`.
+
 ## Funge-98 Compliance
 
 Delegates execution to `Esolang.Funge.Processor`, including Trefunge 3D directions (`h`/`l`/`m`).  
@@ -54,7 +124,7 @@ For detailed processor-level behavior, refer to the processor package documentat
 | System info (`y`) | ✅ |
 | Standard I/O (`&` `~` `,` `.`) connected to stdin / stdout | ✅ |
 | Exit code via `q` | ✅ |
-| Fingerprints (`(` `)` `A`–`Z`) | ❌ reflects (not implemented) |
+| Fingerprints (`(` `)` `A`–`Z`) | ✅ opt-in per fingerprint via `--fingerprint-<name>` switches (all 37, including `FILE`/`SOCK`) |
 | File I/O (`i` `o`) | ✅ |
 | System exec (`=`) | ✅ |
 | 3D / Trefunge (`h` `l` `m`) | ✅ |
