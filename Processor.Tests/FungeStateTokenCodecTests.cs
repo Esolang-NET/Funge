@@ -1,4 +1,9 @@
 using Esolang.Funge.Parser;
+using System.Buffers.Binary;
+using System.IO.Compression;
+using StateTokenBase58 = Esolang.Processor.StateTokenBase58;
+using StateTokenFormat = Esolang.Processor.StateTokenFormat;
+using StateTokenPayloadWriter = Esolang.Processor.StateTokenPayloadWriter;
 
 namespace Esolang.Funge.Processor.Tests;
 
@@ -30,6 +35,47 @@ public class FungeStateTokenCodecTests
             SpaceMax: new FungeVector(0, 0, 0),
             FingerprintStates: []);
 
+
+    // Crafts a token envelope around a raw payload with the shared
+    // primitives, so tests can produce headers/payloads the encoder
+    // itself would never issue (foreign language, future version,
+    // bad flags, oversized or structurally invalid payloads). The
+    // CRC is always valid, matching a genuine token of that shape.
+    static string CraftToken(
+        byte[] payload,
+        bool includeSource = true,
+        byte version = 1,
+        byte languageTag = 3,
+        byte? flagsOverride = null,
+        bool compress = false,
+        bool brotli = false)
+    {
+        var body = payload;
+        var method = 0;
+        if (compress)
+        {
+            using var stream = new MemoryStream();
+            using (Stream compressor = brotli
+                ? new BrotliStream(stream, CompressionLevel.Optimal, leaveOpen: true)
+                : new DeflateStream(stream, CompressionLevel.Optimal, leaveOpen: true))
+                compressor.Write(payload);
+            body = stream.ToArray();
+            method = brotli ? 2 : 1;
+        }
+        var flags = flagsOverride ?? (byte)(method | (includeSource ? 0b100 : 0));
+        var bytes = new byte[5 + body.Length + 4];
+        bytes[0] = (byte)'E';
+        bytes[1] = (byte)'S';
+        bytes[2] = version;
+        bytes[3] = languageTag;
+        bytes[4] = flags;
+        body.CopyTo(bytes, 5);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            bytes.AsSpan(5 + body.Length),
+            StateTokenFormat.Crc32(bytes.AsSpan(0, 5 + body.Length)));
+        return StateTokenBase58.Encode(bytes);
+    }
+
     [Test]
     [Timeout(Constant.Timeout)]
     public async Task Codec_OtherLanguageAndVersion_RejectedDistinctly(CancellationToken CancellationToken)
@@ -41,32 +87,48 @@ public class FungeStateTokenCodecTests
         var (decoded, _) = FungeStateTokenCodec.Decode(payloadToken, default);
         await Assert.That(decoded.Source).IsEqualTo("@");
 
-        // Re-encode the same payload with foreign header fields by
-        // round-tripping through a raw payload: use EncodeRawPayload
-        // with a minimal payload (the header checks fire first).
-        var brainfuck = FungeStateTokenCodec.EncodeRawPayload(
-            [0], includeSource: true, default, languageTag: 1);
+        // Craft tokens with foreign header fields around a minimal
+        // payload (the header checks fire first).
+        var brainfuck = CraftToken([0], languageTag: 1);
         var ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(brainfuck!, default));
+            () => FungeStateTokenCodec.Decode(brainfuck, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.LanguageMismatch);
 
-        var future = FungeStateTokenCodec.EncodeRawPayload(
-            [0], includeSource: true, default, version: 2);
+        var future = CraftToken([0], version: 2);
         ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(future!, default));
+            () => FungeStateTokenCodec.Decode(future, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.VersionMismatch);
 
-        var badFlags = FungeStateTokenCodec.EncodeRawPayload(
-            [0], includeSource: true, default, flagsOverride: 0b1000);
+        var badFlags = CraftToken([0], flagsOverride: 0b1000);
         ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(badFlags!, default));
+            () => FungeStateTokenCodec.Decode(badFlags, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
 
-        var badMethod = FungeStateTokenCodec.EncodeRawPayload(
-            [0], includeSource: true, default, flagsOverride: 0b011);
+        var badMethod = CraftToken([0], flagsOverride: 0b011);
         ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(badMethod!, default));
+            () => FungeStateTokenCodec.Decode(badMethod, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
+
+        // An undefined language tag with a valid CRC is a language
+        // mismatch, not malformed (shared envelope semantics).
+        var unknown = CraftToken([0], languageTag: 9);
+        ex = Assert.Throws<FungeStateTokenException>(
+            () => FungeStateTokenCodec.Decode(unknown, default));
+        await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.LanguageMismatch);
+
+        // A corrupted token fails the CRC before the header is read,
+        // so it is malformed even though the header bytes changed;
+        // the same holds for a future-version token whose CRC does
+        // not verify (only a genuine v2 token, valid CRC, reports
+        // VersionMismatch above).
+        foreach (var original in new[] { payloadToken, future })
+        {
+            var corrupted = original[..5]
+                + (original[5] == '2' ? '3' : '2') + original[6..];
+            ex = Assert.Throws<FungeStateTokenException>(
+                () => FungeStateTokenCodec.Decode(corrupted, default));
+            await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
+        }
     }
 
     [Test]
@@ -82,34 +144,37 @@ public class FungeStateTokenCodecTests
         // A payload that decompresses past 16 MB is rejected even
         // though the token itself is small (highly compressible).
         var huge = new byte[FungeStateTokenCodec.MaxPayloadLength + 1];
-        var token = FungeStateTokenCodec.EncodeRawPayload(huge, true, default);
+        var token = CraftToken(huge, compress: true, brotli: true);
         ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(token!, default));
+            () => FungeStateTokenCodec.Decode(token, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.LimitExceeded);
     }
 
     [Test]
     [Timeout(Constant.Timeout)]
-    public async Task Codec_Base58AndCrc_KnownVectors(CancellationToken CancellationToken)
+    public async Task Codec_EnvelopeStructure(CancellationToken CancellationToken)
     {
         CancellationToken.ThrowIfCancellationRequested();
-        // CRC32 IEEE check value.
-        await Assert.That(FungeStateTokenCodec.Crc32("123456789"u8))
-            .IsEqualTo(0xCBF43926u);
+        // The envelope is the shared format: magic 'ES', version 1,
+        // Funge language tag 3, flags (compression + source-embedded),
+        // then the compressed payload and a little-endian CRC32,
+        // base58-encoded.
+        var data = new FungeStateTokenData(
+            "@", null, [], 0, 0, false, FungeStateTokenGates.None, InitialExecutionState());
+        var token = FungeStateTokenCodec.Encode(data, true, default)!;
+        await Assert.That(StateTokenBase58.TryDecode(token, out var bytes, CancellationToken)).IsTrue();
+        await Assert.That(bytes[0]).IsEqualTo((byte)'E');
+        await Assert.That(bytes[1]).IsEqualTo((byte)'S');
+        await Assert.That(bytes[2]).IsEqualTo((byte)1);
+        await Assert.That(bytes[3]).IsEqualTo((byte)3);
+        await Assert.That(bytes[4] & 0b100).IsEqualTo(0b100);
+        var storedCrc = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(bytes.Length - 4));
+        await Assert.That(storedCrc)
+            .IsEqualTo(StateTokenFormat.Crc32(bytes.AsSpan(0, bytes.Length - 4)));
 
-        // Leading zero bytes round-trip as leading '1's.
-        var bytes = new byte[] { 0, 0, 1, 2, 3, 250 };
-        var encoded = FungeStateTokenCodec.Base58Encode(bytes, default);
-        await Assert.That(encoded.StartsWith("11")).IsTrue();
-        await Assert.That(FungeStateTokenCodec.Base58Decode(encoded, default))
-            .IsEquivalentTo(bytes);
-        await Assert.That(FungeStateTokenCodec.Base58Encode([0, 0], default))
-            .IsEqualTo("11");
-        await Assert.That(FungeStateTokenCodec.Base58Decode("111", default))
-            .IsEquivalentTo(new byte[] { 0, 0, 0 });
-
+        // Not base58, and base58 that is not an envelope, are malformed.
         var ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Base58Decode("0", default));
+            () => FungeStateTokenCodec.Decode("0", default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
         ex = Assert.Throws<FungeStateTokenException>(
             () => FungeStateTokenCodec.Decode("111111111", default));
@@ -118,33 +183,91 @@ public class FungeStateTokenCodecTests
 
     [Test]
     [Timeout(Constant.Timeout)]
+    public async Task Codec_PreSharedBaseTokens_StillDecode(CancellationToken CancellationToken)
+    {
+        CancellationToken.ThrowIfCancellationRequested();
+        // Golden tokens issued by the per-repository codec before the
+        // envelope/payload primitives moved to the shared base in
+        // Esolang.Processor.Abstractions 4.0.0-alpha.3. Format
+        // version 1 must keep decoding them: a Deflate source-embedded
+        // token, a Deflate hash-only token, and a Brotli
+        // source-embedded token.
+        var (small, smallIncludes) = FungeStateTokenCodec.Decode(
+            "iMbLPw8fmY9DtdBZ1C7ofFveatxmiWZcgB3kcM", default);
+        await Assert.That(smallIncludes).IsTrue();
+        await Assert.That(small.Source).IsEqualTo("@");
+        await Assert.That(small.Steps).IsEqualTo(0);
+
+        var (hash, hashIncludes) = FungeStateTokenCodec.Decode(
+            "rYQ6LHitmUDCzuzVumhBmSCzqA5xKVWhYcAFrofvTa89pvkG7B41MBbatUCwrYXJqSK8",
+            default);
+        await Assert.That(hashIncludes).IsFalse();
+        await Assert.That(hash.SourceHash)
+            .IsEquivalentTo(FungeStateTokenCodec.SourceHash("12+.@"));
+        await Assert.That(hash.Fingerprints).IsEquivalentTo(["SUBR"]);
+        await Assert.That(hash.Steps).IsEqualTo(42);
+        await Assert.That(hash.InputConsumed).IsEqualTo(3);
+        await Assert.That(hash.InputClosed).IsTrue();
+
+        var (repetitive, repetitiveIncludes) = FungeStateTokenCodec.Decode(
+            "4mfavYAw99zW4c9ifU2arZL1QcDCpVK86xF8FHfNUytbBEDLyLVFizgP176qZU2pfMJgFP",
+            default);
+        await Assert.That(repetitiveIncludes).IsTrue();
+        await Assert.That(repetitive.Source).IsEqualTo(new string('>', 100_000) + "@");
+        await Assert.That(repetitive.Steps).IsEqualTo(7);
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
     public async Task Codec_CompressionSelection(CancellationToken CancellationToken)
     {
         CancellationToken.ThrowIfCancellationRequested();
-        var repetitive = new byte[100_000];
-        Array.Fill(repetitive, (byte)'a');
-        var (brotliMethod, brotli) = FungeStateTokenCodec.Compress(repetitive);
-        await Assert.That(brotliMethod).IsEqualTo(2);
-        await Assert.That(FungeStateTokenCodec.Decompress(brotliMethod, brotli, CancellationToken))
-            .IsEquivalentTo(repetitive);
+        // The shared envelope keeps the smallest of uncompressed /
+        // Deflate / Brotli; a large repetitive source selects Brotli
+        // (method 2), and every shape round-trips.
+        int Method(string token)
+        {
+            StateTokenBase58.TryDecode(token, out var bytes, CancellationToken);
+            return bytes[4] & 0b11;
+        }
 
-        var small = "hello hello hello"u8.ToArray();
-        var (deflateMethod, deflated) = FungeStateTokenCodec.Compress(small);
-        await Assert.That(deflateMethod).IsEqualTo(1);
-        await Assert.That(FungeStateTokenCodec.Decompress(deflateMethod, deflated, CancellationToken))
-            .IsEquivalentTo(small);
+        var repetitive = new FungeStateTokenData(
+            new string('>', 100_000) + "@", null, [], 0, 0, false,
+            FungeStateTokenGates.None, InitialExecutionState());
+        var repetitiveToken = FungeStateTokenCodec.Encode(repetitive, true, CancellationToken)!;
+        await Assert.That(Method(repetitiveToken)).IsEqualTo(2);
+        await Assert.That(FungeStateTokenCodec.Decode(repetitiveToken, CancellationToken)
+            .Data.Source).IsEqualTo(repetitive.Source);
 
-        var random = new byte[10_000];
-        new Random(7).NextBytes(random);
-        var (noneMethod, stored) = FungeStateTokenCodec.Compress(random);
-        await Assert.That(noneMethod).IsEqualTo(0);
-        await Assert.That(FungeStateTokenCodec.Decompress(noneMethod, stored, CancellationToken))
-            .IsEquivalentTo(random);
+        // A small payload selects Deflate (method 1): Brotli's frame
+        // overhead loses at this size.
+        var small = new FungeStateTokenData(
+            "hello hello hello @", null, [], 0, 0, false,
+            FungeStateTokenGates.None, InitialExecutionState());
+        var smallToken = FungeStateTokenCodec.Encode(small, true, CancellationToken)!;
+        await Assert.That(Method(smallToken)).IsEqualTo(1);
+        await Assert.That(FungeStateTokenCodec.Decode(smallToken, CancellationToken)
+            .Data.Source).IsEqualTo(small.Source);
 
-        // Corrupt compressed data is malformed, not a crash.
-        var ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decompress(1, [0xFF, 0xFF, 0xFF], CancellationToken));
-        await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
+        // An uncompressed (method 0) token decodes too; the encoder
+        // only picks it when neither compressor shrinks the payload,
+        // which the shared base's own tests cover.
+        var uncompressed = CraftToken(
+            FungeStateTokenCodec.WritePayload(small, includeSource: true),
+            flagsOverride: 0b100);
+        await Assert.That(Method(uncompressed)).IsEqualTo(0);
+        await Assert.That(FungeStateTokenCodec.Decode(uncompressed, CancellationToken)
+            .Data.Source).IsEqualTo(small.Source);
+
+        // Corrupt compressed data is malformed, not a crash, for both
+        // Deflate (method 1) and Brotli (method 2) flags.
+        foreach (var flags in new byte[] { 0b101, 0b110 })
+        {
+            var corrupt = CraftToken([0xFF, 0xFF, 0xFF], flagsOverride: flags);
+            var ex = Assert.Throws<FungeStateTokenException>(
+                () => FungeStateTokenCodec.Decode(corrupt, default));
+            await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
+        }
     }
 
     [Test]
@@ -157,34 +280,30 @@ public class FungeStateTokenCodecTests
         var payload = FungeStateTokenCodec.WritePayload(data, includeSource: true);
 
         // Trailing bytes are rejected.
-        var trailing = FungeStateTokenCodec.EncodeRawPayload(
-            [.. payload, 0], includeSource: true, default);
+        var trailing = CraftToken([.. payload, 0]);
         var ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(trailing!, default));
+            () => FungeStateTokenCodec.Decode(trailing, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
 
         // Overlong varint for the source length (1 as 0x81 0x00).
-        var overlong = FungeStateTokenCodec.EncodeRawPayload(
-            [0x81, 0x00, .. payload[1..]], includeSource: true, default);
+        var overlong = CraftToken([0x81, 0x00, .. payload[1..]]);
         ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(overlong!, default));
+            () => FungeStateTokenCodec.Decode(overlong, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
 
         // Fingerprint count over the cap is a limit error.
-        var writer = new FungeStateTokenCodec.PayloadWriter();
+        var writer = new StateTokenPayloadWriter();
         writer.WriteString("@");
-        writer.WriteCount(100);
-        var tooMany = FungeStateTokenCodec.EncodeRawPayload(
-            writer.ToArray(), includeSource: true, default);
+        writer.WriteUnsigned((ulong)100);
+        var tooMany = CraftToken(writer.ToArray());
         ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(tooMany!, default));
+            () => FungeStateTokenCodec.Decode(tooMany, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.LimitExceeded);
 
         // Invalid UTF-8 in the source string.
-        var badUtf8 = FungeStateTokenCodec.EncodeRawPayload(
-            [1, 0xFF], includeSource: true, default);
+        var badUtf8 = CraftToken([1, 0xFF]);
         ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(badUtf8!, default));
+            () => FungeStateTokenCodec.Decode(badUtf8, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
     }
 
@@ -208,25 +327,21 @@ public class FungeStateTokenCodecTests
     {
         CancellationToken.ThrowIfCancellationRequested();
         // Varint truncated at the end of the payload.
-        var truncatedVarint = FungeStateTokenCodec.EncodeRawPayload(
-            [0x80], includeSource: true, default);
+        var truncatedVarint = CraftToken([0x80]);
         var truncatedEx = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(truncatedVarint!, default));
+            () => FungeStateTokenCodec.Decode(truncatedVarint, default));
         await Assert.That(truncatedEx.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
 
         // Hash-only payload truncated inside the hash.
-        var truncatedHash = FungeStateTokenCodec.EncodeRawPayload(
-            [1, 2], includeSource: false, default);
+        var truncatedHash = CraftToken([1, 2], includeSource: false);
         var ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(truncatedHash!, default));
+            () => FungeStateTokenCodec.Decode(truncatedHash, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
 
         // Varint overflow past 64 bits.
-        var overflow = FungeStateTokenCodec.EncodeRawPayload(
-            [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F],
-            includeSource: true, default);
+        var overflow = CraftToken([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]);
         ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(overflow!, default));
+            () => FungeStateTokenCodec.Decode(overflow, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.Malformed);
 
         // Steps past the accepted range is a limit error; negative is
@@ -237,22 +352,15 @@ public class FungeStateTokenCodecTests
             (-1L, FungeStateTokenErrorKind.Malformed),
         })
         {
-            var writer = new FungeStateTokenCodec.PayloadWriter();
+            var writer = new StateTokenPayloadWriter();
             writer.WriteString("@");
-            writer.WriteCount(0);
+            writer.WriteUnsigned((ulong)0);
             writer.WriteSigned(steps);
-            var token = FungeStateTokenCodec.EncodeRawPayload(
-                writer.ToArray(), includeSource: true, default);
+            var token = CraftToken(writer.ToArray());
             ex = Assert.Throws<FungeStateTokenException>(
-                () => FungeStateTokenCodec.Decode(token!, default));
+                () => FungeStateTokenCodec.Decode(token, default));
             await Assert.That(ex.Kind).IsEqualTo(kind);
         }
-
-        // Uncompressed payload past the decompressed cap.
-        ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decompress(
-                0, new byte[FungeStateTokenCodec.MaxPayloadLength + 1], CancellationToken));
-        await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.LimitExceeded);
     }
 
     [Test]
@@ -328,38 +436,37 @@ public class FungeStateTokenCodecTests
     {
         CancellationToken.ThrowIfCancellationRequested();
 
-        static string Token(Action<FungeStateTokenCodec.PayloadWriter> write,
+        static string Token(Action<StateTokenPayloadWriter> write,
             bool includeSource = true)
         {
-            var writer = new FungeStateTokenCodec.PayloadWriter();
+            var writer = new StateTokenPayloadWriter();
             write(writer);
-            return FungeStateTokenCodec.EncodeRawPayload(
-                writer.ToArray(), includeSource, default)!;
+            return CraftToken(writer.ToArray(), includeSource, compress: true);
         }
 
-        static void WriteHeader(FungeStateTokenCodec.PayloadWriter writer)
+        static void WriteHeader(StateTokenPayloadWriter writer)
         {
             writer.WriteString("@");
-            writer.WriteCount(0); // fingerprints
+            writer.WriteUnsigned((ulong)0); // fingerprints
             writer.WriteSigned(0); // steps
             writer.WriteSigned(0); // inputConsumed
-            writer.WriteBool(false); // inputClosed
+            writer.WriteUnsigned(0); // inputClosed
             writer.WriteUnsigned(0); // gates
             writer.WriteSigned(1); // next IP id
-            writer.WriteBool(false); // quit
+            writer.WriteUnsigned(0); // quit
             writer.WriteSigned(0); // exit code
             writer.WriteUnsigned(1); // random seed
             writer.WriteSigned(0); // random draws
-            writer.WriteBool(true); // has bounds
+            writer.WriteUnsigned(1); // has bounds
             for (var i = 0; i < 6; i++)
                 writer.WriteSigned(0); // space min/max
-            writer.WriteCount(0); // space changes
+            writer.WriteUnsigned((ulong)0); // space changes
         }
 
-        static void WriteIpPrefix(FungeStateTokenCodec.PayloadWriter writer)
+        static void WriteIpPrefix(StateTokenPayloadWriter writer)
         {
             WriteHeader(writer);
-            writer.WriteCount(1); // IPs
+            writer.WriteUnsigned((ulong)1); // IPs
             writer.WriteSigned(0); // id
             for (var i = 0; i < 9; i++)
                 writer.WriteSigned(0); // position/delta/offset
@@ -379,29 +486,29 @@ public class FungeStateTokenCodecTests
         await Expect(Token(w =>
         {
             w.WriteString("@");
-            w.WriteCount(1);
+            w.WriteUnsigned((ulong)1);
             w.WriteString(new string('A', 65));
         }), FungeStateTokenErrorKind.LimitExceeded);
         // Count past the remaining payload.
         await Expect(Token(w =>
         {
             w.WriteString("@");
-            w.WriteCount(10);
+            w.WriteUnsigned((ulong)10);
         }), FungeStateTokenErrorKind.Malformed);
         // String length past the remaining payload.
         await Expect(Token(w =>
         {
             w.WriteUnsigned(10);
-            w.WriteBytes([65]);
+            w.WriteRawBytes([65]);
         }), FungeStateTokenErrorKind.Malformed);
         // Int32 field out of range (next IP id).
         await Expect(Token(w =>
         {
             w.WriteString("@");
-            w.WriteCount(0);
+            w.WriteUnsigned((ulong)0);
             w.WriteSigned(0);
             w.WriteSigned(0);
-            w.WriteBool(false);
+            w.WriteUnsigned(0);
             w.WriteUnsigned(0);
             w.WriteSigned(long.MaxValue);
         }), FungeStateTokenErrorKind.Malformed);
@@ -409,10 +516,10 @@ public class FungeStateTokenCodecTests
         await Expect(Token(w =>
         {
             w.WriteString("@");
-            w.WriteCount(0);
+            w.WriteUnsigned((ulong)0);
             w.WriteSigned(0);
             w.WriteSigned(0);
-            w.WriteBool(false);
+            w.WriteUnsigned(0);
             w.WriteUnsigned(0);
             w.WriteSigned(1);
             w.WriteUnsigned(2);
@@ -421,13 +528,13 @@ public class FungeStateTokenCodecTests
         await Expect(Token(w =>
         {
             w.WriteString("@");
-            w.WriteCount(0);
+            w.WriteUnsigned((ulong)0);
             w.WriteSigned(0);
             w.WriteSigned(0);
-            w.WriteBool(false);
+            w.WriteUnsigned(0);
             w.WriteUnsigned(0);
             w.WriteSigned(1);
-            w.WriteBool(false);
+            w.WriteUnsigned(0);
             w.WriteSigned(0);
             w.WriteUnsigned((ulong)uint.MaxValue + 1);
         }), FungeStateTokenErrorKind.Malformed);
@@ -442,9 +549,9 @@ public class FungeStateTokenCodecTests
         {
             WriteIpPrefix(w);
             w.WriteUnsigned(0); // modes
-            w.WriteCount(1); // stacks
-            w.WriteCount(0); // cells
-            w.WriteCount(1); // semantics
+            w.WriteUnsigned((ulong)1); // stacks
+            w.WriteUnsigned((ulong)0); // cells
+            w.WriteUnsigned((ulong)1); // semantics
             w.WriteUnsigned('a');
         }), FungeStateTokenErrorKind.Malformed);
         // Cumulative stack cells past the cap across two stacks.
@@ -452,76 +559,76 @@ public class FungeStateTokenCodecTests
         {
             WriteIpPrefix(w);
             w.WriteUnsigned(0);
-            w.WriteCount(2);
-            w.WriteCount(600_000);
-            w.WriteBytes(new byte[600_000]);
-            w.WriteCount(600_000);
-            w.WriteBytes(new byte[600_000]);
+            w.WriteUnsigned((ulong)2);
+            w.WriteUnsigned((ulong)600_000);
+            w.WriteRawBytes(new byte[600_000]);
+            w.WriteUnsigned((ulong)600_000);
+            w.WriteRawBytes(new byte[600_000]);
         }), FungeStateTokenErrorKind.LimitExceeded);
         // Cumulative semantics depth past the cap.
         await Expect(Token(w =>
         {
             WriteIpPrefix(w);
             w.WriteUnsigned(0);
-            w.WriteCount(1);
-            w.WriteCount(600_000);
-            w.WriteBytes(new byte[600_000]);
-            w.WriteCount(1);
+            w.WriteUnsigned((ulong)1);
+            w.WriteUnsigned((ulong)600_000);
+            w.WriteRawBytes(new byte[600_000]);
+            w.WriteUnsigned((ulong)1);
             w.WriteUnsigned('A');
-            w.WriteCount(600_000);
-            w.WriteBytes(new byte[600_000]);
+            w.WriteUnsigned((ulong)600_000);
+            w.WriteRawBytes(new byte[600_000]);
         }), FungeStateTokenErrorKind.LimitExceeded);
         // Fingerprint state values past the cap across entries.
         await Expect(Token(w =>
         {
             WriteHeader(w);
-            w.WriteCount(0); // IPs
-            w.WriteCount(1); // fingerprint states
+            w.WriteUnsigned((ulong)0); // IPs
+            w.WriteUnsigned((ulong)1); // fingerprint states
             w.WriteSigned(1); // handprint
-            w.WriteCount(2); // entries
+            w.WriteUnsigned((ulong)2); // entries
             w.WriteSigned(0);
-            w.WriteCount(2_000_000);
-            w.WriteBytes(new byte[2_000_000]);
+            w.WriteUnsigned((ulong)2_000_000);
+            w.WriteRawBytes(new byte[2_000_000]);
             w.WriteSigned(1);
-            w.WriteCount(2_000_000);
-            w.WriteBytes(new byte[2_000_000]);
+            w.WriteUnsigned((ulong)2_000_000);
+            w.WriteRawBytes(new byte[2_000_000]);
         }), FungeStateTokenErrorKind.LimitExceeded);
         // Semantics containers past the cumulative container cap.
         await Expect(Token(w =>
         {
             WriteIpPrefix(w);
             w.WriteUnsigned(0); // modes
-            w.WriteCount(999_999); // stacks
-            w.WriteBytes(new byte[999_999]); // empty stacks
-            w.WriteCount(2); // semantics: containers pass the cap
-            w.WriteBytes(new byte[10]);
+            w.WriteUnsigned((ulong)999_999); // stacks
+            w.WriteRawBytes(new byte[999_999]); // empty stacks
+            w.WriteUnsigned((ulong)2); // semantics: containers pass the cap
+            w.WriteRawBytes(new byte[10]);
         }), FungeStateTokenErrorKind.LimitExceeded);
         // Fingerprint state entries past the cumulative entry cap
         // across two states.
         await Expect(Token(w =>
         {
             WriteHeader(w);
-            w.WriteCount(0); // IPs
-            w.WriteCount(2); // fingerprint states
+            w.WriteUnsigned((ulong)0); // IPs
+            w.WriteUnsigned((ulong)2); // fingerprint states
             w.WriteSigned(1); // handprint
-            w.WriteCount(600_000); // entries
+            w.WriteUnsigned((ulong)600_000); // entries
             for (var i = 0; i < 600_000; i++)
             {
                 w.WriteSigned(0); // key
-                w.WriteCount(0); // values
+                w.WriteUnsigned((ulong)0); // values
             }
             w.WriteSigned(2); // handprint
-            w.WriteCount(600_000); // entries: cumulative pass the cap
-            w.WriteBytes(new byte[600_000]);
+            w.WriteUnsigned((ulong)600_000); // entries: cumulative pass the cap
+            w.WriteRawBytes(new byte[600_000]);
         }), FungeStateTokenErrorKind.LimitExceeded);
         // Gates bitfield past the three known gates.
         await Expect(Token(w =>
         {
             w.WriteString("@");
-            w.WriteCount(0);
+            w.WriteUnsigned((ulong)0);
             w.WriteSigned(0);
             w.WriteSigned(0);
-            w.WriteBool(false);
+            w.WriteUnsigned(0);
             w.WriteUnsigned(8);
         }), FungeStateTokenErrorKind.Malformed);
     }
@@ -534,37 +641,36 @@ public class FungeStateTokenCodecTests
         // Empty stacks cost one cell each against the cumulative cap,
         // so a compressible payload cannot amplify into millions of
         // empty stack objects.
-        var writer = new FungeStateTokenCodec.PayloadWriter();
+        var writer = new StateTokenPayloadWriter();
         writer.WriteString("@");
-        writer.WriteCount(0);
+        writer.WriteUnsigned((ulong)0);
         writer.WriteSigned(0);
         writer.WriteSigned(0);
-        writer.WriteBool(false); // inputClosed
+        writer.WriteUnsigned(0); // inputClosed
         writer.WriteUnsigned(0); // gates
         writer.WriteSigned(2);
-        writer.WriteBool(false);
+        writer.WriteUnsigned(0);
         writer.WriteSigned(0);
         writer.WriteUnsigned(1);
         writer.WriteSigned(0);
-        writer.WriteBool(true);
+        writer.WriteUnsigned(1);
         for (var i = 0; i < 6; i++)
             writer.WriteSigned(0);
-        writer.WriteCount(0);
-        writer.WriteCount(2);
+        writer.WriteUnsigned((ulong)0);
+        writer.WriteUnsigned((ulong)2);
         for (var ip = 0; ip < 2; ip++)
         {
             writer.WriteSigned(ip);
             for (var i = 0; i < 9; i++)
                 writer.WriteSigned(0);
             writer.WriteUnsigned(0);
-            writer.WriteCount(600_000);
-            writer.WriteBytes(new byte[600_000]);
-            writer.WriteCount(0); // semantics
+            writer.WriteUnsigned((ulong)600_000);
+            writer.WriteRawBytes(new byte[600_000]);
+            writer.WriteUnsigned((ulong)0); // semantics
         }
-        var token = FungeStateTokenCodec.EncodeRawPayload(
-            writer.ToArray(), includeSource: true, default);
+        var token = CraftToken(writer.ToArray(), compress: true);
         var ex = Assert.Throws<FungeStateTokenException>(
-            () => FungeStateTokenCodec.Decode(token!, default));
+            () => FungeStateTokenCodec.Decode(token, default));
         await Assert.That(ex.Kind).IsEqualTo(FungeStateTokenErrorKind.LimitExceeded);
 
         // A payload past the decompressed cap is never issued, even
