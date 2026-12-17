@@ -1032,7 +1032,6 @@ public static class FungeMcpTools
         var inputIndex = 0;
         FungeContext? context = null;
         FungeProcessor? processor = null;
-        var restoreCompleted = resume is null;
         var executionStarted = false;
         try
         {
@@ -1049,7 +1048,6 @@ public static class FungeMcpTools
                 try
                 {
                     processor.RestoreExecutionState(resume.ExecutionState, token);
-                    restoreCompleted = true;
                 }
                 catch (Exception ex) when (ex is ArgumentException
                     or FungeResourceLimitException)
@@ -1135,8 +1133,6 @@ public static class FungeMcpTools
             status = "timeout";
             exitCode = null;
             error = $"Execution timed out after {timeoutMs} ms.";
-            if (processor is not null && restoreCompleted)
-                (stateToken, stateTokenUnavailableReason) = IssueToken();
             if (stateToken is null)
                 stateTokenUnavailableReason ??=
                     "No resumable state was captured before the timeout.";
@@ -1253,7 +1249,6 @@ public static class FungeMcpTools
 
         FungeContext? context = null;
         FungeProcessor? processor = null;
-        var restoreCompleted = resume is null;
         var executionStarted = false;
         try
         {
@@ -1267,7 +1262,6 @@ public static class FungeMcpTools
                 try
                 {
                     processor.RestoreExecutionState(resume.ExecutionState, token);
-                    restoreCompleted = true;
                 }
                 catch (Exception ex) when (ex is ArgumentException
                     or FungeResourceLimitException)
@@ -1453,8 +1447,6 @@ public static class FungeMcpTools
             status = "timeout";
             exitCode = null;
             error = $"Execution timed out after {timeoutMs} ms.";
-            if (processor is not null && restoreCompleted)
-                (stateToken, stateTokenUnavailableReason) = IssueStateToken();
             if (stateToken is null)
                 stateTokenUnavailableReason ??=
                     "No resumable state was captured before the timeout.";

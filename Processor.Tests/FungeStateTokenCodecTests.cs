@@ -486,6 +486,34 @@ public class FungeStateTokenCodecTests
             w.WriteCount(2_000_000);
             w.WriteBytes(new byte[2_000_000]);
         }), FungeStateTokenErrorKind.LimitExceeded);
+        // Semantics containers past the cumulative container cap.
+        await Expect(Token(w =>
+        {
+            WriteIpPrefix(w);
+            w.WriteUnsigned(0); // modes
+            w.WriteCount(999_999); // stacks
+            w.WriteBytes(new byte[999_999]); // empty stacks
+            w.WriteCount(2); // semantics: containers pass the cap
+            w.WriteBytes(new byte[10]);
+        }), FungeStateTokenErrorKind.LimitExceeded);
+        // Fingerprint state entries past the cumulative entry cap
+        // across two states.
+        await Expect(Token(w =>
+        {
+            WriteHeader(w);
+            w.WriteCount(0); // IPs
+            w.WriteCount(2); // fingerprint states
+            w.WriteSigned(1); // handprint
+            w.WriteCount(600_000); // entries
+            for (var i = 0; i < 600_000; i++)
+            {
+                w.WriteSigned(0); // key
+                w.WriteCount(0); // values
+            }
+            w.WriteSigned(2); // handprint
+            w.WriteCount(600_000); // entries: cumulative pass the cap
+            w.WriteBytes(new byte[600_000]);
+        }), FungeStateTokenErrorKind.LimitExceeded);
         // Gates bitfield past the three known gates.
         await Expect(Token(w =>
         {

@@ -485,6 +485,22 @@ public class FungeExecutionStateTests
             .IsEqualTo(direct.Output.ToString());
     }
 
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Capture_PauseWithNextInstructionPointer_RotatesToIt(CancellationToken CancellationToken)
+    {
+        CancellationToken.ThrowIfCancellationRequested();
+        // After t and the parent's next step, the child executes
+        // next: the captured order starts with the child.
+        var paused = await RunPaused(CancellationToken, "t1.@", pauseAfterSteps: 2);
+        await Assert.That(paused.Captured).IsNotNull();
+        await Assert.That(paused.Captured!.InstructionPointers[0].Id).IsEqualTo(1);
+        var resumed = await RunToEnd(CancellationToken, "t1.@", resume: paused.Captured);
+        var direct = await RunToEnd(CancellationToken, "t1.@");
+        await Assert.That(resumed.Output.ToString()).IsEqualTo(direct.Output.ToString());
+    }
+
     [Test]
     [Timeout(Constant.Timeout)]
     public async Task Restore_StackCellCapCountsCellsNotContainers(CancellationToken CancellationToken)
