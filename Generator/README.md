@@ -53,12 +53,17 @@ Add `.b98` files to your project using the `FungeSource` item group:
 </ItemGroup>
 ```
 
-Then declare partial methods:
+Then call the generated methods from top-level statements and declare the
+partial methods on a `static partial class Program`, which merges with the
+compiler-generated partial `Program` class that hosts the top-level
+statements:
 
 ```csharp
 using Esolang.Funge;
 
-partial class MyPrograms
+Console.WriteLine(Program.HelloWorld());
+
+static partial class Program
 {
     // Returns the program output as a string
     [GenerateFungeMethod("Programs/hello.b98")]
@@ -92,8 +97,15 @@ partial class MyPrograms
 Funge-98 code can be embedded directly as a string literal using `InlineSource`—no `.b98` file needed:
 
 ```csharp
-[GenerateFungeMethod(InlineSource = "64+\"!dlroW ,olleH\">:#,_@")]
-public static partial string HelloWorldInline();
+using Esolang.Funge;
+
+Console.WriteLine(Program.HelloWorldInline());
+
+static partial class Program
+{
+    [GenerateFungeMethod(InlineSource = "64+\"!dlroW ,olleH\">:#,_@")]
+    public static partial string HelloWorldInline();
+}
 ```
 
 ## 3D (Trefunge) support

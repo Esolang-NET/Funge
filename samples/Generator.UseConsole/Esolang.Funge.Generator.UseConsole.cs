@@ -2,27 +2,27 @@ using Esolang.Funge;
 using System.Text;
 
 // string return (file-based)
-Console.WriteLine($"{nameof(FungeSample.HelloWorld)}: {FungeSample.HelloWorld()}");
+Console.WriteLine($"{nameof(Program.HelloWorld)}: {Program.HelloWorld()}");
 
 // Task<string> return (file-based)
-Console.WriteLine($"{nameof(FungeSample.HelloWorldAsync)}: {await FungeSample.HelloWorldAsync()}");
+Console.WriteLine($"{nameof(Program.HelloWorldAsync)}: {await Program.HelloWorldAsync()}");
 
 // void with TextWriter output (file-based)
 using var textWriter = new StringWriter();
-FungeSample.HelloWorldWriter(textWriter);
-Console.WriteLine($"{nameof(FungeSample.HelloWorldWriter)}: {textWriter}");
+Program.HelloWorldWriter(textWriter);
+Console.WriteLine($"{nameof(Program.HelloWorldWriter)}: {textWriter}");
 
 // IEnumerable<byte> (file-based)
-Console.WriteLine($"{nameof(FungeSample.HelloWorldBytes)}: {Encoding.UTF8.GetString([.. FungeSample.HelloWorldBytes()])}");
+Console.WriteLine($"{nameof(Program.HelloWorldBytes)}: {Encoding.UTF8.GetString([.. Program.HelloWorldBytes()])}");
 
 // IAsyncEnumerable<byte> (file-based)
-Console.WriteLine($"{nameof(FungeSample.HelloWorldBytesAsync)}: {Encoding.UTF8.GetString(await ToByteArrayAsync(FungeSample.HelloWorldBytesAsync()))}");
+Console.WriteLine($"{nameof(Program.HelloWorldBytesAsync)}: {Encoding.UTF8.GetString(await ToByteArrayAsync(Program.HelloWorldBytesAsync()))}");
 
 // Inline source — same "Hello, World!" program embedded as a string literal
-Console.WriteLine($"{nameof(FungeSample.HelloWorldInline)}: {FungeSample.HelloWorldInline()}");
+Console.WriteLine($"{nameof(Program.HelloWorldInline)}: {Program.HelloWorldInline()}");
 
 // 3D (Trefunge) — layer Z=0 uses 'l' to jump into layer Z=1 where Hello World runs
-Console.WriteLine($"{nameof(FungeSample.HelloWorld3D)}: {FungeSample.HelloWorld3D()}");
+Console.WriteLine($"{nameof(Program.HelloWorld3D)}: {Program.HelloWorld3D()}");
 
 static async Task<byte[]> ToByteArrayAsync(IAsyncEnumerable<byte> source)
 {
@@ -32,31 +32,30 @@ static async Task<byte[]> ToByteArrayAsync(IAsyncEnumerable<byte> source)
     return [.. list];
 }
 
-namespace Esolang.Funge
+// The top-level statements above are the entry point; this declaration
+// merges with the compiler-generated partial Program class.
+static partial class Program
 {
-    partial class FungeSample
-    {
-        [GenerateFungeMethod("Programs/hello.b98")]
-        public static partial string HelloWorld();
+    [GenerateFungeMethod("Programs/hello.b98")]
+    public static partial string HelloWorld();
 
-        [GenerateFungeMethod("Programs/hello.b98")]
-        public static partial Task<string> HelloWorldAsync();
+    [GenerateFungeMethod("Programs/hello.b98")]
+    public static partial Task<string> HelloWorldAsync();
 
-        [GenerateFungeMethod("Programs/hello.b98")]
-        public static partial void HelloWorldWriter(TextWriter output);
+    [GenerateFungeMethod("Programs/hello.b98")]
+    public static partial void HelloWorldWriter(TextWriter output);
 
-        [GenerateFungeMethod("Programs/hello.b98")]
-        public static partial IEnumerable<byte> HelloWorldBytes();
+    [GenerateFungeMethod("Programs/hello.b98")]
+    public static partial IEnumerable<byte> HelloWorldBytes();
 
-        [GenerateFungeMethod("Programs/hello.b98")]
-        public static partial IAsyncEnumerable<byte> HelloWorldBytesAsync();
+    [GenerateFungeMethod("Programs/hello.b98")]
+    public static partial IAsyncEnumerable<byte> HelloWorldBytesAsync();
 
-        // InlineSource: no .b98 file needed — Funge-98 code is embedded directly
-        [GenerateFungeMethod(InlineSource = "64+\"!dlroW ,olleH\">:#,_@")]
-        public static partial string HelloWorldInline();
+    // InlineSource: no .b98 file needed — Funge-98 code is embedded directly
+    [GenerateFungeMethod(InlineSource = "64+\"!dlroW ,olleH\">:#,_@")]
+    public static partial string HelloWorldInline();
 
-        // 3D (Trefunge): layer Z=0 executes 'l' (go low) to enter layer Z=1 where Hello World runs
-        [GenerateFungeMethod("Programs/hello3d.b98")]
-        public static partial string HelloWorld3D();
-    }
+    // 3D (Trefunge): layer Z=0 executes 'l' (go low) to enter layer Z=1 where Hello World runs
+    [GenerateFungeMethod("Programs/hello3d.b98")]
+    public static partial string HelloWorld3D();
 }
