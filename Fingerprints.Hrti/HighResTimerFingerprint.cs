@@ -135,7 +135,7 @@ public sealed partial class HighResTimerFingerprint(string? name = null) : IFing
         var remainder = ticks % Stopwatch.Frequency;
         var microseconds =
             seconds * 1_000_000L + remainder * 1_000_000L / Stopwatch.Frequency;
-        return Math.Clamp(microseconds, 0, MaxElapsedMicroseconds);
+        return Math.Min(Math.Max(microseconds, 0), MaxElapsedMicroseconds);
     }
 
     static long Ticks(long microseconds)
