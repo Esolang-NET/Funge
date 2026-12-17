@@ -150,6 +150,7 @@ jobs:
             ! -name "*.Tests.csproj" \
             ! -path "./Interpreter/*" \
             ! -path "./Interpreter.Mcp/*" \
+            ! -path "./Interpreter.Step/*" \
             ! -path "./samples/*" \
             ! -path "./Generator.CoverageProbe/*" | sort)
 

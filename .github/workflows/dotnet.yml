@@ -250,6 +250,7 @@ jobs:
             ! -name "*.Tests.csproj" \
             ! -path "./Interpreter/*" \
             ! -path "./Interpreter.Mcp/*" \
+            ! -path "./Interpreter.Step/*" \
             ! -path "./samples/*" \
             ! -path "./.artifacts/*" \
             ! -path "./Generator.CoverageProbe/*" | sort)
@@ -411,6 +412,7 @@ jobs:
             --require-assembly Esolang.Funge.Processor \
             --require-assembly dotnet-funge \
             --require-assembly dotnet-funge-mcp \
+            --require-assembly Esolang.Funge.Interpreter.Step \
             TestResults/*.cobertura.xml
 
       - name: Publish coverage summary

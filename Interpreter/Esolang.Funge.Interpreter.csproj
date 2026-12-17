@@ -29,6 +29,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Fingerprints\Esolang.Funge.Fingerprints.csproj" />
     <ProjectReference Include="..\Processor\Esolang.Funge.Processor.csproj" />
+    <ProjectReference Include="..\Interpreter.Step\Esolang.Funge.Interpreter.Step.csproj" />
   </ItemGroup>
 
   <ItemGroup>

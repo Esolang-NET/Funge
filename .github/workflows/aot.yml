@@ -43,7 +43,7 @@ jobs:
             case "$file" in
               *.Tests/*)
                 ;;
-              Interpreter/*|Interpreter.Mcp/*|Processor/*|Parser/*|Fingerprints/*|Fingerprints.*/*|Abstractions/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml)
+              Interpreter/*|Interpreter.Mcp/*|Interpreter.Step/*|Processor/*|Parser/*|Fingerprints/*|Fingerprints.*/*|Abstractions/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml)
                 echo "Matched: $file"
                 matched=true
                 break

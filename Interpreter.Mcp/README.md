@@ -109,6 +109,7 @@ or network I/O and are rejected with `invalid_request`.
 | `maxSteps` | 10,000,000 | 100,000,000 | Maximum steps executed by this call, including when resuming (one step is one instruction execution by one instruction pointer, totaled over all instruction pointers; a fingerprint call is one step) |
 | `state` | none | 1,000,000 characters | State token from a previous `funge_run` or `funge_step` result to resume from |
 | `includeStateSource` | `true` | — | Embed the source in the issued token; `false` embeds only a source hash |
+| `fingerprintState` | none | 64 entries, 1,000,000 chars per value and in total | Fingerprint state to restore before execution (handprint name to string); overrides a resumed token's fingerprint state |
 
 Execution is bounded by steps, time, and output size, plus
 fixed resource limits that fail with `runtime_error` when exceeded (they are
@@ -135,7 +136,8 @@ when the program ends without `q`; null unless completed), `truncated`,
 `error`, `steps` and `inputConsumed` (cumulative across resumes; on
 `step_limit` the increment executed by this call equals the effective
 `maxSteps`, except when the limit stops the run inside nested `k`
-iteration), `stateToken`, and `stateTokenUnavailableReason`.
+iteration), `stateToken`, `stateTokenUnavailableReason`, `fingerprintState`, and
+`fingerprintStateUnavailable` (see below).
 
 ### `funge_step`
 
@@ -227,6 +229,7 @@ final line.
 | `state` | none | 1,000,000 characters | State token from a previous `funge_step` or `funge_run` result to resume from |
 | `advanceSteps` | 1,000 | 100,000,000 | Increment of steps to execute from `state` (requires `state`) |
 | `includeStateSource` | `true` | — | Embed the source in the issued token; `false` embeds only a source hash |
+| `fingerprintState` | none | 64 entries, 1,000,000 chars per value and in total | Fingerprint state to restore before execution (handprint name to string); overrides a resumed token's fingerprint state |
 
 The structured result contains `status` (`paused` when the requested
 step count was reached, `waiting_input`, `completed` when the program
@@ -255,8 +258,37 @@ instruction pointers, 32 stacks per instruction pointer, 256 elements
 per stack, and 256 changed cells, with totals
 (`instructionPointerCount`, `stackDepths`/`stackCount`,
 `spaceChangeCount`) and `stackTruncated` reporting what was omitted.
+The result also carries `fingerprintState` and
+`fingerprintStateUnavailable`, as described below.
+
 The same host-access gates, fingerprint allowlist, and fixed resource
 limits as `funge_run` apply.
+
+### Fingerprint state
+
+Both tools exchange stateful-fingerprint state (HRTI, ICAL, REFC, SUBR,
+TIME, and TURT where enabled) as a JSON object mapping handprint names
+to strings — the same shape the CLI reads/writes with
+`--fingerprint-state` / `--dump-fingerprint-state`:
+
+- The result's `fingerprintState` holds the state captured at the stop
+  point. A missing key means the fingerprint has no state (stateless,
+  or nothing recorded yet). Fingerprints that decline capture — for
+  example FILE/SOCK holding open handles/sockets, which are never
+  serialized — are listed in `fingerprintStateUnavailable` with the
+  handprint and reason instead of being silently omitted.
+- Passing `fingerprintState` restores that state before execution,
+  overriding any fingerprint state inside a resumed token. Keys must
+  name enabled fingerprints that support state capture; values are
+  validated (shape and fingerprint-side ranges) and capped at 64
+  entries and 1,000,000 characters per value and in total, with
+  violations reported as `invalid_request`.
+- Values are fingerprint-defined strings when the fingerprint
+  implements `IFingerprintStateText`; otherwise the host converts the
+  fingerprint's integer state entries generically as
+  `v1:<key>=<value>,<value>;<key>=...` (for example HRTI's mark age is
+  `v1:0=<microseconds>`). The state token's internal entry-list format
+  is unchanged.
 
 ## See also
 

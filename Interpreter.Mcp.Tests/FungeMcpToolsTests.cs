@@ -283,7 +283,10 @@ public class FungeMcpToolsTests
             await Assert.That(stepSchema).Contains("stateToken");
             await Assert.That(stepSchema).Contains("stateTokenUnavailableReason");
             var stepInputSchema = tools[1].ProtocolTool.InputSchema.GetRawText();
+            await Assert.That(stepSchema).Contains("fingerprintState");
+            await Assert.That(stepSchema).Contains("fingerprintStateUnavailable");
             await Assert.That(stepInputSchema).Contains("advanceSteps");
+            await Assert.That(stepInputSchema).Contains("fingerprintState");
             await Assert.That(stepInputSchema).Contains("includeStateSource");
 
             var outputSchema = tools[0].ReturnJsonSchema?.GetRawText() ?? string.Empty;
@@ -297,7 +300,10 @@ public class FungeMcpToolsTests
             await Assert.That(outputSchema).Contains("stateTokenUnavailableReason");
             var runInputSchema = tools[0].ProtocolTool.InputSchema.GetRawText();
             await Assert.That(runInputSchema).Contains("state");
+            await Assert.That(outputSchema).Contains("fingerprintState");
+            await Assert.That(outputSchema).Contains("fingerprintStateUnavailable");
             await Assert.That(runInputSchema).Contains("includeStateSource");
+            await Assert.That(runInputSchema).Contains("fingerprintState");
 
             var callResult = await client.CallToolAsync(
                 "funge_run",
@@ -392,6 +398,31 @@ public class FungeMcpToolsTests
                 .IsEqualTo("waiting_input");
             await Assert.That(waitingStructured.GetProperty("waitingForInput")
                 .GetProperty("kind").GetString()).IsEqualTo("char");
+
+            // Fingerprint state round trip over the protocol: inject
+            // an HRTI mark age and read it back; the result carries
+            // the captured dictionary and the unavailable list.
+            var fingerprintResult = await client.CallToolAsync(
+                "funge_step",
+                new Dictionary<string, object?>
+                {
+                    ["source"] = "\"ITRH\"4(T.@",
+                    ["steps"] = 10,
+                    ["fingerprints"] = new[] { "HRTI" },
+                    ["fingerprintState"] = new Dictionary<string, string>
+                    {
+                        ["HRTI"] = "v1:0=424242",
+                    },
+                },
+                cancellationToken: cancellation.Token);
+            var fingerprintStructured = fingerprintResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(fingerprintStructured.GetProperty("status").GetString())
+                .IsEqualTo("paused");
+            await Assert.That(fingerprintStructured.GetProperty("fingerprintState")
+                .GetProperty("HRTI").GetString()).StartsWith("v1:0=");
+            await Assert.That(fingerprintStructured
+                .GetProperty("fingerprintStateUnavailable").GetArrayLength()).IsEqualTo(0);
         }
         finally
         {
