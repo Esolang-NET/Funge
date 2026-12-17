@@ -158,4 +158,48 @@ public class HighResTimerFingerprintTests
             .IsEqualTo(FingerprintEffects.Clock | FingerprintEffects.MayReflect);
     }
 
+
+    [Test]
+    public async Task StateCapture_Restore_ReanchorsMarkAsElapsed()
+    {
+        var fp = new HighResTimerFingerprint();
+        fp.RestoreState([new FingerprintStateEntry(1, [5000])]);
+        await Assert.That(fp.TryCaptureState(out var entries)).IsTrue();
+        await Assert.That(entries.Count).IsEqualTo(1);
+        await Assert.That(entries[0].Key).IsEqualTo(1);
+        // Elapsed microseconds since the mark, at least the restored 5ms.
+        await Assert.That(entries[0].Values[0]).IsGreaterThanOrEqualTo(5000);
+
+        var ctx = new TestContext();
+        await (await Instruction(fp, 'T'))(ctx);
+        await Assert.That(ctx.Reflected).IsFalse();
+        await Assert.That(ctx.Pop()).IsGreaterThanOrEqualTo(5000);
+    }
+
+    [Test]
+    public async Task StateCapture_InvalidEntries_Throw()
+    {
+        var fp = new HighResTimerFingerprint();
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => Task.Run(() => fp.RestoreState(null!)));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(-1, [0])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(1, [])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(1, [-1])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(1, [0]), new FingerprintStateEntry(1, [0])])));
+        // Elapsed past the accepted cap (overflow guard).
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(1, [long.MaxValue])])));
+        // Hours of elapsed time round-trip without overflow.
+        fp.RestoreState([new FingerprintStateEntry(2, [9_300_000_000L])]);
+        await Assert.That(fp.TryCaptureState(out var entries)).IsTrue();
+        await Assert.That(entries[0].Values[0])
+            .IsGreaterThanOrEqualTo(9_300_000_000L);
+    }
+
 }

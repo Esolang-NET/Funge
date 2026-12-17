@@ -4,7 +4,7 @@ namespace Esolang.Funge.Fingerprints.Subr;
 /// <summary>
 /// Provides the standard Funge-98 <c>SUBR</c> fingerprint (handprint <c>0x53554252</c>).
 /// </summary>
-public sealed partial class SubroutineFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle
+public sealed partial class SubroutineFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle, IFingerprintStateCapture
 {
     readonly Dictionary<int, bool> _isRelativeByInstructionPointer = [];
 
@@ -206,4 +206,35 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
     /// <inheritdoc/>
     public void OnInstructionPointerTerminated(int instructionPointerId)
         => _isRelativeByInstructionPointer.Remove(instructionPointerId);
+
+    // One entry per instruction pointer: key is the IP ID, the single
+    // value is 1 when the flag is set and 0 otherwise.
+    /// <inheritdoc/>
+    public bool TryCaptureState(out IReadOnlyList<FingerprintStateEntry> entries)
+    {
+        entries = [.. _isRelativeByInstructionPointer
+            .OrderBy(static pair => pair.Key)
+            .Select(static pair => new FingerprintStateEntry(pair.Key, [pair.Value ? 1L : 0L]))];
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public void RestoreState(IReadOnlyList<FingerprintStateEntry> entries)
+    {
+        if (entries is null)
+            throw new ArgumentNullException(nameof(entries));
+        var flags = new Dictionary<int, bool>();
+        foreach (var entry in entries)
+        {
+            if (entry.Key is < 0 or > int.MaxValue
+                || entry.Values.Count != 1
+                || entry.Values[0] is not (0 or 1)
+                || flags.ContainsKey((int)entry.Key))
+                throw new ArgumentException("Invalid SUBR state entry.", nameof(entries));
+            flags[(int)entry.Key] = entry.Values[0] == 1;
+        }
+        _isRelativeByInstructionPointer.Clear();
+        foreach (var pair in flags)
+            _isRelativeByInstructionPointer[pair.Key] = pair.Value;
+    }
 }

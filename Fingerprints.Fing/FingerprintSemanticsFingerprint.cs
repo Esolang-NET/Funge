@@ -24,13 +24,8 @@ public sealed partial class FingerprintSemanticsFingerprint(string? name = null)
             .Add('Z', new FingerprintInstructionDescriptor([FingerprintOperand.Cell, FingerprintOperand.Cell], FingerprintEffects.Semantics | FingerprintEffects.MayReflect), CopySemantic)
             .BuildInstructions();
 
-    static readonly FingerprintInstructionDefinition ReflectSemantic = new(
-        static ctx =>
-        {
-            ctx.Reflect();
-            return default;
-        },
-        new FingerprintInstructionDescriptor([], FingerprintEffects.MayReflect));
+    static readonly FingerprintInstructionDefinition ReflectSemantic =
+        FingerprintInstructionDefinition.Reflect;
 
     static bool TryPopLetter(IFungeExecutionContext ctx, out char letter)
     {

@@ -81,7 +81,7 @@ sealed partial class InstructionPointer
     public InstructionPointer(int id, StackCellQuota? quota = null, InstructionOperationBudget? budget = null)
         : this(id, new StackStack(quota), budget) { }
 
-    InstructionPointer(int id, StackStack stackStack, InstructionOperationBudget? budget = null)
+    internal InstructionPointer(int id, StackStack stackStack, InstructionOperationBudget? budget = null)
     {
         Id = id;
         StackStack = stackStack;

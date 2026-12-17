@@ -354,4 +354,34 @@ public class IntercalFingerprintTests
             .IsEquivalentTo([FingerprintOperand.Cell]);
     }
 
+
+    [Test]
+    public async Task StateCapture_RoundTripsAddressStacks()
+    {
+        var fp = new IntercalFingerprint();
+        fp.RestoreState([new FingerprintStateEntry(2, [1, 2, 3, 4, 5, 6])]);
+        await Assert.That(fp.TryCaptureState(out var entries)).IsTrue();
+        await Assert.That(entries.Count).IsEqualTo(1);
+        await Assert.That(entries[0].Key).IsEqualTo(2);
+        await Assert.That(entries[0].Values).IsEquivalentTo([1L, 2, 3, 4, 5, 6]);
+    }
+
+    [Test]
+    public async Task StateCapture_InvalidEntries_Throw()
+    {
+        var fp = new IntercalFingerprint();
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => Task.Run(() => fp.RestoreState(null!)));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(-1, [])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(1, [1, 2])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(1, [(long)int.MaxValue + 1, 0, 0])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(1, []), new FingerprintStateEntry(1, [])])));
+    }
+
 }

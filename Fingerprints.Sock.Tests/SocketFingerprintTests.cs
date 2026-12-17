@@ -583,4 +583,50 @@ public class SocketFingerprintTests
         await (await Instruction(fp, 'S'))(create);
         await Assert.That(create.Reflected).IsTrue();
     }
+
+    [Test]
+    public async Task StateCapture_DeclinesWhileSocketOpen_ThenCapturesCounter()
+    {
+        using var fp = new SocketFingerprint();
+        var ctx = new TestContext();
+        var handle = await CreateSocket(fp, ctx, 2, 2, 1);
+
+        await Assert.That(fp.TryCaptureState(out var declined)).IsFalse();
+        await Assert.That(declined.Count).IsEqualTo(0);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(-1, [1])])));
+        await Assert.That(handle).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task StateCapture_RoundTripsNextHandle()
+    {
+        using var fp = new SocketFingerprint();
+        fp.RestoreState([new FingerprintStateEntry(-1, [7])]);
+        await Assert.That(fp.TryCaptureState(out var entries)).IsTrue();
+        await Assert.That(entries.Count).IsEqualTo(1);
+        await Assert.That(entries[0].Values).IsEquivalentTo([7L]);
+
+        var ctx = new TestContext();
+        var handle = await CreateSocket(fp, ctx, 2, 2, 1);
+        await Assert.That(handle).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task StateCapture_InvalidEntries_Throw()
+    {
+        using var fp = new SocketFingerprint();
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => Task.Run(() => fp.RestoreState(null!)));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(0, [1])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(-1, [])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(-1, [0])])));
+    }
+
 }

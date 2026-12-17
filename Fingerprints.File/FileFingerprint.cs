@@ -25,7 +25,7 @@ namespace Esolang.Funge.Fingerprints.File;
 /// </list>
 /// </para>
 /// </remarks>
-public sealed partial class FileFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle, IDisposable
+public sealed partial class FileFingerprint(string? name = null) : IFingerprint, IFungeInstructionPointerLifecycle, IDisposable, IFingerprintStateCapture
 {
     sealed class FileHandle(
         string path,
@@ -515,6 +515,48 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         foreach (var handle in state.Handles.Values)
             handle.Stream.Dispose();
         _statesByInstructionPointer.Remove(instructionPointerId);
+    }
+
+    // Open handles hold live streams and cannot be captured as values:
+    // capture declines while any handle is open, so the host gives up
+    // serializing the execution instead of losing the files. With no
+    // handle open, only the per-IP next-handle counters remain.
+    /// <inheritdoc/>
+    public bool TryCaptureState(out IReadOnlyList<FingerprintStateEntry> entries)
+    {
+        if (_statesByInstructionPointer.Values.Any(static state => state.Handles.Count > 0))
+        {
+            entries = [];
+            return false;
+        }
+        entries = [.. _statesByInstructionPointer
+            .OrderBy(static pair => pair.Key)
+            .Select(static pair => new FingerprintStateEntry(pair.Key, [pair.Value.NextHandle]))];
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public void RestoreState(IReadOnlyList<FingerprintStateEntry> entries)
+    {
+        if (entries is null)
+            throw new ArgumentNullException(nameof(entries));
+        if (_statesByInstructionPointer.Values.Any(static state => state.Handles.Count > 0))
+            throw new InvalidOperationException(
+                "Cannot restore FILE state while file handles are open.");
+        var counters = new Dictionary<int, int>();
+        foreach (var entry in entries)
+        {
+            if (entry.Key is < 0 or > int.MaxValue
+                || entry.Values.Count != 1
+                || entry.Values[0] is < 1 or > int.MaxValue
+                || counters.ContainsKey((int)entry.Key))
+                throw new ArgumentException("Invalid FILE state entry.", nameof(entries));
+            counters[(int)entry.Key] = (int)entry.Values[0];
+        }
+        _statesByInstructionPointer.Clear();
+        foreach (var pair in counters)
+            _statesByInstructionPointer[pair.Key] =
+                new InstructionPointerFileState { NextHandle = pair.Value };
     }
 
     /// <inheritdoc/>

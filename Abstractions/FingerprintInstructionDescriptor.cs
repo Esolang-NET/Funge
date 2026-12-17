@@ -231,6 +231,17 @@ public readonly struct FingerprintInstructionDefinition : IEquatable<Fingerprint
         static ctx => { ctx.Reflect(); return default; };
 
     /// <summary>
+    /// The shared reflect-only definition: executing it reflects the
+    /// instruction pointer. Semantics stacks can hold it directly (for
+    /// example after <c>FING</c> <c>X</c>/<c>Z</c> copies an empty semantic), so state
+    /// capture identifies it by identity rather than by origin
+    /// fingerprint.
+    /// </summary>
+    public static FingerprintInstructionDefinition Reflect { get; } = new(
+        ReflectHandler,
+        new FingerprintInstructionDescriptor([], FingerprintEffects.MayReflect));
+
+    /// <summary>
     /// Wraps a bare handler with the conservative
     /// <see cref="FingerprintInstructionDescriptor.Unknown"/> descriptor.
     /// </summary>

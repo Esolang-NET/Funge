@@ -111,6 +111,20 @@ public sealed record FungeProcessorOptions
     /// throws <see cref="FungeResourceLimitException"/>.
     /// </summary>
     public int? MaxCellsPerInstruction { get; init; }
+
+    /// <summary>
+    /// Whether to snapshot the full execution state before each
+    /// instruction that may wait for input, so
+    /// <see cref="FungeProcessor.TryCaptureExecutionState"/> can return
+    /// the resumable state from before that instruction while the host
+    /// is stopped at its input event (the instruction may already have
+    /// popped operands by then). Capturing at a completed-step boundary
+    /// works without this option; the snapshot costs a copy of the
+    /// stack stacks and fingerprint state per may-wait instruction, so
+    /// it is opt-in for hosts that serialize suspended executions (such
+    /// as an MCP server issuing state tokens).
+    /// </summary>
+    public bool EnableExecutionStateCapture { get; init; }
 }
 
 /// <summary>

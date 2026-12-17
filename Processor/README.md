@@ -123,6 +123,12 @@ not yet supported. One context must not be shared by concurrent runs.
 
 ## Target Frameworks
 
-`net8.0` · `net9.0` · `net10.0`
+`net10.0` · `net11.0`
 
 AOT / trimming compatible.
+
+## Execution state capture/restore
+
+`FungeProcessor.TryCaptureExecutionState` captures the complete resumable state (`FungeExecutionState`: instruction pointers, stack stacks, loaded semantics, funge-space changes, fingerprint-internal state, random seed + consumed draws) at a step boundary, and `RestoreExecutionState` continues a fresh processor from it — the mechanism behind the MCP `funge_step`/`funge_run` state tokens. Enable `FungeProcessorOptions.EnableExecutionStateCapture` to also capture at the input event of an instruction that may wait for input and after a `MaxSteps` stop at a step boundary (a limit stop inside nested `k` iteration declines). This is separate from the bounded display snapshot `FungeContext.CaptureState`.
+
+`FungeStateTokenCodec` serializes a captured state (plus the source or its hash, enabled fingerprint names, cumulative steps/input consumption, the input-closed declaration, and the host-access gates — never environment variables or arguments) to an opaque base58 state token and back — the format the MCP `funge_step` and `funge_run` tools issue — so any host can suspend an execution and resume it later, possibly in another process, from the same token.

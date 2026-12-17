@@ -169,4 +169,58 @@ public class ReferencedCellsFingerprintTests
         await Assert.That(ctx.Pop()).IsEqualTo(2);
         await Assert.That(ctx.Pop()).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task StateCapture_RoundTripsTableAndNextRef()
+    {
+        var fp = new ReferencedCellsFingerprint();
+        fp.RestoreState(
+        [
+            new FingerprintStateEntry(-1, [2]),
+            new FingerprintStateEntry(0, [1, 2, 3]),
+            new FingerprintStateEntry(1, [4, 5, 6]),
+        ]);
+        await Assert.That(fp.TryCaptureState(out var entries)).IsTrue();
+        await Assert.That(entries.Count).IsEqualTo(3);
+        await Assert.That(entries[0].Key).IsEqualTo(-1);
+        await Assert.That(entries[0].Values).IsEquivalentTo([2L]);
+        await Assert.That(entries[2].Values).IsEquivalentTo([4L, 5, 6]);
+
+        // The next remembered reference does not collide.
+        var ctx = new TestContext();
+        ctx.PushVector(7, 8, 9);
+        await (await Instruction(fp, 'R'))(ctx);
+        await Assert.That(ctx.Pop()).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task StateCapture_InvalidEntries_Throw()
+    {
+        var fp = new ReferencedCellsFingerprint();
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => Task.Run(() => fp.RestoreState(null!)));
+        // Missing next-ref entry.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(0, [1, 2, 3])])));
+        // Duplicate next-ref entry.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(-1, [0]), new FingerprintStateEntry(-1, [0])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState([new FingerprintStateEntry(-1, [-1])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(-1, [1]), new FingerprintStateEntry(0, [1, 2])])));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(-1, [2]),
+                 new FingerprintStateEntry(0, [1, 2, 3]),
+                 new FingerprintStateEntry(0, [1, 2, 3])])));
+        // Reference ID at or past the next-ref counter.
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Task.Run(() => fp.RestoreState(
+                [new FingerprintStateEntry(-1, [1]),
+                 new FingerprintStateEntry(1, [1, 2, 3])])));
+    }
+
 }
