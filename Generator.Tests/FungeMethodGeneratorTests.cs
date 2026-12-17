@@ -1161,6 +1161,116 @@ public class FungeMethodGeneratorTests
         }
     }
 
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task NullableReaderWriterParameters_NoNullabilityWarnings_NullTreatedAsNullSink(CancellationToken CancellationToken)
+    {
+        // Nullable reader/writer parameters are accepted; a null
+        // argument must behave as TextReader.Null / TextWriter.Null
+        // instead of warning CS8602/CS8604 in the generated code or
+        // throwing at runtime.
+        var source = """
+            using Esolang.Funge;
+            using System.IO;
+            using System.IO.Pipelines;
+            using System.Threading.Tasks;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "1.@")]
+                public static partial void RunText(TextReader? input, TextWriter? output);
+
+                [GenerateFungeMethod(InlineSource = "1.7q")]
+                public static partial int RunPipe(PipeReader? input, PipeWriter? output);
+
+                [GenerateFungeMethod(InlineSource = "1.@")]
+                public static partial Task RunTaskText(TextReader? input, TextWriter? output);
+
+                [GenerateFungeMethod(InlineSource = "1.7q")]
+                public static partial ValueTask<int> RunValueTaskPipe(PipeReader? input, PipeWriter? output);
+
+                [GenerateFungeMethod(InlineSource = "1.@")]
+                public static partial Task RunTaskPipe(PipeReader? input, PipeWriter? output);
+
+                [GenerateFungeMethod(InlineSource = "1.@")]
+                public static partial ValueTask RunValueTaskPipeVoid(PipeReader? input, PipeWriter? output);
+
+                [GenerateFungeMethod(InlineSource = "1.7q")]
+                public static partial Task<int> RunTaskIntPipe(PipeReader? input, PipeWriter? output);
+
+                [GenerateFungeMethod(InlineSource = "~,@")]
+                public static partial void RunEchoText(TextReader? input, TextWriter? output);
+
+                [GenerateFungeMethod(InlineSource = "~,@")]
+                public static partial void RunEchoPipe(PipeReader? input, PipeWriter? output);
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(source, out var comp, out var diag,
+            cancellationToken: CancellationToken);
+        try
+        {
+            AssertNoErrors(diag, comp);
+
+            var options = (CSharpCompilationOptions)comp.Options;
+            var strict = comp.WithOptions(options.WithSpecificDiagnosticOptions(
+                options.SpecificDiagnosticOptions
+                    .SetItem("CS8602", ReportDiagnostic.Error)
+                    .SetItem("CS8604", ReportDiagnostic.Error)));
+
+            var nullabilityErrors = strict
+                .GetDiagnostics(CancellationToken)
+                .Where(static d => d.Severity == DiagnosticSeverity.Error)
+                .Where(static d => d.Id is "CS8602" or "CS8604")
+                .ToArray();
+
+            if (nullabilityErrors.Length > 0)
+            {
+                foreach (var d in nullabilityErrors)
+                    LogWriteLine(d.ToString());
+            }
+
+            await Assert.That(nullabilityErrors).IsEmpty()
+                .Because("generated code must not warn CS8602/CS8604 for nullable reader/writer parameters.");
+
+            var asm = await EmitAsync(comp, CancellationToken);
+            var t = asm.GetType("TestProject.TestClass")!;
+
+            // Null arguments: output is discarded, exit code still returned.
+            t.GetMethod("RunText")!.Invoke(null, [null, null]);
+            await Assert.That((int)t.GetMethod("RunPipe")!.Invoke(null, [null, null])!).IsEqualTo(7);
+            await (Task)t.GetMethod("RunTaskText")!.Invoke(null, [null, null])!;
+            await Assert.That(await (ValueTask<int>)t.GetMethod("RunValueTaskPipe")!.Invoke(null, [null, null])!).IsEqualTo(7);
+            await (Task)t.GetMethod("RunTaskPipe")!.Invoke(null, [null, null])!;
+            await (ValueTask)t.GetMethod("RunValueTaskPipeVoid")!.Invoke(null, [null, null])!;
+            await Assert.That(await (Task<int>)t.GetMethod("RunTaskIntPipe")!.Invoke(null, [null, null])!).IsEqualTo(7);
+
+            // Non-null arguments still work through the same generated code.
+            using var writer = new StringWriter();
+            t.GetMethod("RunText")!.Invoke(null, [new StringReader(string.Empty), writer]);
+            await Assert.That(writer.ToString()).IsEqualTo("1 ");
+
+            var pipe = new Pipe();
+            await Assert.That((int)t.GetMethod("RunPipe")!.Invoke(null, [pipe.Reader, pipe.Writer])!).IsEqualTo(7);
+            await Assert.That(await ReadPipeOutputAsync(pipe)).IsEqualTo("1 ");
+            using var echoWriter = new StringWriter();
+            t.GetMethod("RunEchoText")!.Invoke(null, [new StringReader("A"), echoWriter]);
+            await Assert.That(echoWriter.ToString()).IsEqualTo("A");
+
+            var echoPipe = new Pipe();
+            await echoPipe.Writer.WriteAsync(new byte[] { (byte)'B' }, CancellationToken);
+            await echoPipe.Writer.CompleteAsync();
+            var echoOutPipe = new Pipe();
+            t.GetMethod("RunEchoPipe")!.Invoke(null, [echoPipe.Reader, echoOutPipe.Writer]);
+            await Assert.That(await ReadPipeOutputAsync(echoOutPipe)).IsEqualTo("B");
+        }
+        catch (Exception e) when (e is AssertionException or TargetInvocationException)
+        {
+            LogDiagnostics(diag, comp, CancellationToken);
+            throw;
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Diagnostic tests
     // -----------------------------------------------------------------------

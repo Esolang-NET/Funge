@@ -24,6 +24,7 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+- `Esolang.Funge.Generator`: nullable reader/writer parameters (`TextReader?` / `PipeReader?` / `TextWriter?` / `PipeWriter?`) no longer produce CS8602/CS8604 warnings in the generated code; a null argument is treated as `TextReader.Null` / `TextWriter.Null` (input reads as EOF, output is discarded).
 - `Esolang.Funge.Processor` and generated code: `j` now jumps over s cells and then advances normally (`1j` acts like `#`, `0j` continues to the next cell); previously it landed s cells away, so `0j` looped forever.
 - `Esolang.Funge.Processor`: fixed a race in fingerprint IO where one instruction emitting multiple IO events could throw `ArgumentOutOfRangeException` before the consumer registered its response waiter.
 - `Esolang.Funge.Generator`: fixed generated-code defects surfaced by the new generated-code coverage probe: nested/generic containing types and generic methods, static `FingerprintsProvider` qualification, nullable annotations in emitted signatures, `Task`/`ValueTask` PipeWriter writer disposal, fingerprint async faults being swallowed, a split child re-executing `t` (also fixed in `Esolang.Funge.Processor`).
