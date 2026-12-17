@@ -2,6 +2,9 @@
 
 Command-line interpreter for [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown) programs.
 
+> **Version note:** This README describes **4.0.0**. The `step` subcommand and
+> state-token acceptance are 4.0.0 features and are not available in 3.2.2.
+
 ## Installation
 
 ```bash
@@ -137,4 +140,4 @@ For detailed processor-level behavior, refer to the processor package documentat
 
 ## Target Frameworks
 
-`net8.0` · `net9.0` · `net10.0`
+`net11.0`

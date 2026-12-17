@@ -12,9 +12,9 @@ static partial class Program
     /// <summary>
     /// Runs the dotnet-funge interpreter with the specified command-line arguments. This method initializes the command-line parser, adds the Funge commands, and invokes the appropriate command based on the provided arguments. It also supports cancellation through a CancellationToken, allowing for graceful termination of ongoing operations if requested.
     /// </summary>
-    /// <param name="args"></param>
-    /// <param name="cancellationToken"></param>
-    /// <returns></returns>
+    /// <param name="args">The command-line arguments.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The exit code of the interpreter.</returns>
     public static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken = default)
     {
         if (cancellationToken.IsCancellationRequested)
@@ -26,7 +26,7 @@ static partial class Program
     }
 
     /// <summary>
-    /// Runs the dotnet-brainfuck interpreter with the specified command-line arguments, input reader, and output writer. This method allows for redirection of input and output streams, making it suitable for testing or integration scenarios. It also supports cancellation through a CancellationToken.
+    /// Runs the dotnet-funge interpreter with the specified command-line arguments, input reader, and output writer. This method allows for redirection of input and output streams, making it suitable for testing or integration scenarios. It also supports cancellation through a CancellationToken.
     /// </summary>
     /// <param name="args">The command-line arguments.</param>
     /// <param name="reader">The input reader.</param>
@@ -64,8 +64,8 @@ static partial class Program
     /// <summary>
     /// Runs the dotnet-funge command-line tool with cancellation support. This method sets up a cancellation token that listens for user interruptions (e.g., Ctrl+C) and gracefully handles the cancellation of ongoing operations. It ensures that the application can terminate cleanly without leaving resources in an inconsistent state.
     /// </summary>
-    /// <param name="args"></param>
-    /// <returns></returns>
+    /// <param name="args">The command-line arguments.</param>
+    /// <returns>The exit code of the interpreter.</returns>
     [ExcludeFromCodeCoverage]
     static async Task<int> RunWithCancelRegisterAsync(string[] args)
     {

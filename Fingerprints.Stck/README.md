@@ -39,6 +39,7 @@ dotnet add package Esolang.Funge.Fingerprints.Stck
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Stck;
 
 Console.WriteLine(Program.Run());
 

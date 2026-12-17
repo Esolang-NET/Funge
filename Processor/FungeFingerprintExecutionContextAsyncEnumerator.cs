@@ -5,11 +5,11 @@ namespace Esolang.Funge.Processor;
 /// <summary>
 /// Implements the async enumerator returned by <see cref="FungeFingerprintExecutionContext.GetAsyncEnumerator"/>.
 /// </summary>
-/// <param name="function"></param>
-/// <param name="ioEventRequestWaiters"></param>
-/// <param name="ioEventResponseWaiters"></param>
-/// <param name="context"></param>
-/// <param name="cancellationToken"></param>
+/// <param name="function">The fingerprint instruction definition to execute.</param>
+/// <param name="ioEventRequestWaiters">Waiters completed with each I/O event the handler emits, for the enumerating consumer.</param>
+/// <param name="ioEventResponseWaiters">Waiters completed when the consumer has answered an emitted I/O event.</param>
+/// <param name="context">The execution context the handler runs against.</param>
+/// <param name="cancellationToken">Token that cancels the enumeration.</param>
 class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefinition function,
     List<TaskCompletionSource<IOEvent>> ioEventRequestWaiters,
     List<TaskCompletionSource> ioEventResponseWaiters,
