@@ -29,6 +29,7 @@ dotnet add package Esolang.Funge.Fingerprints.Bool
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Bool;
 
 Console.WriteLine(Program.Run());
 

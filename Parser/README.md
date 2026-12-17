@@ -2,6 +2,8 @@
 
 Core parsing primitives for [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown) programs.
 
+> **Version note:** This README describes **4.0.0**; features described here may not be available in 3.2.2.
+
 ## Overview
 
 This library provides the fundamental data structures for representing and manipulating a Funge-98 program space.
@@ -27,7 +29,7 @@ using Esolang.Funge.Parser;
 FungeSpace space = FungeParser.Parse("64+\"!dlroW ,olleH\">:#,_@");
 
 // Parse from a file
-FungeSpace space = FungeParser.ParseFile("hello.b98");
+FungeSpace fileSpace = FungeParser.ParseFile("hello.b98");
 
 // Read / write cells
 int value = space[new FungeVector(0, 0)];
@@ -36,6 +38,6 @@ space[new FungeVector(0, 0)] = 'A';
 
 ## Target Frameworks
 
-`netstandard2.0` · `net8.0` · `net9.0` · `net10.0`
+`netstandard2.0` · `net10.0` · `net11.0`
 
 AOT / trimming compatible.

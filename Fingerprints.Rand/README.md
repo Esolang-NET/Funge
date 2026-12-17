@@ -32,6 +32,7 @@ dotnet add package Esolang.Funge.Fingerprints.Rand
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Rand;
 
 Console.WriteLine(Program.Run());
 

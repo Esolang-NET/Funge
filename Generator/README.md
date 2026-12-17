@@ -2,6 +2,9 @@
 
 Roslyn source generator that compiles [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown) programs into C# partial methods at build time.
 
+> **Version note:** This README describes **4.0.0**. The fingerprint descriptor /
+> parameter-injection form below is a 4.0.0 feature and is not available in 3.2.2.
+
 ## Overview
 
 Add `[GenerateFungeMethod]` to a `partial` method declaration.  
@@ -14,12 +17,15 @@ The generator reads the Funge-98 source (from a file or inline) and emits a comp
 | `void` | Run to completion; discard output |
 | `int` | Return program exit code (`q` pops stack top, otherwise `0`) |
 | `string` | Collect all output and return as a string |
+| `string?` | Collect all output and return as a string (nullable form of `string`) |
 | `Task` | Async run; discard output |
 | `Task<int>` | Async run; return program exit code |
 | `Task<string>` | Async run; return output string |
+| `Task<string?>` | Async run; return output string (nullable form of `Task<string>`) |
 | `ValueTask` | Async run; discard output |
 | `ValueTask<int>` | Async run; return program exit code |
 | `ValueTask<string>` | Async run; return output string |
+| `ValueTask<string?>` | Async run; return output string (nullable form of `ValueTask<string>`) |
 | `IEnumerable<byte>` | Yield output bytes synchronously |
 | `IAsyncEnumerable<byte>` | Yield output bytes asynchronously |
 
@@ -34,6 +40,18 @@ The generator reads the Funge-98 source (from a file or inline) and emits a comp
 | `System.IO.TextWriter` | Explicit output sink for methods that do not return output text/bytes (including `void`, `int`, `Task`, `Task<int>`, `ValueTask`, `ValueTask<int>`) |
 | `System.IO.Pipelines.PipeWriter` | Explicit pipe output sink for methods that do not return output text/bytes (including `void`, `int`, `Task`, `Task<int>`, `ValueTask`, `ValueTask<int>`) |
 | `CancellationToken` | Cancellation (async methods) |
+| `Microsoft.Extensions.Logging.ILogger` / `ILogger<T>` | Optional logger for the generated runtime trace (see Logger Support below); nullable forms (`ILogger?` / `ILogger<T>?`) are also accepted |
+
+Reader input (`TextReader` / `PipeReader`) and output-sink
+(`TextWriter` / `PipeWriter`) parameters may also be declared in nullable
+form (`TextReader?`, `PipeWriter?`, and so on); a `string` input parameter
+must be non-nullable (`string?` is reported as FG0003). Passing an
+actual `null` reader/writer is not a supported way to disable I/O;
+declare the non-nullable form and pass `TextReader.Null` /
+`TextWriter.Null` instead. A `string[]` /
+`IEnumerable<string>` parameter whose name contains neither `arg` nor
+`env` is not bound and is reported as an unsupported parameter (FG0003),
+as is any other parameter type (for example `byte[]`).
 
 ## Installation
 
@@ -145,6 +163,9 @@ The generator automatically detects and injects logging support if an `ILogger` 
 
 **Example:**
 ```csharp
+using Esolang.Funge;
+using Microsoft.Extensions.Logging;
+
 // Logger detected as primary constructor parameter
 public partial class MyPrograms(ILogger<MyPrograms> logger)
 {
@@ -156,6 +177,63 @@ public partial class MyPrograms(ILogger<MyPrograms> logger)
 ## Generated code
 
 Generated declarations (the `GenerateFungeMethodAttribute` class, each generated partial method, and the `FungeRuntime` type with its nested types and methods) carry `[GeneratedCode("Esolang.Funge.Generator", "<version>")]`, where the version is the generator package version. Coverage and analysis tools that filter by attribute can therefore include or exclude the emitted code without relying on file-name patterns. Your partial containing type is not attributed.
+
+## Declaring fingerprint instructions (`[FingerprintInstruction]`)
+
+The same generator package also builds the `IFingerprint.Instructions`
+dictionary for a fingerprint class, so handlers and their static metadata
+(descriptors) cannot drift apart. Declare the class `partial`
+(the standard fingerprints use `sealed partial class`; `sealed` is not required),
+implement `IFingerprint` (`Handprint` only — `Instructions` is generated),
+and mark one method per instruction letter with
+`[FingerprintInstruction('A')]`. This needs a reference to
+`Esolang.Funge.Abstractions` (for `IFingerprint` and the attribute) in
+addition to this generator package:
+
+```csharp
+using Esolang.Funge;
+
+public sealed partial class MyFingerprint : IFingerprint
+{
+    public int Handprint { get; } = FingerprintHandprint.Compute("MYFP");
+
+    // No operands; the int result is pushed.
+    [FingerprintInstruction('A')]
+    static int PushAnswer() => 42;
+
+    // Operands are popped in parameter order (here: b is the top
+    // cell, then a); the result is pushed.
+    [FingerprintInstruction('B')]
+    static int Subtract(int b, int a) => a - b;
+
+    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect)]
+    static void Reflect(IFungeExecutionContext ctx) => ctx.Reflect();
+}
+```
+
+Parameter injection: each parameter declares one operand popped from the
+stack, in parameter order. Recognized parameter types are `int` (one
+cell), `VectorOperand` (one vector), `string` (one 0-terminated string,
+0gnirts), `CountedCells` (a count cell followed by that many cells),
+`WholeStack` (the whole top-of-stack-stack), and
+`IFungeExecutionContext` (the execution context; not an operand, may
+appear in any position). Recognized return types are `void` and
+`ValueTask` (no result), `int` (pushed), `VectorOperand` (pushed as a
+vector), and `string` (pushed as a 0gnirts). Side effects that do not
+appear in the signature — input, output, file system, reflection, and so
+on — are declared with the attribute's `Effects`
+(`FingerprintEffects` flags), and the generator emits a
+`FingerprintInstructionDescriptor` (operands in pop order plus effects)
+for every instruction. Invalid letters, duplicates, unsupported
+signatures, and non-`partial` or nested containing classes are reported
+as FG0013–FG0017 (see Diagnostics).
+
+The hand-written `FingerprintBuilder` registration remains available for
+dynamic or third-party registration; handlers added without a descriptor
+get the conservative `FingerprintInstructionDescriptor.Unknown`. Of the
+built-in fingerprint instructions, 322/322 declare descriptors and
+319/322 use this parameter-injection form; the remaining three (FING)
+register through `FingerprintBuilder` with explicit descriptors.
 
 ## Diagnostics
 
@@ -173,6 +251,11 @@ Generated declarations (the `GenerateFungeMethodAttribute` class, each generated
 | [FG0010](Rules/FG0010.md) | Hidden | Input parameter declared but program never reads input |
 | [FG0011](Rules/FG0011.md) | Error | Method must be partial |
 | FG0012 | Error | `FingerprintsProvider` member not found or not a valid method/property returning `IEnumerable<IFingerprint>` |
+| FG0013 | Error | `[FingerprintInstruction]` letter is not in `A`–`Z` |
+| FG0014 | Error | Duplicate `[FingerprintInstruction]` letter in the same fingerprint class |
+| FG0015 | Error | Unsupported fingerprint instruction signature (parameter/return type, by-reference or nullable parameter, generic method, or a containing type that is not a non-static, non-file class) |
+| FG0016 | Error | Fingerprint class using `[FingerprintInstruction]` must be declared `partial` |
+| FG0017 | Error | Fingerprint class using `[FingerprintInstruction]` must not be nested |
 
 ## Funge-98 Compliance
 
@@ -211,6 +294,9 @@ Supply fingerprint instances at runtime through the attribute's
 containing type that returns `IEnumerable<IFingerprint>`:
 
 ```csharp
+using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Mode; // Esolang.Funge.Fingerprints.Mode package
+
 static partial class Program
 {
     public static IEnumerable<IFingerprint> GetFingerprints()
@@ -294,4 +380,7 @@ follow from the generated runtime's shape:
 ## Target Frameworks
 
 Generator: `netstandard2.0`  
-Consumer projects: `net8.0` · `net9.0` · `net10.0`
+Consumer projects using `[GenerateFungeMethod]`: `net10.0` · `net11.0`  
+Consumer projects using only `[FingerprintInstruction]` (with
+`Esolang.Funge.Abstractions`): `netstandard2.0` · `netstandard2.1` ·
+`net10.0` · `net11.0`, matching the fingerprint packages

@@ -26,6 +26,7 @@ dotnet add package Esolang.Funge.Fingerprints.Base
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Base;
 
 Console.WriteLine(Program.Run());
 

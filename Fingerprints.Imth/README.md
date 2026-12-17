@@ -43,6 +43,7 @@ dotnet add package Esolang.Funge.Fingerprints.Imth
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Imth;
 
 Console.WriteLine(Program.Run());
 

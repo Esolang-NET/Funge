@@ -33,6 +33,7 @@ dotnet add package Esolang.Funge.Fingerprints.Indv
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Indv;
 
 Console.WriteLine(Program.Run());
 

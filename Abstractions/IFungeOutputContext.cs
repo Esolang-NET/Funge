@@ -11,10 +11,10 @@ public interface IFungeOutputContext
     Task WriteStringAsync(string value);
 
     /// <summary>
-    /// 
+    /// Writes text followed by a line terminator to the program's standard output.
     /// </summary>
-    /// <param name="value"></param>
-    /// <returns></returns>
+    /// <param name="value">The text to write before the line terminator.</param>
+    /// <returns>A task that represents the asynchronous write operation.</returns>
     Task WriteLineAsync(string value);
 
     /// <summary>
@@ -25,9 +25,9 @@ public interface IFungeOutputContext
     Task WriteCharAsync(char value);
 
     /// <summary>
-    /// 
+    /// Writes an integer to the program's standard output.
     /// </summary>
-    /// <param name="value"></param>
-    /// <returns></returns>
+    /// <param name="value">The integer to write.</param>
+    /// <returns>A task that represents the asynchronous write operation.</returns>
     Task WriteIntAsync(int value);
 }

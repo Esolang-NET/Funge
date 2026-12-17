@@ -28,6 +28,7 @@ dotnet add package Esolang.Funge.Fingerprints.Arry
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Arry;
 
 Console.WriteLine(Program.Run());
 
