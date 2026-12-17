@@ -43,7 +43,9 @@ dotnet add package Esolang.Funge.Fingerprints.File
 ```csharp
 using Esolang.Funge;
 
-partial class FungeSample
+Console.WriteLine(Program.Run());
+
+static partial class Program
 {
     [GenerateFungeMethod("program.b98")]
     [FingerprintsProvider(nameof(GetFingerprints))]

@@ -55,16 +55,19 @@ samples/Generator.UseConsole/
 
 ### 3. `partial` メソッドに属性を付ける
 
-クラスは `partial` 宣言が必要です。
+トップレベルステートメントがエントリーポイントになります。生成メソッドは
+`static partial class Program` に宣言し、トップレベルステートメントを
+ホストするコンパイラ生成の partial `Program` クラスと合体させます。
 
 ```csharp
-namespace Esolang.Funge
+using Esolang.Funge;
+
+Console.WriteLine(Program.HelloWorld());
+
+static partial class Program
 {
-    partial class FungeSample
-    {
-        [GenerateFungeMethod("Programs/hello.b98")]
-        public static partial string HelloWorld();
-    }
+    [GenerateFungeMethod("Programs/hello.b98")]
+    public static partial string HelloWorld();
 }
 ```
 
@@ -87,13 +90,21 @@ namespace Esolang.Funge
 `.b98` ファイルを用意しなくても、`InlineSource` プロパティで Funge-98 コードを文字列リテラルとして直接埋め込めます。
 
 ```csharp
-// ファイルベース
-[GenerateFungeMethod("Programs/hello.b98")]
-public static partial string HelloWorld();
+using Esolang.Funge;
 
-// インライン — .b98 ファイル不要
-[GenerateFungeMethod(InlineSource = "64+\"!dlroW ,olleH\">:#,_@")]
-public static partial string HelloWorldInline();
+Console.WriteLine(Program.HelloWorld());
+Console.WriteLine(Program.HelloWorldInline());
+
+static partial class Program
+{
+    // ファイルベース
+    [GenerateFungeMethod("Programs/hello.b98")]
+    public static partial string HelloWorld();
+
+    // インライン — .b98 ファイル不要
+    [GenerateFungeMethod(InlineSource = "64+\"!dlroW ,olleH\">:#,_@")]
+    public static partial string HelloWorldInline();
+}
 ```
 
 `InlineSource` が設定されている場合、`sourcePath` 引数は無視されます。

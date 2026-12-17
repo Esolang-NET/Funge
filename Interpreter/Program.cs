@@ -7,7 +7,7 @@ return await RunWithCancelRegisterAsync(args);
 /// <summary>
 /// Entry point for the dotnet-funge command-line tool.
 /// </summary>
-partial class Program
+static partial class Program
 {
     /// <summary>
     /// Runs the dotnet-funge interpreter with the specified command-line arguments. This method initializes the command-line parser, adds the Funge commands, and invokes the appropriate command based on the provided arguments. It also supports cancellation through a CancellationToken, allowing for graceful termination of ongoing operations if requested.

@@ -9,9 +9,12 @@ Write Funge-98 once, call it as a C# method.
 ```csharp
 using Esolang.Funge;
 
-Console.WriteLine(FungeSample.HelloWorld());
+Console.WriteLine(Program.HelloWorld());
+Console.WriteLine(Program.HelloWorldInline());
 
-partial class FungeSample
+// Merges with the compiler-generated partial Program class
+// that hosts the top-level statements above.
+static partial class Program
 {
     // File-based
     [GenerateFungeMethod("Programs/hello.b98")]
