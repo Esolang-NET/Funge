@@ -306,4 +306,18 @@ public class FungeStepEngineTests
         var result = await FungeMcpTools.RunAsync("1.v", timeoutMs: 50);
         await Assert.That(result.Status).IsEqualTo("timeout");
     }
+
+    [Test]
+    public async Task ResolveStateToken_DecodeOverBudget_ReportsTimeout()
+    {
+        // A zero budget: even a fast invalid-token decode overran
+        // it, so the elapsed-time check reports timeout without
+        // depending on timer resolution.
+        var resolved = FungeStepEngine.ResolveStateToken(
+            "not-a-token", source: null, input: "",
+            suppliedFingerprintNames: null, inputClosed: null,
+            Policy(), validateSource: null,
+            CancellationToken.None, CancellationToken.None, timeoutMs: 0);
+        await Assert.That(resolved.TimedOut).IsTrue();
+    }
 }

@@ -431,14 +431,8 @@ static class FungeStepEngine
             // timeout between steps still issue a token.
             if (effectiveTimeoutToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 throw new OperationCanceledException(effectiveTimeoutToken);
-            else if (cancellationToken.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(cancellationToken);
-            }
-            else
-            {
-                status = "completed";
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+            status = "completed";
         }
         catch (OperationCanceledException) when (effectiveTimeoutToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
