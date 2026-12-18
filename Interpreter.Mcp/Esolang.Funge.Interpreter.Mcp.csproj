@@ -22,8 +22,18 @@
     <StripSymbols>true</StripSymbols>
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <VerifyReferenceAotCompatibility>false</VerifyReferenceAotCompatibility>
-    <PublishAot Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'any'">true</PublishAot>
     <ToolPackageRuntimeIdentifiers>win-x64;linux-x64;osx-x64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
+    <!-- PublishAot stays true for the RID-less pack as well: with
+         ToolPackageRuntimeIdentifiers set, that pack produces the
+         top-level pointer package (DotnetToolSettings.xml listing the
+         RID packages) that dnx / dotnet tool install resolve to the
+         matching RID package, and PublishAot=true is what limits the
+         SDK's inner RID packs during that pack to the host RID.
+         Only the portable 'any' pack turns AOT off. The property is
+         set here, not passed as a global -p:PublishAot, so it does
+         not propagate into referenced netstandard2.0 projects
+         (NETSDK1207). -->
+    <PublishAot Condition="'$(RuntimeIdentifier)' != 'any' and ('$(RuntimeIdentifier)' != '' or '$(ToolPackageRuntimeIdentifiers)' != '')">true</PublishAot>
   </PropertyGroup>
 
   <ItemGroup>
