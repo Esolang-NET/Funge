@@ -243,8 +243,41 @@ jobs:
             fi
           done
 
-          # Order: native RID packages → library packages → any/portable package
-          upload_files=("${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
+          # Standalone Native AOT executables, extracted from the RID tool
+          # packages so the release assets are byte-identical to the binaries
+          # shipped in the packages. Only the executable itself is taken; the
+          # Esolang.Generator.Abstractions.dll that rides along in the RID
+          # packages is not read by the AOT binary and is left out.
+          mkdir -p artifacts/executables
+          shopt -s nullglob
+          # Asset names cannot contain '/', and gh parses '#' in a file
+          # argument as a display-label separator, so flatten both in the tag.
+          asset_tag="${tag//[\/#]/-}"
+          executable_assets=()
+          for tool in dotnet-funge dotnet-funge-mcp; do
+            for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+              ext=""
+              if [ "$rid" = "win-x64" ]; then
+                ext=".exe"
+              fi
+              pkgs=(artifacts/aot/${tool}.${rid}.*.nupkg)
+              if [ "${#pkgs[@]}" -ne 1 ]; then
+                echo "::error::expected exactly one ${tool}.${rid}.*.nupkg in artifacts/aot, found ${#pkgs[@]}"
+                exit 1
+              fi
+              asset="artifacts/executables/${tool}-${asset_tag}-${rid}${ext}"
+              unzip -p "${pkgs[0]}" "tools/any/${rid}/${tool}${ext}" > "$asset"
+              if [ ! -s "$asset" ]; then
+                echo "::error::extracted executable is empty: $asset"
+                exit 1
+              fi
+              executable_assets+=("$asset")
+            done
+          done
+
+          # Order: standalone executables → native RID packages → library
+          # packages → any/portable package
+          upload_files=("${executable_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
 
           prerelease_flag=""
           if [[ "$tag" == *-* ]]; then
