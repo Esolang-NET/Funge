@@ -28,6 +28,7 @@ dotnet add package Esolang.Funge.Fingerprints.Date
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Date;
 
 Console.WriteLine(Program.Run());
 

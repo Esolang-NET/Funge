@@ -2,6 +2,9 @@
 
 [![.NET](https://github.com/Esolang-NET/Funge/actions/workflows/dotnet.yml/badge.svg)](https://github.com/Esolang-NET/Funge/actions/workflows/dotnet.yml)
 
+> **Version note:** This README describes **4.0.0**. Step execution, state tokens, and the
+> fingerprint descriptor / parameter-injection form are 4.0.0 features and are not available in 3.2.2.
+
 ## Quick Start (Generator)
 
 Write Funge-98 once, call it as a C# method.
@@ -38,9 +41,15 @@ For detailed Generator signatures and patterns, see:
 
 ### Generator Signatures
 
-| Attribute Argument | `partial` Method Parameters (Input) | `partial` Method Return Types (Output) |
+| Attribute Argument | `partial` Method Parameters | `partial` Method Return Types |
 | :--- | :--- | :--- |
-| `string` (Path/Inline) | `TextReader?`, `PipeReader?`, `byte[]?` | `void`, `string`, `string?`, `int`, `Task`, `ValueTask`, `IEnumerable<byte>`, `IAsyncEnumerable<byte>` |
+| `string` (path) or `InlineSource` | Input: `string`, `TextReader`, `PipeReader` (the reader forms may be nullable). Output sink: `TextWriter`, `PipeWriter` (nullable forms accepted). Arguments/environment: `string[]`, `IEnumerable<string>` (bound by parameter name). Also `CancellationToken` and `ILogger` / `ILogger<T>` | `void`, `int`, `string`, `string?`, `Task`, `Task<int>`, `Task<string>`, `Task<string?>`, `ValueTask`, `ValueTask<int>`, `ValueTask<string>`, `ValueTask<string?>`, `IEnumerable<byte>`, `IAsyncEnumerable<byte>` |
+
+See the [Generator README](./Generator/README.md) for how parameters are bound and which
+combinations are rejected. Fingerprint handlers can likewise be declared with
+`[FingerprintInstruction]` on a `partial class` (parameter injection); of the built-in
+fingerprint instructions, 322/322 declare descriptors and 319/322 use the parameter-injection
+form (the remaining three are FING).
 
 For runnable examples, see:
 

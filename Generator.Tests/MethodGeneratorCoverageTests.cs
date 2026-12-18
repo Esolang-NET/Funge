@@ -500,7 +500,7 @@ public class MethodGeneratorCoverageTests
         RunGenerators(source, out var comp, out var diag, cancellationToken: cancellationToken);
         await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = GeneratedText(comp);
-        await Assert.That(generated).Contains("StreamReader(input.AsStream())");
+        await Assert.That(generated).Contains("StreamReader(__fungePipeReader.AsStream())");
         await Assert.That(generated).Contains("__RunTaskWithPipeWriter");
         await Assert.That(generated).Contains("__RunValueTaskWithPipeWriter");
     }

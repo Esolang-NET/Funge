@@ -38,6 +38,7 @@ dotnet add package Esolang.Funge.Fingerprints.Long
 
 ```csharp
 using Esolang.Funge;
+using Esolang.Funge.Fingerprints.Long;
 
 Console.WriteLine(Program.Run());
 

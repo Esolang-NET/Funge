@@ -46,10 +46,10 @@ public readonly record struct FungeStepInfo(
 /// carries settings and results; the interpreter state itself
 /// (instruction pointers, stack stacks, loaded semantics) stays inside
 /// the processor run and can be observed at step boundaries through
-/// <see cref="CaptureState"/>, but a run cannot yet be suspended and
-/// resumed from the context. Keeping space, options, and results
-/// together in one object leaves room to move execution state into the context later
-/// without changing how callers construct a processor.
+/// <see cref="CaptureState"/>. Suspending and resuming a run is done
+/// through <see cref="FungeProcessor.TryCaptureExecutionState"/> /
+/// <see cref="FungeProcessor.RestoreExecutionState"/> (and the state
+/// tokens built on them), not through the context alone.
 /// <see cref="MaxSteps"/> defaults to <see langword="null"/>
 /// (unlimited), preserving the historical behavior. Hosts that run
 /// untrusted programs (such as an MCP server) should set it so a program

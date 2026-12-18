@@ -2,6 +2,10 @@
 
 Shared abstractions and built-in fingerprint implementations for [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown).
 
+> **Version note:** This README describes **4.0.0**. The fingerprint descriptor /
+> parameter-injection form and the state-capture capabilities are 4.0.0 features
+> and are not available in 3.2.2.
+
 ## Overview
 
 This package provides the interfaces and types needed to implement custom Funge-98 fingerprints,
@@ -48,24 +52,37 @@ IFingerprint nullFp = NullFingerprint.Instance;
 
 ### Implementing a custom fingerprint
 
+Declare handlers with `[FingerprintInstruction]` on a `partial class`
+(the standard fingerprints use `sealed partial class`; `sealed` is not required)
+(parameter injection: parameters declare operands popped in parameter order,
+the return value is pushed, and `Effects` declares side effects). The
+`Esolang.Funge.Generator` package then generates the `Instructions`
+dictionary, including a `FingerprintInstructionDescriptor` per instruction,
+so this form needs that package referenced as well:
+
 ```csharp
 using Esolang.Funge;
 
-public sealed class MyFingerprint : IFingerprint
+public sealed partial class MyFingerprint : IFingerprint
 {
-    public static readonly MyFingerprint Instance = new();
-
     // "MYFP" → 0x4D594650
     public int Handprint { get; } = FingerprintHandprint.Compute("MYFP");
 
-    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; } =
-        new FingerprintBuilder()
-            .Add('A', static ctx => ctx.Push(42))
-            .Add('B', static ctx => ctx.Reflect())
-            // ...
-            .BuildInstructions();
+    [FingerprintInstruction('A')]
+    static int PushAnswer() => 42;
+
+    [FingerprintInstruction('B', Effects = FingerprintEffects.MayReflect)]
+    static void Reflect(IFungeExecutionContext ctx) => ctx.Reflect();
 }
 ```
+
+Of the built-in fingerprint instructions, 322/322 declare descriptors and
+319/322 use this parameter-injection form (the remaining three are FING). The hand-written
+`FingerprintBuilder` registration remains available for dynamic or
+third-party registration; handlers added without a descriptor get the
+conservative `FingerprintInstructionDescriptor.Unknown`. See the
+[Generator README](https://github.com/Esolang-NET/Funge/blob/main/Generator/README.md) for the recognized parameter and
+return types and diagnostics FG0013–FG0017.
 
 ### Registering with the Generator
 
@@ -86,6 +103,6 @@ static partial class Program
 
 ## Target Frameworks
 
-`netstandard2.0` · `netstandard2.1` · `net10.0`
+`netstandard2.0` · `netstandard2.1` · `net10.0` · `net11.0`
 
 AOT / trimming compatible.

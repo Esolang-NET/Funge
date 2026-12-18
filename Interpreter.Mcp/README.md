@@ -2,6 +2,9 @@
 
 Model Context Protocol (MCP) server for Funge-98 programs, served over stdio.
 
+> **Version note:** This README describes **4.0.0**. `funge_step` and state tokens
+> are 4.0.0 features and are not available in 3.2.2 (which has `funge_run` only).
+
 <!-- mcp-name: io.github.Esolang-NET/funge-mcp -->
 
 ## Install
@@ -289,6 +292,10 @@ to strings — the same shape the CLI reads/writes with
   `v1:<key>=<value>,<value>;<key>=...` (for example HRTI's mark age is
   `v1:0=<microseconds>`). The state token's internal entry-list format
   is unchanged.
+
+## Target Frameworks
+
+`net11.0`
 
 ## See also
 
