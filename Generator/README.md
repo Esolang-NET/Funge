@@ -249,12 +249,12 @@ register through `FingerprintBuilder` with explicit descriptors.
 | [FG0009](Rules/FG0009.md) | Info | Program appears to use input (`&`/`~`) but no input parameter is declared (static best-effort scan; runtime throws if reached) |
 | [FG0010](Rules/FG0010.md) | Hidden | Input parameter declared but program never reads input |
 | [FG0011](Rules/FG0011.md) | Error | Method must be partial |
-| FG0012 | Error | `FingerprintsProvider` member not found or not a valid method/property returning `IEnumerable<IFingerprint>` |
-| FG0013 | Error | `[FingerprintInstruction]` letter is not in `A`–`Z` |
-| FG0014 | Error | Duplicate `[FingerprintInstruction]` letter in the same fingerprint class |
-| FG0015 | Error | Unsupported fingerprint instruction signature (parameter/return type, by-reference or nullable parameter, generic method, or a containing type that is not a non-static, non-file class) |
-| FG0016 | Error | Fingerprint class using `[FingerprintInstruction]` must be declared `partial` |
-| FG0017 | Error | Fingerprint class using `[FingerprintInstruction]` must not be nested |
+| [FG0012](Rules/FG0012.md) | Error | `FingerprintsProvider` member not found or not a valid method/property returning `IEnumerable<IFingerprint>` |
+| [FG0013](Rules/FG0013.md) | Error | `[FingerprintInstruction]` letter is not in `A`–`Z` |
+| [FG0014](Rules/FG0014.md) | Error | Duplicate `[FingerprintInstruction]` letter in the same fingerprint class |
+| [FG0015](Rules/FG0015.md) | Error | Unsupported fingerprint instruction signature (parameter/return type, by-reference or nullable parameter, generic method, or a containing type that is not a non-static, non-file class) |
+| [FG0016](Rules/FG0016.md) | Error | Fingerprint class using `[FingerprintInstruction]` must be declared `partial` |
+| [FG0017](Rules/FG0017.md) | Error | Fingerprint class using `[FingerprintInstruction]` must not be nested |
 
 ## Funge-98 Compliance
 

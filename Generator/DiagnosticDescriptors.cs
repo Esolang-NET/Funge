@@ -162,7 +162,7 @@ public static class DiagnosticDescriptors
     /// <summary>FG0016: Fingerprint class must be partial.</summary>
     public static readonly DiagnosticDescriptor FingerprintTypeNotPartial = new(
         id: "FG0016", title: "Fingerprint class must be partial",
-        messageFormat: "The fingerprint class '{0}' must be declared partial (standard form: partial sealed class) so the generator can emit Instructions",
+        messageFormat: "The fingerprint class '{0}' must be declared partial (standard form: sealed partial class) so the generator can emit Instructions",
         category: Category, defaultSeverity: DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     /// <summary>FG0017: Fingerprint class must not be nested.</summary>

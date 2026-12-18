@@ -8,7 +8,7 @@ namespace Esolang.Funge.Generator;
 
 /// <summary>
 /// Generates the <c>IFingerprint.Instructions</c> dictionary for a
-/// <c>partial sealed class</c> whose methods are declared with
+/// <c>sealed partial class</c> whose methods are declared with
 /// <c>Esolang.Funge.FingerprintInstructionAttribute</c>. Method parameters
 /// declare operands (parameter injection, in pop order); the attribute's
 /// <c>Effects</c> declares side effects. The generated dictionary bundles
