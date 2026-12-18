@@ -13,6 +13,8 @@ The format is based on Keep a Changelog.
 ### Fixed
 
 - `dotnet-funge-mcp`: shortened the MCP Registry `server.json` description to 79 characters so it fits the registry's 100-character limit; no API or behavior change.
+- `dotnet-funge` / `dotnet-funge-mcp`: the RID-less (meta) tool packages are now top-level pointer packages listing the RID-specific packages, so `dnx` / `dotnet tool install` select the Native AOT package for the current platform (falling back to the portable `any` package on other platforms) instead of always running the portable DLL build.
+- `dotnet-funge` / `dotnet-funge-mcp` (linux-x64): the Native AOT binaries are now built on ubuntu-22.04 instead of ubuntu-latest, lowering the required glibc from 2.43 to the 2.35 generation so `dnx`-selected AOT packages also run on older Linux distributions.
 
 ## [4.0.0] - 2026-12-18
 

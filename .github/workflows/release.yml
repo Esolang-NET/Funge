@@ -34,7 +34,14 @@ jobs:
         include:
           - os: windows-latest
             rid: win-x64
-          - os: ubuntu-latest
+          # Pin linux-x64 to ubuntu-22.04 (glibc 2.35) so the Native
+          # AOT binary does not require a newer glibc than necessary
+          # (ubuntu-latest produced a glibc 2.43 requirement). The
+          # ubuntu-22.04 runner enters brownout on 2027-03-23 and is
+          # removed on 2027-04-17, so before then this must move to
+          # ubuntu-24.04 (glibc 2.39) or to building inside an
+          # ubuntu:22.04 container.
+          - os: ubuntu-22.04
             rid: linux-x64
           - os: macos-latest
             rid: osx-x64
@@ -142,8 +149,6 @@ jobs:
 
       - name: Pack Libraries
         run: |
-          dotnet pack Interpreter/Esolang.Funge.Interpreter.csproj -c Release -o artifacts/meta --no-build -p:ToolPackageRuntimeIdentifiers="" -p:ContinuousIntegrationBuild=true
-          dotnet pack Interpreter.Mcp/Esolang.Funge.Interpreter.Mcp.csproj -c Release -o artifacts/meta --no-build -p:ToolPackageRuntimeIdentifiers="" -p:ContinuousIntegrationBuild=true
           while IFS= read -r project; do
             dotnet pack "$project" -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
           done < <(find . -type f -name "*.csproj" \
@@ -154,12 +159,43 @@ jobs:
             ! -path "./samples/*" \
             ! -path "./Generator.CoverageProbe/*" | sort)
 
+      - name: Install dependencies (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev
+
+      # The RID-less pack of a tool with ToolPackageRuntimeIdentifiers
+      # produces the top-level pointer package that dnx / dotnet tool
+      # install resolve to the matching RID package (or the portable
+      # 'any' package). PublishAot=true in the tool projects limits
+      # the SDK's inner RID packs during this pack to the host RID, so
+      # the restore must include that RID's assets (NETSDK1047
+      # otherwise) and the pack cannot be --no-build (the inner pack
+      # publishes the AOT binary). The inner linux-x64 packages
+      # produced alongside the pointers duplicate the build-aot
+      # artifacts, so they are removed, keeping only the pointers in
+      # artifacts/meta.
+      - name: Pack pointer (meta) tool packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore Interpreter/Esolang.Funge.Interpreter.csproj -r linux-x64 -p:ContinuousIntegrationBuild=true
+          dotnet restore Interpreter.Mcp/Esolang.Funge.Interpreter.Mcp.csproj -r linux-x64 -p:ContinuousIntegrationBuild=true
+          dotnet pack Interpreter/Esolang.Funge.Interpreter.csproj -c Release -o artifacts/meta --no-restore -p:ContinuousIntegrationBuild=true
+          dotnet pack Interpreter.Mcp/Esolang.Funge.Interpreter.Mcp.csproj -c Release -o artifacts/meta --no-restore -p:ContinuousIntegrationBuild=true
+          shopt -s nullglob
+          for pkg in artifacts/meta/*; do
+            if [[ ! "$pkg" =~ /(dotnet-funge|dotnet-funge-mcp)\.[0-9][^/]*\.nupkg$ ]]; then
+              rm "$pkg"
+            fi
+          done
+          .github/scripts/verify-pointer-packages.sh artifacts/meta
+
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             artifacts/meta/*.nupkg
-            artifacts/meta/*.snupkg
             artifacts/nuget/*.nupkg
             artifacts/nuget/*.snupkg
 
@@ -190,7 +226,8 @@ jobs:
           # 1. RID-specific AOT packages (win-x64, linux-x64, osx-*, etc.) without symbols
           #    (RID-specific AOT packages contain native binaries and have no valid snupkg)
           # 2. any/portable package
-          # 3. no-RID meta packages (the main dotnet-funge / dotnet-funge-mcp tool entry points)
+          # 3. no-RID pointer (meta) packages (the main dotnet-funge / dotnet-funge-mcp tool
+          #    entry points; staged after the RID/any packages they point to)
           # 4. Library packages (Abstractions, Fingerprints.File, Generator, Parser, Processor)
           for pkg in artifacts/aot/*.nupkg; do
             [[ "$pkg" =~ \.(win|linux|osx|freebsd|android|ios)- ]] || continue
