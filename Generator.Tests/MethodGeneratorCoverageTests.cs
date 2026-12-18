@@ -275,6 +275,46 @@ public class MethodGeneratorCoverageTests
 
     [Test]
     [Timeout(Timeout)]
+    public async Task RequiredOutput_ReportsFG0008AsInfo(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial void Run();
+            }
+            """;
+        RunGenerators(source, out _, out var diag, cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0008").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(1);
+        await Assert.That(matches[0].Severity).IsEqualTo(DiagnosticSeverity.Info);
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task UnusedInput_ReportsFG0010AsHidden(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void Run(string input);
+            }
+            """;
+        RunGenerators(source, out _, out var diag, cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0010").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(1);
+        await Assert.That(matches[0].Severity).IsEqualTo(DiagnosticSeverity.Hidden);
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
     public async Task FingerprintsProviderWithoutAbstractions_ReportsFG0012(CancellationToken cancellationToken)
     {
         const string source = """
