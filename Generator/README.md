@@ -46,9 +46,8 @@ Reader input (`TextReader` / `PipeReader`) and output-sink
 (`TextWriter` / `PipeWriter`) parameters may also be declared in nullable
 form (`TextReader?`, `PipeWriter?`, and so on); a `string` input parameter
 must be non-nullable (`string?` is reported as FG0003). Passing an
-actual `null` reader/writer is not a supported way to disable I/O;
-declare the non-nullable form and pass `TextReader.Null` /
-`TextWriter.Null` instead. A `string[]` /
+actual `null` reader/writer is treated as `TextReader.Null` /
+`TextWriter.Null` (input reads as EOF, output is discarded). A `string[]` /
 `IEnumerable<string>` parameter whose name contains neither `arg` nor
 `env` is not bound and is reported as an unsupported parameter (FG0003),
 as is any other parameter type (for example `byte[]`).

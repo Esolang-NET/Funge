@@ -581,14 +581,25 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
     static void EmitBody(StringBuilder sb, FungeSpace space, FungeExecutionBinding fungeBinding, bool isStatic, CancellationToken cancellationToken)
     {
         var binding = fungeBinding.Binding;
+        // Reader/writer parameters may be declared nullable; a null
+        // argument is treated as TextReader.Null / TextWriter.Null
+        // (input reads as EOF, output is discarded) instead of
+        // dereferencing or passing the maybe-null value on, which
+        // would warn CS8602/CS8604 in the generated code.
         var inputExpr = binding.InputKind switch
         {
             MethodInputKind.String => $"new {Names.StringReader}({binding.InputExpression} ?? string.Empty)",
-            MethodInputKind.TextReader => binding.InputExpression,
-            MethodInputKind.PipeReader => $"new {Names.StreamReader}({binding.InputExpression}.AsStream())",
+            MethodInputKind.TextReader => $"({binding.InputExpression} ?? {Names.TextReader}.Null)",
+            MethodInputKind.PipeReader => $"({binding.InputExpression} is {{ }} __fungePipeReader ? new {Names.StreamReader}(__fungePipeReader.AsStream()) : {Names.TextReader}.Null)",
             // MethodInputKind.None is the only remaining valid kind.
             _ => $"{Names.TextReader}.Null",
         };
+        var outputExpr = binding.OutputKind == MethodOutputKind.TextWriter
+            ? $"({binding.OutputExpression} ?? {Names.TextWriter}.Null)"
+            : $"{Names.TextWriter}.Null";
+        var pipeWriterExpr = binding.OutputKind == MethodOutputKind.PipeWriter
+            ? $"({binding.OutputExpression} is {{ }} __fungePipeWriter ? new {Names.StreamWriter}(__fungePipeWriter.AsStream(), {Names.Encoding}.UTF8, 1024, leaveOpen: true) : null)"
+            : "null";
         var cancellationTokenExpr = binding.CancellationTokenName is null
             ? $"{Names.CancellationToken}.None"
             : binding.CancellationTokenName;
@@ -615,16 +626,14 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     if (binding.OutputKind == MethodOutputKind.PipeWriter)
                     {
                         sb.AppendLine($"""
-                using var __fungeOutput = new {Names.StreamWriter}({binding.OutputExpression}.AsStream(), {Names.Encoding}.UTF8, 1024, leaveOpen: true);
+                using var __fungeOutput = {pipeWriterExpr};
                 {Names.FungeRuntime}.RunSync(
-                    __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, __fungeOutput, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
+                    __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, __fungeOutput ?? {Names.TextWriter}.Null, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                     }
                     else
                     {
-                        var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
-                            ? binding.OutputExpression
-                            : $"{Names.TextWriter}.Null";
+                        var outExpr = outputExpr;
                         sb.AppendLine($"""
                 {Names.FungeRuntime}.RunSync(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
@@ -637,16 +646,14 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 if (binding.OutputKind == MethodOutputKind.PipeWriter)
                 {
                     sb.AppendLine($"""
-                using var __fungeOutput = new {Names.StreamWriter}({binding.OutputExpression}.AsStream(), {Names.Encoding}.UTF8, 1024, leaveOpen: true);
+                using var __fungeOutput = {pipeWriterExpr};
                 return {Names.FungeRuntime}.RunSync(
-                    __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, __fungeOutput, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
+                    __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, __fungeOutput ?? {Names.TextWriter}.Null, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
         """);
                 }
                 else
                 {
-                    var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
-                        ? binding.OutputExpression
-                        : $"{Names.TextWriter}.Null";
+                    var outExpr = outputExpr;
                     sb.AppendLine($"""
                 return {Names.FungeRuntime}.RunSync(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
@@ -672,17 +679,15 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {{GeneratedCodeAttributeSource}}
                 async {{Names.Task}} __RunTaskWithPipeWriter()
                 {
-                    using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
+                    using var __fungeOutput = {{pipeWriterExpr}};
                     await {{Names.FungeRuntime}}.RunTask(
-                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
+                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput ?? {{Names.TextWriter}}.Null, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
                 }
         """);
                     }
                     else
                     {
-                        var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
-                            ? binding.OutputExpression
-                            : $"{Names.TextWriter}.Null";
+                        var outExpr = outputExpr;
                         sb.AppendLine($"""
                 return {Names.FungeRuntime}.RunTask(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
@@ -700,17 +705,15 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {{GeneratedCodeAttributeSource}}
                 async {{Names.Task}}<int> __RunTaskIntWithPipeWriter()
                 {
-                    using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
+                    using var __fungeOutput = {{pipeWriterExpr}};
                     return await {{Names.FungeRuntime}}.RunTaskInt(
-                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
+                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput ?? {{Names.TextWriter}}.Null, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
                 }
         """);
                 }
                 else
                 {
-                    var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
-                        ? binding.OutputExpression
-                        : $"{Names.TextWriter}.Null";
+                    var outExpr = outputExpr;
                     sb.AppendLine($"""
                 return {Names.FungeRuntime}.RunTaskInt(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
@@ -748,17 +751,15 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {{GeneratedCodeAttributeSource}}
                 async {{Names.ValueTask}} __RunValueTaskWithPipeWriter()
                 {
-                    using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
+                    using var __fungeOutput = {{pipeWriterExpr}};
                     await {{Names.FungeRuntime}}.RunValueTask(
-                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
+                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput ?? {{Names.TextWriter}}.Null, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
                 }
         """);
                     }
                     else
                     {
-                        var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
-                            ? binding.OutputExpression
-                            : $"{Names.TextWriter}.Null";
+                        var outExpr = outputExpr;
                         sb.AppendLine($"""
                 return {Names.FungeRuntime}.RunValueTask(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
@@ -776,17 +777,15 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 {{GeneratedCodeAttributeSource}}
                 async {{Names.ValueTask}}<int> __RunValueTaskIntWithPipeWriter()
                 {
-                    using var __fungeOutput = new {{Names.StreamWriter}}({{binding.OutputExpression}}.AsStream(), {{Names.Encoding}}.UTF8, 1024, leaveOpen: true);
+                    using var __fungeOutput = {{pipeWriterExpr}};
                     return await {{Names.FungeRuntime}}.RunValueTaskInt(
-                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
+                        __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {{inputExpr}}, __fungeOutput ?? {{Names.TextWriter}}.Null, {{(binding.HasExplicitInput ? "true" : "false")}}, {{(binding.HasExplicitOutput ? "true" : "false")}}, {{cancellationTokenExpr}}, {{argsExpr}}, {{envsExpr}}{{loggerExpr}}{{fingerprintsExpr}}).ConfigureAwait(false);
                 }
         """);
                 }
                 else
                 {
-                    var outExpr = binding.OutputKind == MethodOutputKind.TextWriter
-                        ? binding.OutputExpression
-                        : $"{Names.TextWriter}.Null";
+                    var outExpr = outputExpr;
                     sb.AppendLine($"""
                 return {Names.FungeRuntime}.RunValueTaskInt(
                     __cells, __minX, __minY, __minZ, __maxX, __maxY, __maxZ, {inputExpr}, {outExpr}, {(binding.HasExplicitInput ? "true" : "false")}, {(binding.HasExplicitOutput ? "true" : "false")}, {cancellationTokenExpr}, {argsExpr}, {envsExpr}{loggerExpr}{fingerprintsExpr});
