@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- Release automation: the GitHub Release now also carries standalone Native AOT executables (`dotnet-funge-<tag>-<rid>` and `dotnet-funge-mcp-<tag>-<rid>`, `.exe` on win-x64, for win-x64/linux-x64/osx-x64/osx-arm64), extracted from the RID tool packages so they are byte-identical to the packaged binaries — the same single-file assets that were added by hand for v4.0.0.
+
 ### Fixed
 
 - `dotnet-funge-mcp`: shortened the MCP Registry `server.json` description to 79 characters so it fits the registry's 100-character limit; no API or behavior change.
