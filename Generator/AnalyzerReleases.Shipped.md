@@ -31,3 +31,23 @@ FG0009 | Funge | Info | Funge | Warning | Static best-effort diagnostic; runtime
 Rule ID | Category | Severity | Notes
 --------|----------|----------|--------------------
 FG0011 | Funge | Error | Method must be partial
+
+## Release 2.0.4.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|--------------------
+FG0012 | Funge | Error | Invalid fingerprints provider
+
+## Release 4.0.0.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|--------------------
+FG0013 | Funge | Error | Invalid fingerprint instruction letter
+FG0014 | Funge | Error | Duplicate fingerprint instruction letter
+FG0015 | Funge | Error | Unsupported fingerprint instruction signature
+FG0016 | Funge | Error | Fingerprint class must be partial
+FG0017 | Funge | Error | Fingerprint class must not be nested
