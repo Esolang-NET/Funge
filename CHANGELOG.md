@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- `dotnet-funge-mcp`: shortened the MCP Registry `server.json` description to 79 characters so it fits the registry's 100-character limit; no API or behavior change.
+
 ## [4.0.0] - 2026-12-18
 
 ### Added
