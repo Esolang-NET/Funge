@@ -6,8 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-18
+
 ### Added
 
+- Version set to `4.0.1`. The `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies remain at `4.0.0`.
 - Release automation: the GitHub Release now also carries standalone Native AOT executables (`dotnet-funge-<tag>-<rid>` and `dotnet-funge-mcp-<tag>-<rid>`, `.exe` on win-x64, for win-x64/linux-x64/osx-x64/osx-arm64), extracted from the RID tool packages so they are byte-identical to the packaged binaries — the same single-file assets that were added by hand for v4.0.0.
 
 ### Fixed
@@ -270,7 +273,8 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v4.0.1...HEAD
+[4.0.1]: https://github.com/Esolang-NET/Funge/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/Esolang-NET/Funge/compare/v3.2.2...v4.0.0
 [3.2.2]: https://github.com/Esolang-NET/Funge/compare/v3.2.1...v3.2.2
 [3.2.1]: https://github.com/Esolang-NET/Funge/compare/v3.2.0...v3.2.1
