@@ -6,6 +6,20 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `Esolang.Funge.Generator`: new diagnostics FG0018–FG0022. FG0018 (Warning) reports a program that uses fingerprint load/unload (`(` / `)`) without a `FingerprintsProvider` — without a provider the generated runtime only appears to load (it pushes the success flag `1` without registering semantics) and `A`–`Z` always reflect. FG0019 (Warning) reports a source path that does not uniquely match an `AdditionalFiles` candidate — several candidates tied at the best match rank, or a directory-qualified path that only matches by file name (candidates are now ranked exact path > path suffix > file name only instead of first-match-of-any-kind, `./` and duplicate separators are normalized, and the first candidate is still used). FG0020–FG0022 (Hidden) are the unused-side counterparts of FG0010: unused output, unused `args`/`envs` parameters when the program never uses `y`, and an unused `FingerprintsProvider` when the program never loads/unloads a fingerprint. All of these use the same static best-effort scan of the initial program space as FG0008–FG0010, so instructions written at runtime with `p` are not seen. Source matching also honors the `FungeLogicalPath` metadata, and the packaged `.targets` now keeps the relative directory in the intermediate `.funge.txt` path and in the default logical path (previously same-named `FungeSource` files in different directories overwrote each other in the intermediate directory and collapsed into a single `AdditionalFiles` item), neutralizing `..` segments and drive-letter colons so copies stay inside the intermediate output directory.
+
+### Fixed
+
+- `Esolang.Funge.Generator`: the generated partial declaration of the containing type now repeats `readonly` and `ref` modifiers, so generated methods can live in `readonly partial struct`, `ref partial struct`, `readonly ref partial struct`, and `readonly partial record struct` containing types without the partial declarations disagreeing on the type kind.
+- `Esolang.Funge.Generator`: the FG0008 diagnostic message no longer shows the XML entity references `&lt;`/`&gt;` literally; it now reads `IEnumerable<byte>`.
+
+### Changed
+
+- `Esolang.Funge.Generator`: FG0005 (language version too low, Warning) now requires C# 9.0 instead of C# 8.0, because the generated code uses C# 9.0 elements such as extended partial methods and `is not` patterns. Severity and category are unchanged, so no `AnalyzerReleases` changed-rule entry applies (the release-tracking analyzer rejects a changed-rule entry whose category and severity are unchanged).
+
+
 ## [4.0.0] - 2026-12-18
 
 ### Added

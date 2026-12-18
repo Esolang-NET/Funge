@@ -147,7 +147,18 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
         var generatedTargets = source.Collect();
 
         var additionalFiles = context.AdditionalTextsProvider
-            .Select(static (text, token) => (text.Path, Text: text.GetText(token)?.ToString()))
+            .Combine(context.AnalyzerConfigOptionsProvider)
+            .Select(static (pair, token) =>
+            {
+                var (text, optionsProvider) = pair;
+                // The .targets file records the original FungeSource
+                // location in FungeLogicalPath metadata (the additional
+                // file itself is an intermediate .funge.txt copy), so
+                // source matching can use the logical path when present.
+                optionsProvider.GetOptions(text).TryGetValue(
+                    "build_metadata.AdditionalFiles.FungeLogicalPath", out var logicalPath);
+                return (text.Path, Text: text.GetText(token)?.ToString(), LogicalPath: logicalPath);
+            })
             .Collect();
 
         var languageVersion = context.ParseOptionsProvider
@@ -198,7 +209,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     continue;
                 }
 
-                if (!IsLanguageVersionAtLeastCSharp8(langVersion))
+                if (!IsLanguageVersionAtLeastCSharp9(langVersion))
                 {
                     ctx.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.LanguageVersionTooLow,
@@ -271,28 +282,56 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 }
                 else
                 {
-                    foreach (var (filePath, fileText) in files)
+                    // Rank candidates by match specificity instead of
+                    // taking the first match of any kind: an exact path
+                    // match beats a path-suffix match, which beats a
+                    // file-name-only match. Several distinct candidates
+                    // tied at the best rank are ambiguous (FG0019); the
+                    // first of them still wins so generation continues.
+                    var normalizedSource = NormalizePath(sourcePath!);
+                    var bestRank = int.MaxValue;
+                    var bestCandidates = new List<(string Path, string PhysicalPath, string Text)>();
+                    foreach (var (filePath, fileText, logicalPath) in files)
                     {
                         ctx.CancellationToken.ThrowIfCancellationRequested();
                         if (filePath is null || fileText is null) continue;
-                        var normalizedSource = NormalizePath(sourcePath!);
-                        var normalizedFile = NormalizePath(filePath);
-                        // Strip the ".funge.txt" intermediate suffix that the .targets file appends
-                        const string fungeSuffix = ".funge.txt";
-                        var compareFile = normalizedFile.EndsWith(fungeSuffix, StringComparison.OrdinalIgnoreCase)
-                            ? normalizedFile[..^fungeSuffix.Length]
-                            : normalizedFile;
-                        if (string.Equals(compareFile, normalizedSource, StringComparison.OrdinalIgnoreCase)
-                            || compareFile.EndsWith("/" + normalizedSource, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(Path.GetFileName(compareFile),
-                                   Path.GetFileName(normalizedSource), StringComparison.OrdinalIgnoreCase))
+                        string compareFile;
+                        if (!string.IsNullOrWhiteSpace(logicalPath))
                         {
-                            sourceText = fileText;
-                            break;
+                            compareFile = NormalizePath(logicalPath!);
                         }
+                        else
+                        {
+                            var normalizedFile = NormalizePath(filePath);
+                            // Strip the ".funge.txt" intermediate suffix that the .targets file appends
+                            const string fungeSuffix = ".funge.txt";
+                            compareFile = normalizedFile.EndsWith(fungeSuffix, StringComparison.OrdinalIgnoreCase)
+                                ? normalizedFile[..^fungeSuffix.Length]
+                                : normalizedFile;
+                        }
+                        var rank = string.Equals(compareFile, normalizedSource, StringComparison.OrdinalIgnoreCase) ? 0
+                            : compareFile.EndsWith("/" + normalizedSource, StringComparison.OrdinalIgnoreCase) ? 1
+                            : string.Equals(Path.GetFileName(compareFile),
+                                   Path.GetFileName(normalizedSource), StringComparison.OrdinalIgnoreCase) ? 2
+                            : int.MaxValue;
+                        if (rank == int.MaxValue || rank > bestRank) continue;
+                        if (rank < bestRank)
+                        {
+                            bestRank = rank;
+                            bestCandidates.Clear();
+                        }
+                        // The same file listed twice (same physical path,
+                        // logical path, and text) is one candidate, not
+                        // an ambiguity. Distinct physical files that
+                        // share a logical path stay distinct candidates.
+                        if (!bestCandidates.Any(candidate =>
+                                string.Equals(candidate.Path, compareFile, StringComparison.OrdinalIgnoreCase)
+                                && string.Equals(candidate.PhysicalPath, NormalizePath(filePath), StringComparison.OrdinalIgnoreCase)
+                                && candidate.Text == fileText))
+                            bestCandidates.Add((compareFile, NormalizePath(filePath), fileText));
                     }
 
-                    if (sourceText is null)
+                    if (bestCandidates.Count == 0)
                     {
                         ctx.ReportDiagnostic(Diagnostic.Create(
                             DiagnosticDescriptors.SourceFileNotFound,
@@ -300,6 +339,24 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                             sourcePath));
                         continue;
                     }
+
+                    // A file-name-only match (rank 2) means the
+                    // directory part of the specified path matched no
+                    // candidate, so warn even for a single candidate:
+                    // it may be a same-named file from another
+                    // directory than the one specified.
+                    if (bestCandidates.Count > 1 || bestRank == 2)
+                        ctx.ReportDiagnostic(Diagnostic.Create(
+                            DiagnosticDescriptors.AmbiguousSourceFile,
+                            method.Identifier.GetLocation(),
+                            sourcePath,
+                            string.Join(", ", bestCandidates.Select(candidate =>
+                                bestCandidates.Count(other => string.Equals(
+                                    other.Path, candidate.Path, StringComparison.OrdinalIgnoreCase)) > 1
+                                    ? $"{candidate.Path} [{candidate.PhysicalPath}]"
+                                    : candidate.Path))));
+
+                    sourceText = bestCandidates[0].Text;
                 }
 
                 // Parse the Funge space
@@ -307,8 +364,9 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 var space = FungeParser.Parse(sourceText!, ctx.CancellationToken);
                 ctx.CancellationToken.ThrowIfCancellationRequested();
 
-                // Scan for I/O usage
-                var (usesOutput, usesInput) = ScanFungeIo(space, ctx.CancellationToken);
+                // Scan for I/O, fingerprint load/unload, and sysinfo usage
+                var (usesOutput, usesInput, usesFingerprintLoadUnload, usesSysInfo) =
+                    ScanFungeUsage(space, ctx.CancellationToken);
 
                 if (usesOutput && !binding.Binding.HasExplicitOutput)
                     ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.RequiredOutputInterface,
@@ -321,6 +379,29 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 if (!usesInput && binding.Binding.HasExplicitInput)
                     ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnusedInputInterface,
                         method.Identifier.GetLocation(), symbol.Name));
+
+                if (!usesOutput && binding.Binding.HasExplicitOutput)
+                    ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnusedOutputInterface,
+                        method.Identifier.GetLocation(), symbol.Name));
+
+                // An invalid provider name already reports FG0012, so only
+                // warn about the missing provider when none was specified.
+                if (usesFingerprintLoadUnload && binding.FingerprintsExpression is null
+                    && string.IsNullOrWhiteSpace(fingerprintsProviderName))
+                    ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.RequiredFingerprintsProvider,
+                        method.Identifier.GetLocation(), symbol.Name));
+
+                if (!usesFingerprintLoadUnload && binding.FingerprintsExpression is not null)
+                    ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnusedFingerprintsProvider,
+                        method.Identifier.GetLocation(), symbol.Name));
+
+                if (!usesSysInfo && binding.ArgsExpression is not null)
+                    ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnusedSysInfoParameter,
+                        method.Identifier.GetLocation(), symbol.Name, binding.ArgsExpression));
+
+                if (!usesSysInfo && binding.EnvsExpression is not null)
+                    ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnusedSysInfoParameter,
+                        method.Identifier.GetLocation(), symbol.Name, binding.EnvsExpression));
 
                 var displayPath = !string.IsNullOrWhiteSpace(inlineSource) ? "<inline>" : sourcePath!;
                 ctx.CancellationToken.ThrowIfCancellationRequested();
@@ -547,6 +628,11 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
         if (ns is not null) { sb.Append("namespace ").Append(ns).AppendLine(" {").AppendLine(); }
         foreach (var containingType in containingTypes)
         {
+            // Repeat readonly/ref so the generated partial declaration
+            // agrees with the user declaration on the type kind
+            // (readonly partial struct, ref partial struct, ...).
+            if (containingType.IsReadOnly) sb.Append("readonly ");
+            if (containingType.IsRefLikeType) sb.Append("ref ");
             sb.Append("partial ").Append(GetTypeKeyword(containingType)).Append(' ').Append(containingType.Name);
             if (containingType.TypeParameters.Length > 0)
                 sb.Append('<').Append(string.Join(", ", containingType.TypeParameters.Select(static parameter => parameter.Name))).Append('>');
@@ -857,9 +943,16 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
     // I/O scan
     // -----------------------------------------------------------------------
 
-    static (bool usesOutput, bool usesInput) ScanFungeIo(FungeSpace space, CancellationToken cancellationToken)
+    // Static best-effort scan of the initial space: cells reached only
+    // through self-modification ('p' writing a new instruction) are not
+    // seen, and instruction characters inside string mode or comments
+    // count as usage. The diagnostics driven by this scan are therefore
+    // Warning at most (FG0018) or Hidden (FG0020-FG0022), like the
+    // existing FG0008-FG0010 scan.
+    static (bool usesOutput, bool usesInput, bool usesFingerprintLoadUnload, bool usesSysInfo)
+        ScanFungeUsage(FungeSpace space, CancellationToken cancellationToken)
     {
-        bool usesOutput = false, usesInput = false;
+        bool usesOutput = false, usesInput = false, usesFingerprintLoadUnload = false, usesSysInfo = false;
         for (var z = space.MinZ; z <= space.MaxZ; z++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -871,11 +964,14 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     var c = space[new FungeVector(x, y, z)];
                     if (c is '.' or ',') usesOutput = true;
                     if (c is '&' or '~') usesInput = true;
-                    if (usesOutput && usesInput) return (true, true);
+                    if (c is '(' or ')') usesFingerprintLoadUnload = true;
+                    if (c == 'y') usesSysInfo = true;
+                    if (usesOutput && usesInput && usesFingerprintLoadUnload && usesSysInfo)
+                        return (true, true, true, true);
                 }
             }
         }
-        return (usesOutput, usesInput);
+        return (usesOutput, usesInput, usesFingerprintLoadUnload, usesSysInfo);
     }
 
     // -----------------------------------------------------------------------
@@ -897,11 +993,16 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
     // CSharpParseOptions.LanguageVersion is the effective version, so
     // the symbolic values never reach here in practice; keep them
     // accepted anyway for hosts that construct options differently.
-    static bool IsLanguageVersionAtLeastCSharp8(LanguageVersion v)
+    static bool IsLanguageVersionAtLeastCSharp9(LanguageVersion v)
         => v is LanguageVersion.Default or LanguageVersion.Latest or LanguageVersion.Preview or LanguageVersion.LatestMajor
-           || v >= LanguageVersion.CSharp8;
+           || v >= LanguageVersion.CSharp9;
 
-    static string NormalizePath(string path) => path.Replace('\\', '/').TrimStart('/');
+    // Normalize separators and drop empty and '.' segments so that
+    // './a/prog.b98', 'a//prog.b98', and 'a/prog.b98' compare equal.
+    // '..' segments are kept: they are meaningful in logical paths.
+    static string NormalizePath(string path)
+        => string.Join("/", path.Replace('\\', '/').Split('/')
+            .Where(static segment => segment.Length > 0 && segment != "."));
 
     static string MakeRelative(string baseDir, string fullPath)
     {

@@ -131,9 +131,39 @@ public class MethodGeneratorCoverageTests
                 }
             }
             """;
+        // C# 8.0 is below the threshold: the generated code uses C# 9.0
+        // elements such as extended partial methods.
         RunGenerators(source, out _, out var diag,
-            languageVersion: LanguageVersion.CSharp7_3, cancellationToken: cancellationToken);
-        await Assert.That(diag).Contains(d => d.Id == "FG0005");
+            languageVersion: LanguageVersion.CSharp8, cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0005").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(1);
+        await Assert.That(matches[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        await Assert.That(matches[0].GetMessage()).Contains("C# 9.0");
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task LanguageVersionCSharp9_ReportsNoFG0005(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject
+            {
+                partial class TestClass
+                {
+                    [GenerateFungeMethod(InlineSource = "@")]
+                    public static partial void Run();
+                }
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag,
+            languageVersion: LanguageVersion.CSharp9, cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Id == "FG0005")).IsEmpty();
+        // The generated code must actually compile as C# 9.0, not merely
+        // avoid the diagnostic.
+        await Assert.That(comp.GetDiagnostics(cancellationToken)
+            .Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        _ = await EmitAsync(comp, cancellationToken);
     }
 
     [Test]
@@ -311,6 +341,447 @@ public class MethodGeneratorCoverageTests
         await Assert.That(matches.Length).IsEqualTo(1);
         await Assert.That(matches[0].Severity).IsEqualTo(DiagnosticSeverity.Hidden);
         await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task FingerprintLoadWithoutProvider_ReportsFG0018AsWarning(CancellationToken cancellationToken)
+    {
+        // Without a FingerprintsProvider the generated '(' stub pops the
+        // handprint and pushes the success flag 1 without registering any
+        // semantics (A-Z then reflect), so the load only appears to work.
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "\"TSEP\"4(.@")]
+                public static partial string Run();
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag, cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0018").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(1);
+        await Assert.That(matches[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+        var asm = await EmitAsync(comp, cancellationToken);
+        await Assert.That(asm.GetType("TestProject.TestClass")!.GetMethod("Run")!
+            .Invoke(null, null)).IsEqualTo("1 ");
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task FingerprintUnloadWithoutProvider_ReportsFG0018AsWarning(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "0)@")]
+                public static partial void Run();
+            }
+            """;
+        RunGenerators(source, out _, out var diag, cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0018").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(1);
+        await Assert.That(matches[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task FingerprintLoadWithProvider_ReportsNoFG0018OrFG0022(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            using System.Collections.Generic;
+            namespace TestProject;
+            partial class TestClass
+            {
+                public static IEnumerable<IFingerprint> GetFingerprints() => System.Array.Empty<IFingerprint>();
+
+                [GenerateFungeMethod(InlineSource = "\"TSEP\"4(@", FingerprintsProvider = "GetFingerprints")]
+                public static partial void Run();
+            }
+            """;
+        RunGenerators(source, out _, out var diag, cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Id is "FG0018" or "FG0022")).IsEmpty();
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task FingerprintLoadWithInvalidProvider_ReportsFG0012WithoutFG0018(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "\"TSEP\"4(@", FingerprintsProvider = "Missing")]
+                public static partial void Run();
+            }
+            """;
+        RunGenerators(source, out _, out var diag, cancellationToken: cancellationToken);
+        await Assert.That(diag.Count(d => d.Id == "FG0012")).IsEqualTo(1);
+        await Assert.That(diag.Where(d => d.Id == "FG0018")).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task AmbiguousSourceFile_ReportsFG0019AsWarningAndFirstCandidateWins(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod("prog.b98")]
+                public static partial string Run();
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag,
+            additionalFiles: [("a/prog.b98", "89*,@"), ("b/prog.b98", "89*1-,@")],
+            cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0019").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(1);
+        await Assert.That(matches[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        await Assert.That(matches[0].GetMessage()).Contains("a/prog.b98");
+        await Assert.That(matches[0].GetMessage()).Contains("b/prog.b98");
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+        var asm = await EmitAsync(comp, cancellationToken);
+        await Assert.That(asm.GetType("TestProject.TestClass")!.GetMethod("Run")!
+            .Invoke(null, null)).IsEqualTo("H");
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task SourceFileSuffixMatch_BeatsFilenameOnlyMatchWithoutFG0019(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod("sub/prog.b98")]
+                public static partial string Run();
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag,
+            additionalFiles: [("other/prog.b98", "89*1-,@"), ("x/sub/prog.b98", "89*,@")],
+            cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Id == "FG0019")).IsEmpty();
+
+        var asm = await EmitAsync(comp, cancellationToken);
+        await Assert.That(asm.GetType("TestProject.TestClass")!.GetMethod("Run")!
+            .Invoke(null, null)).IsEqualTo("H");
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task SourceFileExactMatch_BeatsSuffixMatchWithoutFG0019(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod("x/prog.b98")]
+                public static partial string Run();
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag,
+            additionalFiles: [("y/x/prog.b98", "89*1-,@"), ("x/prog.b98", "89*,@"), ("other/prog.b98", "89*1-,@")],
+            cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Id == "FG0019")).IsEmpty();
+
+        var asm = await EmitAsync(comp, cancellationToken);
+        await Assert.That(asm.GetType("TestProject.TestClass")!.GetMethod("Run")!
+            .Invoke(null, null)).IsEqualTo("H");
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task DuplicateIdenticalSourceFile_ReportsNoFG0019(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod("prog.b98")]
+                public static partial string Run();
+            }
+            """;
+        RunGenerators(source, out _, out var diag,
+            additionalFiles: [("a/prog.b98", "89*,@"), ("a/prog.b98", "89*,@")],
+            cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Id == "FG0019")).IsEmpty();
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task SourceFileLogicalPath_DisambiguatesCandidates(CancellationToken cancellationToken)
+    {
+        // The .targets file copies FungeSource items to an intermediate
+        // .funge.txt path and records the original location in the
+        // FungeLogicalPath metadata; matching must use that metadata so a
+        // directory-qualified source path selects the right candidate.
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod("b/prog.b98")]
+                public static partial string Run();
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag,
+            additionalFiles:
+            [
+                ("obj/FungeGenerated/a/prog.b98.funge.txt", "89*,@"),
+                ("obj/FungeGenerated/b/prog.b98.funge.txt", "89*1-,@"),
+            ],
+            analyzerConfigOptions: new TestLogicalPathOptionsProvider(),
+            cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Id == "FG0019")).IsEmpty();
+
+        var asm = await EmitAsync(comp, cancellationToken);
+        await Assert.That(asm.GetType("TestProject.TestClass")!.GetMethod("Run")!
+            .Invoke(null, null)).IsEqualTo("G");
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task SourceFileFilenameOnlyFallback_ReportsFG0019AsWarning(CancellationToken cancellationToken)
+    {
+        // The directory part of the specified path matches no candidate,
+        // so the same-named file from another directory is used; that
+        // inexact match must not be silent.
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod("missing/prog.b98")]
+                public static partial string Run();
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag,
+            additionalFiles: [("a/prog.b98", "89*,@")],
+            cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0019").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(1);
+        await Assert.That(matches[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        await Assert.That(matches[0].GetMessage()).Contains("a/prog.b98");
+
+        var asm = await EmitAsync(comp, cancellationToken);
+        await Assert.That(asm.GetType("TestProject.TestClass")!.GetMethod("Run")!
+            .Invoke(null, null)).IsEqualTo("H");
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task SourceFilePathNormalization_DotAndDuplicateSeparatorsMatchExactly(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod("./a/prog.b98")]
+                public static partial string RunDot();
+
+                [GenerateFungeMethod("a//prog.b98")]
+                public static partial string RunDuplicateSeparator();
+            }
+            """;
+        RunGenerators(source, out _, out var diag,
+            additionalFiles: [("a/prog.b98", "89*,@"), ("b/prog.b98", "89*1-,@")],
+            cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Id == "FG0019")).IsEmpty();
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task SourceFileLogicalPathCollision_ReportsFG0019WithPhysicalPaths(CancellationToken cancellationToken)
+    {
+        // Two distinct physical files carrying the same FungeLogicalPath
+        // (and even the same text) are still ambiguous; the message
+        // names the physical paths so the collision can be found.
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod("prog.b98")]
+                public static partial string Run();
+            }
+            """;
+        RunGenerators(source, out _, out var diag,
+            additionalFiles:
+            [
+                ("obj/FungeGenerated/x/same/prog.b98.funge.txt", "89*,@"),
+                ("obj/FungeGenerated/y/same/prog.b98.funge.txt", "89*,@"),
+            ],
+            analyzerConfigOptions: new TestLogicalPathOptionsProvider(),
+            cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0019").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(1);
+        await Assert.That(matches[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        await Assert.That(matches[0].GetMessage()).Contains("x/same/prog.b98.funge.txt");
+        await Assert.That(matches[0].GetMessage()).Contains("y/same/prog.b98.funge.txt");
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task UnusedOutput_ReportsFG0020AsHidden(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            using System.IO;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial string RunString();
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void RunWriter(TextWriter output);
+            }
+            """;
+        RunGenerators(source, out _, out var diag, cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0020").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(2);
+        await Assert.That(matches.All(d => d.Severity == DiagnosticSeverity.Hidden)).IsTrue();
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task UnusedArgsEnvs_ReportsFG0021AsHiddenPerParameter(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            using System.Collections.Generic;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void RunUnused(IEnumerable<string> args, IEnumerable<string> envs);
+
+                [GenerateFungeMethod(InlineSource = "0y$@")]
+                public static partial void RunUsed(IEnumerable<string> args);
+            }
+            """;
+        RunGenerators(source, out _, out var diag, cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0021").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(2);
+        await Assert.That(matches.All(d => d.Severity == DiagnosticSeverity.Hidden)).IsTrue();
+        await Assert.That(matches.Select(d => d.GetMessage()).Any(m => m.Contains("'args'"))).IsTrue();
+        await Assert.That(matches.Select(d => d.GetMessage()).Any(m => m.Contains("'envs'"))).IsTrue();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task UnusedFingerprintsProvider_ReportsFG0022AsHidden(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            using System.Collections.Generic;
+            namespace TestProject;
+            partial class TestClass
+            {
+                public static IEnumerable<IFingerprint> GetFingerprints() => System.Array.Empty<IFingerprint>();
+
+                [GenerateFungeMethod(InlineSource = "@", FingerprintsProvider = "GetFingerprints")]
+                public static partial void Run();
+            }
+            """;
+        RunGenerators(source, out _, out var diag, cancellationToken: cancellationToken);
+        var matches = diag.Where(d => d.Id == "FG0022").ToArray();
+        await Assert.That(matches.Length).IsEqualTo(1);
+        await Assert.That(matches[0].Severity).IsEqualTo(DiagnosticSeverity.Hidden);
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task AllInterfacesUsed_ReportsNoUsageDiagnostics(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using Esolang.Funge;
+            using System.Collections.Generic;
+            namespace TestProject;
+            partial class TestClass
+            {
+                public static IEnumerable<IFingerprint> GetFingerprints() => System.Array.Empty<IFingerprint>();
+
+                [GenerateFungeMethod(InlineSource = ".&(y@", FingerprintsProvider = "GetFingerprints")]
+                public static partial string Run(string input, IEnumerable<string> args);
+            }
+            """;
+        RunGenerators(source, out _, out var diag, cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Id.StartsWith("FG", StringComparison.Ordinal))).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(Timeout)]
+    public async Task ReadonlyAndRefPartialStructContainingTypes_GenerateAndRun(CancellationToken cancellationToken)
+    {
+        // The generated partial declaration must repeat the readonly/ref
+        // modifiers of the containing struct, or the partial declarations
+        // disagree on the type kind and do not compile.
+        const string source = """
+            using Esolang.Funge;
+            namespace TestProject
+            {
+            public readonly partial struct ReadonlyProbe
+            {
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public partial string Run();
+            }
+            public ref partial struct RefProbe
+            {
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string Run();
+            }
+            public readonly ref partial struct ReadonlyRefProbe
+            {
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string Run();
+            }
+            public readonly partial record struct ReadonlyRecordProbe
+            {
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public partial string Run();
+            }
+            }
+            """;
+        RunGenerators(source, out var comp, out var diag, cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(comp.GetDiagnostics(cancellationToken)
+            .Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+        var generated = string.Join("\n", comp.SyntaxTrees
+            .Where(static tree => tree.FilePath != "input.cs")
+            .Select(static tree => tree.ToString()));
+        await Assert.That(generated).Contains("readonly partial struct ReadonlyProbe");
+        await Assert.That(generated).Contains("ref partial struct RefProbe");
+        await Assert.That(generated).Contains("readonly ref partial struct ReadonlyRefProbe");
+        await Assert.That(generated).Contains("readonly partial record struct ReadonlyRecordProbe");
+
+        var asm = await EmitAsync(comp, cancellationToken);
+        await Assert.That(asm.GetType("TestProject.ReadonlyProbe")!.GetMethod("Run")!
+            .Invoke(Activator.CreateInstance(asm.GetType("TestProject.ReadonlyProbe")!), null)).IsEqualTo("H");
+        // Methods on ref structs cannot be invoked through reflection;
+        // successful compilation above is the assertion for those probes.
+        await Assert.That(asm.GetType("TestProject.ReadonlyRecordProbe")!.GetMethod("Run")!
+            .Invoke(Activator.CreateInstance(asm.GetType("TestProject.ReadonlyRecordProbe")!), null)).IsEqualTo("H");
     }
 
     [Test]
@@ -867,6 +1338,44 @@ public class MethodGeneratorCoverageTests
         var declarationIndex = Array.FindIndex(lines, static line => line.Contains("public static partial string RunString()", StringComparison.Ordinal));
         await Assert.That(declarationIndex).IsGreaterThan(0);
         await Assert.That(lines[declarationIndex - 1]).IsNotEqualTo(MethodGenerator.GeneratedCodeAttributeSource);
+    }
+
+    // Reports build_metadata.AdditionalFiles.FungeLogicalPath derived
+    // from the intermediate path, as the .targets file sets it.
+    sealed class TestLogicalPathOptionsProvider : AnalyzerConfigOptionsProvider
+    {
+        static readonly AnalyzerConfigOptions Empty = new TestLogicalPathOptions(null);
+
+        public override AnalyzerConfigOptions GlobalOptions => Empty;
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => Empty;
+
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
+        {
+            const string prefix = "obj/FungeGenerated/";
+            const string suffix = ".funge.txt";
+            var logical = textFile.Path.Contains("/same/", StringComparison.Ordinal)
+                ? "prog.b98"
+                : textFile.Path.StartsWith(prefix, StringComparison.Ordinal)
+                && textFile.Path.EndsWith(suffix, StringComparison.Ordinal)
+                ? textFile.Path[prefix.Length..^suffix.Length]
+                : null;
+            return new TestLogicalPathOptions(logical);
+        }
+
+        sealed class TestLogicalPathOptions(string? logicalPath) : AnalyzerConfigOptions
+        {
+            public override bool TryGetValue(string key, out string value)
+            {
+                if (key == "build_metadata.AdditionalFiles.FungeLogicalPath" && logicalPath is not null)
+                {
+                    value = logicalPath;
+                    return true;
+                }
+                value = "";
+                return false;
+            }
+        }
     }
 
     sealed class TestAnalyzerConfigOptionsProvider(string projectDirectory) : AnalyzerConfigOptionsProvider

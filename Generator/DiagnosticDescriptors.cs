@@ -54,12 +54,12 @@ public static class DiagnosticDescriptors
         isEnabledByDefault: true);
 
     /// <summary>
-    /// FG0005: Consumer language version is below C# 8.0.
+    /// FG0005: Consumer language version is below C# 9.0.
     /// </summary>
     public static readonly DiagnosticDescriptor LanguageVersionTooLow = new(
         id: "FG0005",
         title: "Language version too low",
-        messageFormat: "Funge source generation requires C# 8.0 or later (current: {0})",
+        messageFormat: "Funge source generation requires C# 9.0 or later (current: {0})",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -92,7 +92,7 @@ public static class DiagnosticDescriptors
     public static readonly DiagnosticDescriptor RequiredOutputInterface = new(
         id: "FG0008",
         title: "Output interface required",
-        messageFormat: "Method '{0}' uses Funge output instructions but has no output (return string/IEnumerable&lt;byte&gt; or a TextWriter/PipeWriter parameter)",
+        messageFormat: "Method '{0}' uses Funge output instructions but has no output (return string/IEnumerable<byte> or a TextWriter/PipeWriter parameter)",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
@@ -170,4 +170,59 @@ public static class DiagnosticDescriptors
         id: "FG0017", title: "Fingerprint class must not be nested",
         messageFormat: "The fingerprint class '{0}' must not be nested",
         category: Category, defaultSeverity: DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    /// <summary>
+    /// FG0018: Fingerprints provider required.
+    /// </summary>
+    public static readonly DiagnosticDescriptor RequiredFingerprintsProvider = new(
+        id: "FG0018",
+        title: "Fingerprints provider required",
+        messageFormat: "Method '{0}' uses fingerprint load/unload instructions ('(' or ')') but no FingerprintsProvider is specified; without a provider the generated runtime reports load/unload success without registering any semantics and 'A'-'Z' always reflect",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// FG0019: Ambiguous Funge source file.
+    /// </summary>
+    public static readonly DiagnosticDescriptor AmbiguousSourceFile = new(
+        id: "FG0019",
+        title: "Ambiguous Funge source file",
+        messageFormat: "The Funge source path '{0}' does not uniquely match an AdditionalFiles path (candidates: {1}); the first candidate is used, so specify a more specific path or set FungeLogicalPath to disambiguate",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// FG0020: Unused output interface.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UnusedOutputInterface = new(
+        id: "FG0020",
+        title: "Unused output interface",
+        messageFormat: "Method '{0}' has an output (return string/IEnumerable<byte> or a TextWriter/PipeWriter parameter) but the Funge source does not use any output instructions",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Hidden,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// FG0021: Unused system-info (args/envs) parameter.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UnusedSysInfoParameter = new(
+        id: "FG0021",
+        title: "Unused args/envs parameter",
+        messageFormat: "Method '{0}' has an args/envs parameter '{1}' but the Funge source does not use the system-info instruction 'y'",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Hidden,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// FG0022: Unused fingerprints provider.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UnusedFingerprintsProvider = new(
+        id: "FG0022",
+        title: "Unused fingerprints provider",
+        messageFormat: "Method '{0}' specifies a FingerprintsProvider but the Funge source does not use any fingerprint load/unload instructions ('(' or ')')",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Hidden,
+        isEnabledByDefault: true);
 }

@@ -242,7 +242,7 @@ register through `FingerprintBuilder` with explicit descriptors.
 | [FG0002](Rules/FG0002.md) | Error | Unsupported return type |
 | [FG0003](Rules/FG0003.md) | Error | Unsupported parameter type |
 | [FG0004](Rules/FG0004.md) | Error | Source file not found in `AdditionalFiles` |
-| [FG0005](Rules/FG0005.md) | Warning | C# language version is too low (requires ≥ C# 8) |
+| [FG0005](Rules/FG0005.md) | Warning | C# language version is too low (requires ≥ C# 9) |
 | [FG0006](Rules/FG0006.md) | Error | Duplicate input/output parameter |
 | [FG0007](Rules/FG0007.md) | Error | Return type conflicts with explicit output parameter |
 | [FG0008](Rules/FG0008.md) | Info | Program appears to use output (`.`/`,`) but no output parameter or output return type is declared (static best-effort scan; runtime throws if reached) |
@@ -255,12 +255,17 @@ register through `FingerprintBuilder` with explicit descriptors.
 | [FG0015](Rules/FG0015.md) | Error | Unsupported fingerprint instruction signature (parameter/return type, by-reference or nullable parameter, generic method, or a containing type that is not a non-static, non-file class) |
 | [FG0016](Rules/FG0016.md) | Error | Fingerprint class using `[FingerprintInstruction]` must be declared `partial` |
 | [FG0017](Rules/FG0017.md) | Error | Fingerprint class using `[FingerprintInstruction]` must not be nested |
+| [FG0018](Rules/FG0018.md) | Warning | Program appears to use fingerprint load/unload (`(` / `)`) but no `FingerprintsProvider` is specified (without one, load/unload only appear to succeed and `A`–`Z` always reflect) |
+| [FG0019](Rules/FG0019.md) | Warning | Source path does not uniquely match an `AdditionalFiles` candidate (tied candidates, or only a file-name match for a directory-qualified path); the first candidate is used |
+| [FG0020](Rules/FG0020.md) | Hidden | Output declared but program never writes output |
+| [FG0021](Rules/FG0021.md) | Hidden | `args`/`envs` parameter declared but program never uses `y` |
+| [FG0022](Rules/FG0022.md) | Hidden | `FingerprintsProvider` specified but program never loads/unloads a fingerprint |
 
 ## Funge-98 Compliance
 
 The generated runtime (`FungeRuntime`) implements Funge-98 core execution including Trefunge 3D navigation (`h` / `l` / `m`),
 concurrency (`t`), and stack stack operations (`{` / `}` / `u`). Fingerprints dispatch when instances are supplied
-through `FingerprintsProvider` (see below); without a provider, `(` / `)` are stubs and `A`–`Z` reflect.
+through `FingerprintsProvider` (see below); without a provider, `(` / `)` are stubs that only appear to succeed and `A`–`Z` reflect, which FG0018 warns about when the program uses `(` or `)`.
 
 | Category | Instructions | Status |
 | --- | --- | --- |
