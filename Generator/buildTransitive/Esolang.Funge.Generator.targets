@@ -1,28 +1,57 @@
 <Project>
-  <Target Name="GenerateFungeAdditionalFiles"
-          BeforeTargets="CoreCompile"
-          Condition="'@(FungeSource)' != ''"
-          Inputs="@(FungeSource)"
-          Outputs="@(FungeSource -> '$(IntermediateOutputPath)FungeGenerated\%(Filename)%(Extension).funge.txt')">
+  <!-- The generator matches source paths against the FungeLogicalPath
+       metadata of the AdditionalFiles items created below, so make that
+       metadata visible to the compiler as analyzer config options. -->
+  <ItemGroup>
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="FungeLogicalPath" />
+  </ItemGroup>
 
-    <MakeDir Directories="$(IntermediateOutputPath)FungeGenerated" />
-
+  <!-- Item preparation runs on every build (no Inputs/Outputs) so the
+       AdditionalFiles items and their FungeLogicalPath metadata are
+       always present for editorconfig generation and compilation,
+       even when the copy target below is skipped as up-to-date. -->
+  <Target Name="_PrepareFungeAdditionalFiles"
+          BeforeTargets="GenerateMSBuildEditorConfigFileCore;CoreCompile"
+          Condition="'@(FungeSource)' != ''">
     <ItemGroup>
       <_FungeGeneratedFile Include="@(FungeSource)">
-        <GeneratedPath>$(IntermediateOutputPath)FungeGenerated\%(Filename)%(Extension).funge.txt</GeneratedPath>
-        <LogicalPath Condition="'%(FungeSource.FungeLogicalPath)' == ''">%(Filename)%(Extension)</LogicalPath>
-        <LogicalPath Condition="'%(FungeSource.FungeLogicalPath)' != ''">%(FungeSource.FungeLogicalPath)</LogicalPath>
+        <!-- Keep the relative directory so same-named sources in
+             different directories do not overwrite each other in the
+             intermediate directory, and record it as the default
+             logical path the generator matches source paths against. -->
+        <FungeRelativeDir>%(RelativeDir)</FungeRelativeDir>
+        <FungeLogicalPath Condition="'%(FungeSource.FungeLogicalPath)' == ''">%(RelativeDir)%(Filename)%(Extension)</FungeLogicalPath>
+        <FungeLogicalPath Condition="'%(FungeSource.FungeLogicalPath)' != ''">%(FungeSource.FungeLogicalPath)</FungeLogicalPath>
       </_FungeGeneratedFile>
+      <!-- Neutralize '..' segments and drive-letter colons in the
+           relative directory only, so a source above the project
+           directory (or given by absolute path) cannot make the copy
+           escape the intermediate output directory. The intermediate
+           path itself is never rewritten. -->
+      <_FungeGeneratedFile Update="@(_FungeGeneratedFile)"
+                           Condition="$([System.String]::Copy('%(_FungeGeneratedFile.FungeRelativeDir)').Contains('..')) or $([System.String]::Copy('%(_FungeGeneratedFile.FungeRelativeDir)').Contains(':'))">
+        <FungeRelativeDir>$([System.String]::Copy('%(_FungeGeneratedFile.FungeRelativeDir)').Replace('../','__/').Replace('..\','__\').Replace(':','_'))</FungeRelativeDir>
+      </_FungeGeneratedFile>
+      <_FungeGeneratedFile Update="@(_FungeGeneratedFile)">
+        <GeneratedPath>$(IntermediateOutputPath)FungeGenerated/%(_FungeGeneratedFile.FungeRelativeDir)%(_FungeGeneratedFile.Filename)%(_FungeGeneratedFile.Extension).funge.txt</GeneratedPath>
+      </_FungeGeneratedFile>
+      <!-- The transform carries the FungeLogicalPath metadata over. -->
+      <AdditionalFiles Include="@(_FungeGeneratedFile->'%(GeneratedPath)')" />
     </ItemGroup>
+  </Target>
+
+  <Target Name="GenerateFungeAdditionalFiles"
+          BeforeTargets="GenerateMSBuildEditorConfigFileCore;CoreCompile"
+          DependsOnTargets="_PrepareFungeAdditionalFiles"
+          Condition="'@(_FungeGeneratedFile)' != ''"
+          Inputs="@(_FungeGeneratedFile)"
+          Outputs="@(_FungeGeneratedFile->'%(GeneratedPath)')">
+
+    <MakeDir Directories="$(IntermediateOutputPath)FungeGenerated" />
 
     <!-- Copy .b98 source as AdditionalText verbatim (text only, no encoding) -->
     <Copy SourceFiles="%(_FungeGeneratedFile.FullPath)"
           DestinationFiles="%(_FungeGeneratedFile.GeneratedPath)" />
-
-    <ItemGroup>
-      <AdditionalFiles Include="%(_FungeGeneratedFile.GeneratedPath)"
-                       FungeLogicalPath="%(_FungeGeneratedFile.LogicalPath)" />
-    </ItemGroup>
   </Target>
 
   <ItemGroup Condition="'$(MSBuildThisPackageRoot)' != ''">
