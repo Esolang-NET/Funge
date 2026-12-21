@@ -7,17 +7,19 @@ namespace Esolang.Funge.Processor;
 /// </summary>
 sealed class StackStack
 {
-    readonly LinkedList<LinkedList<int>> _stacks = new();
+    // One deque per stack; the list itself only changes on {/}/clone,
+    // never per cell, so it stays a linked list.
+    readonly LinkedList<IntDeque> _stacks = new();
     readonly StackCellQuota _quota;
 
     /// <summary>Initializes a new stack stack with a single empty TOSS.</summary>
     public StackStack(StackCellQuota? quota = null)
     {
         _quota = quota ?? new StackCellQuota(null);
-        _stacks.AddFirst(new LinkedList<int>());
+        _stacks.AddFirst(new IntDeque());
     }
 
-    StackStack(LinkedList<LinkedList<int>> stacks, bool invertMode, bool queueMode, StackCellQuota quota)
+    StackStack(LinkedList<IntDeque> stacks, bool invertMode, bool queueMode, StackCellQuota quota)
     {
         _stacks = stacks;
         InvertMode = invertMode;
@@ -37,11 +39,11 @@ sealed class StackStack
     /// <summary>Gets or sets whether queuemode (pop from bottom of TOSS) is active.</summary>
     public bool QueueMode { get; set; }
 
-    /// <summary>Gets the top-of-stack-stack (current active stack; First = top, Last = bottom).</summary>
-    public LinkedList<int> TOSS => _stacks.First!.Value;
+    /// <summary>Gets the top-of-stack-stack (current active stack; front = top, back = bottom).</summary>
+    public IntDeque TOSS => _stacks.First!.Value;
 
     /// <summary>Gets the second-on-stack-stack, or <see langword="null"/> if there is only one stack.</summary>
-    public LinkedList<int>? SOSS => _stacks.Count >= 2 ? _stacks.First!.Next!.Value : null;
+    public IntDeque? SOSS => _stacks.Count >= 2 ? _stacks.First!.Next!.Value : null;
 
     /// <summary>Gets whether a SOSS exists.</summary>
     public bool HasSOSS => _stacks.Count >= 2;
@@ -54,9 +56,9 @@ sealed class StackStack
     {
         _quota.Charge(1);
         if (InvertMode)
-            TOSS.AddLast(value);
+            TOSS.PushBack(value);
         else
-            TOSS.AddFirst(value);
+            TOSS.PushFront(value);
     }
 
     /// <summary>Pops a value from the TOSS (or bottom of TOSS when <see cref="QueueMode"/> is active). Returns <c>0</c> if the TOSS is empty.</summary>
@@ -67,18 +69,7 @@ sealed class StackStack
             return 0;
 
         _quota.Release(1);
-        if (QueueMode)
-        {
-            var value = toss.Last!.Value;
-            toss.RemoveLast();
-            return value;
-        }
-        else
-        {
-            var value = toss.First!.Value;
-            toss.RemoveFirst();
-            return value;
-        }
+        return QueueMode ? toss.PopBack() : toss.PopFront();
     }
 
     /// <summary>Peeks at the next value that <see cref="Pop"/> would return without removing it. Returns <c>0</c> if empty.</summary>
@@ -87,14 +78,14 @@ sealed class StackStack
         var toss = TOSS;
         if (toss.Count == 0)
             return 0;
-        return QueueMode ? toss.Last!.Value : toss.First!.Value;
+        return QueueMode ? toss.PeekBack() : toss.PeekFront();
     }
 
     /// <summary>Pushes a value onto the top of the SOSS.</summary>
     public void PushSoss(int value)
     {
         _quota.Charge(1);
-        SOSS!.AddFirst(value);
+        SOSS!.PushFront(value);
     }
 
     /// <summary>Pops a value from the top of the SOSS. Returns <c>0</c> if the SOSS is empty.</summary>
@@ -104,13 +95,11 @@ sealed class StackStack
         if (soss.Count == 0)
             return 0;
         _quota.Release(1);
-        var value = soss.First!.Value;
-        soss.RemoveFirst();
-        return value;
+        return soss.PopFront();
     }
 
     /// <summary>Pushes a new empty stack onto the stack stack, making it the new TOSS.</summary>
-    public void PushNewStack() => _stacks.AddFirst(new LinkedList<int>());
+    public void PushNewStack() => _stacks.AddFirst(new IntDeque());
 
     /// <summary>
     /// Pops the current TOSS from the stack stack (discarding its remaining contents),
@@ -133,7 +122,7 @@ sealed class StackStack
     }
 
     /// <summary>Enumerates all stacks from TOSS downward.</summary>
-    public IEnumerable<LinkedList<int>> AllStacks => _stacks;
+    public IEnumerable<IntDeque> AllStacks => _stacks;
 
     // Builds a stack stack from captured state: stacks bottom-first,
     // each stack bottom element first. Charges the cells against the
@@ -145,9 +134,9 @@ sealed class StackStack
         StackCellQuota quota)
     {
         quota.Charge(stacks.Sum(static stack => (long)stack.Count));
-        var list = new LinkedList<LinkedList<int>>();
+        var list = new LinkedList<IntDeque>();
         foreach (var stack in stacks)
-            list.AddFirst(new LinkedList<int>(stack.Reverse()));
+            list.AddFirst(new IntDeque(stack.Reverse()));
         return new StackStack(list, invertMode, queueMode, quota);
     }
 
@@ -157,9 +146,9 @@ sealed class StackStack
         // Charge the copy up front so a split cannot double memory past the
         // limit; the charge is released when the child IP terminates.
         _quota.Charge(TotalCells);
-        var newList = new LinkedList<LinkedList<int>>();
+        var newList = new LinkedList<IntDeque>();
         foreach (var stack in _stacks)
-            newList.AddLast(new LinkedList<int>(stack));
+            newList.AddLast(new IntDeque(stack));
         return new StackStack(newList, InvertMode, QueueMode, _quota);
     }
 }

@@ -640,63 +640,112 @@ partial class MethodGenerator
         {{logMessages}}
         {{runtimeRandomSource}}
                 {{GeneratedCodeAttributeSource}}
+                private sealed class RuntimeIntDeque
+                {
+                    private int[] _items = new int[0];
+                    private int _head;
+                    private int _count;
+                    internal RuntimeIntDeque() { }
+                    internal RuntimeIntDeque(RuntimeIntDeque other)
+                    {
+                        for (int i = 0; i < other._count; i++)
+                            PushBack(other._items[(other._head + i) & (other._items.Length - 1)]);
+                    }
+                    internal int Count => _count;
+                    internal void PushFront(int value)
+                    {
+                        if (_count == _items.Length) Grow();
+                        _head = (_head - 1) & (_items.Length - 1);
+                        _items[_head] = value;
+                        _count++;
+                    }
+                    internal void PushBack(int value)
+                    {
+                        if (_count == _items.Length) Grow();
+                        _items[(_head + _count) & (_items.Length - 1)] = value;
+                        _count++;
+                    }
+                    internal int PopFront()
+                    {
+                        int value = _items[_head];
+                        _head = (_head + 1) & (_items.Length - 1);
+                        _count--;
+                        return value;
+                    }
+                    internal int PopBack()
+                    {
+                        _count--;
+                        return _items[(_head + _count) & (_items.Length - 1)];
+                    }
+                    internal int PeekFront() => _items[_head];
+                    internal int PeekBack() => _items[(_head + _count - 1) & (_items.Length - 1)];
+                    internal void Clear() { _head = 0; _count = 0; }
+                    internal int[] ToArray()
+                    {
+                        int[] result = new int[_count];
+                        CopyTo(result);
+                        return result;
+                    }
+                    private void Grow()
+                    {
+                        int[] grown = new int[_items.Length == 0 ? 4 : _items.Length * 2];
+                        CopyTo(grown);
+                        _items = grown;
+                        _head = 0;
+                    }
+                    private void CopyTo(int[] destination)
+                    {
+                        int firstLength = {{Names.Math}}.Min(_count, _items.Length - _head);
+                        {{Names.Array}}.Copy(_items, _head, destination, 0, firstLength);
+                        {{Names.Array}}.Copy(_items, 0, destination, firstLength, _count - firstLength);
+                    }
+                }
+
+                {{GeneratedCodeAttributeSource}}
                 private sealed class RuntimeStackStack
                 {
-                    private readonly {{Names.LinkedList}}<{{Names.LinkedList}}<int>> _stacks = new {{Names.LinkedList}}<{{Names.LinkedList}}<int>>();
-                    internal RuntimeStackStack() => _stacks.AddFirst(new {{Names.LinkedList}}<int>());
-                    internal RuntimeStackStack({{Names.LinkedList}}<{{Names.LinkedList}}<int>> stacks, bool invertMode, bool queueMode)
+                    private readonly {{Names.LinkedList}}<RuntimeIntDeque> _stacks = new {{Names.LinkedList}}<RuntimeIntDeque>();
+                    internal RuntimeStackStack() => _stacks.AddFirst(new RuntimeIntDeque());
+                    internal RuntimeStackStack({{Names.LinkedList}}<RuntimeIntDeque> stacks, bool invertMode, bool queueMode)
                     {
                         foreach (var stack in stacks)
-                            _stacks.AddLast(new {{Names.LinkedList}}<int>(stack));
+                            _stacks.AddLast(new RuntimeIntDeque(stack));
                         InvertMode = invertMode;
                         QueueMode = queueMode;
                     }
                     internal bool InvertMode;
                     internal bool QueueMode;
-                    internal {{Names.LinkedList}}<int> TOSS => _stacks.First!.Value;
-                    internal {{Names.LinkedList}}<int> SOSS => _stacks.First!.Next!.Value;
+                    internal RuntimeIntDeque TOSS => _stacks.First!.Value;
+                    internal RuntimeIntDeque SOSS => _stacks.First!.Next!.Value;
                     internal bool HasSOSS => _stacks.Count >= 2;
                     internal int StackCount => _stacks.Count;
-                    internal {{Names.IEnumerable}}<{{Names.LinkedList}}<int>> AllStacks => _stacks;
+                    internal {{Names.IEnumerable}}<RuntimeIntDeque> AllStacks => _stacks;
                     internal void Push(int value)
                     {
-                        if (InvertMode) TOSS.AddLast(value);
-                        else TOSS.AddFirst(value);
+                        if (InvertMode) TOSS.PushBack(value);
+                        else TOSS.PushFront(value);
                     }
                     internal int Pop()
                     {
                         var toss = TOSS;
                         if (toss.Count == 0) return 0;
-                        if (QueueMode)
-                        {
-                            var value = toss.Last!.Value;
-                            toss.RemoveLast();
-                            return value;
-                        }
-                        else
-                        {
-                            var value = toss.First!.Value;
-                            toss.RemoveFirst();
-                            return value;
-                        }
+                        return QueueMode ? toss.PopBack() : toss.PopFront();
                     }
                     internal int Peek()
                     {
                         var toss = TOSS;
                         if (toss.Count == 0) return 0;
-                        return QueueMode ? toss.Last!.Value : toss.First!.Value;
+                        return QueueMode ? toss.PeekBack() : toss.PeekFront();
                     }
-                    internal void PushSoss(int value) => SOSS.AddFirst(value);
+                    internal void PushSoss(int value) => SOSS.PushFront(value);
                     internal int PopSoss()
                     {
                         var soss = SOSS;
                         if (soss.Count == 0) return 0;
-                        var value = soss.First!.Value;
-                        soss.RemoveFirst();
-                        return value;
+                        return soss.PopFront();
                     }
                     internal void ClearToss() => TOSS.Clear();
-                    internal void PushNewStack() => _stacks.AddFirst(new {{Names.LinkedList}}<int>());
+                    internal void PushNewStack() => _stacks.AddFirst(new RuntimeIntDeque());
                     internal void PopCurrentStack()
                     {
                         if (_stacks.Count > 1)
