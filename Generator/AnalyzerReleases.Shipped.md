@@ -56,3 +56,11 @@ FG0019 | Funge | Warning | Ambiguous Funge source file
 FG0020 | Funge | Hidden | Unused output interface
 FG0021 | Funge | Hidden | Unused args/envs parameter
 FG0022 | Funge | Hidden | Unused fingerprints provider
+
+## Release 4.1.0.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|---------
+FG0023 | Funge | Info | Fingerprint instruction has no description
