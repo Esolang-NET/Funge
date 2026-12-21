@@ -17,6 +17,8 @@ The format is based on Keep a Changelog.
 - `dotnet-funge-mcp`: the portable `any` package now ships a symbol package (`dotnet-funge-mcp.any.<version>.snupkg`), matching `dotnet-funge`. `Interpreter.Mcp` carried an unconditional `<IncludeSymbols>false</IncludeSymbols>` that suppressed symbols for every pack; it is replaced by the CLI project's conditional override, which disables symbols only for the RID-less pointer package (which has no implementation files and would fail with NU5017), so RID-specific and `any` packs keep their symbols. The release workflow already stages the `any` package without `--no-symbols`, so the snupkg is registered on NuGet.org automatically from the next release; no workflow change was needed. No API or behavior change.
 - `Esolang.Funge.Generator` README: corrected the documented logger auto-detection order to match the generator: method parameters first, then class fields (including accessible base-class fields), then primary constructor parameters (instance methods only). Parameters of an ordinary (non-primary) constructor are not detected. Documentation only; no behavior change.
 
+- CI: the coverage job now adds the GitHub Packages NuGet source like the other jobs, so it can restore a just-released Abstractions version before NuGet.org promotion.
+
 ## [4.1.0] - 2026-12-21
 
 ### Added
