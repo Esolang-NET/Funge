@@ -40,11 +40,11 @@ jobs:
           # requirement), but the ubuntu-22.04 runner enters brownout
           # on 2027-03-23 and is removed on 2027-04-17, so the pin
           # moves up to ubuntu-24.04 (glibc 2.39) and the glibc floor
-          # rises with it: the highest required GLIBC symbol is
-          # expected to be at most 2.39 (to be confirmed by measuring
-          # the CI artifact), up from 2.34 on ubuntu-22.04. Keep the
-          # pin instead of ubuntu-latest so a future latest migration
-          # does not silently raise the floor again.
+          # rises with it: the highest required GLIBC symbol measured
+          # on the CI artifact is 2.38 (fmod), up from 2.34 on
+          # ubuntu-22.04. Keep the pin instead of ubuntu-latest so a
+          # future latest migration does not silently raise the floor
+          # again.
           - os: ubuntu-24.04
             rid: linux-x64
           - os: macos-latest
