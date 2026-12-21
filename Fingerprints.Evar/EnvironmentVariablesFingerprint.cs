@@ -15,15 +15,16 @@ public sealed partial class EnvironmentVariablesFingerprint(string? name = null)
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.Environment)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.Environment, Description = "Pop name string, push value string (empty if not found)")]
     static string GetVariable(string name)
         => Environment.GetEnvironmentVariable(name) ?? string.Empty;
 
-    [FingerprintInstruction('N', Effects = FingerprintEffects.Environment)]
+    [FingerprintInstruction('N', Effects = FingerprintEffects.Environment, Description = "Push count of environment variables")]
     static int CountVariables()
         => Environment.GetEnvironmentVariables().Count;
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.Environment | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Environment | FingerprintEffects.MayReflect,
+        Description = "Pop \"name=value\" string, set environment variable; reflect if no '='")]
     static void PutVariable(string nameValue, IFungeExecutionContext ctx)
     {
         var eqIndex = nameValue.IndexOf('=');
@@ -38,7 +39,8 @@ public sealed partial class EnvironmentVariablesFingerprint(string? name = null)
         Environment.SetEnvironmentVariable(name, value);
     }
 
-    [FingerprintInstruction('V', Effects = FingerprintEffects.Environment | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('V', Effects = FingerprintEffects.Environment | FingerprintEffects.MayReflect,
+        Description = "Pop index i, push i-th env var sorted by key as \"name=value\"; reflect if out of range")]
     static void GetVariableByIndex(int i, IFungeExecutionContext ctx)
     {
         var envVars = Environment.GetEnvironmentVariables();

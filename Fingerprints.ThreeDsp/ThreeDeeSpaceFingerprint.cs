@@ -61,34 +61,34 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
                 space.SetCell(x0 + col, y0 + row, z0, FloatHelper.ToBits(m[row, col]));
     }
 
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "Add vectors")]
     static void Add(IFungeExecutionContext ctx, int bz, int by, int bx, int az, int ay, int ax)
         => PushVec3(ctx, F(ax) + F(bx), F(ay) + F(by), F(az) + F(bz));
 
-    [FingerprintInstruction('B')]
+    [FingerprintInstruction('B', Description = "Subtract vectors")]
     static void Subtract(IFungeExecutionContext ctx, int bz, int by, int bx, int az, int ay, int ax)
         => PushVec3(ctx, F(ax) - F(bx), F(ay) - F(by), F(az) - F(bz));
 
-    [FingerprintInstruction('C')]
+    [FingerprintInstruction('C', Description = "Cross product")]
     static void Cross(IFungeExecutionContext ctx, int bz, int by, int bx, int az, int ay, int ax)
         => PushVec3(ctx,
             F(ay) * F(bz) - F(az) * F(by),
             F(az) * F(bx) - F(ax) * F(bz),
             F(ax) * F(by) - F(ay) * F(bx));
 
-    [FingerprintInstruction('D')]
+    [FingerprintInstruction('D', Description = "Dot product → FPSP")]
     static void Dot(IFungeExecutionContext ctx, int bz, int by, int bx, int az, int ay, int ax)
         => PushFloat(ctx, F(ax) * F(bx) + F(ay) * F(by) + F(az) * F(bz));
 
-    [FingerprintInstruction('L')]
+    [FingerprintInstruction('L', Description = "Length → FPSP")]
     static void Length(IFungeExecutionContext ctx, int az, int ay, int ax)
         => PushFloat(ctx, FloatHelper.Sqrt(F(ax) * F(ax) + F(ay) * F(ay) + F(az) * F(az)));
 
-    [FingerprintInstruction('M')]
+    [FingerprintInstruction('M', Description = "Component-wise multiply")]
     static void ComponentMultiply(IFungeExecutionContext ctx, int bz, int by, int bx, int az, int ay, int ax)
         => PushVec3(ctx, F(ax) * F(bx), F(ay) * F(by), F(az) * F(bz));
 
-    [FingerprintInstruction('N')]
+    [FingerprintInstruction('N', Description = "Normalize (or zero if zero-length)")]
     static void Normalize(IFungeExecutionContext ctx, int az, int ay, int ax)
     {
         var len = FloatHelper.Sqrt(F(ax) * F(ax) + F(ay) * F(ay) + F(az) * F(az));
@@ -98,7 +98,8 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
             PushVec3(ctx, F(ax) / len, F(ay) / len, F(az) / len);
     }
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+        Description = "Copy 4×4 matrix in space; reflect if no IFungeSpaceContext/VectorContext")]
     static void CopyMatrix(IFungeExecutionContext ctx, VectorOperand dst, VectorOperand src)
     {
         if (ctx is not IFungeSpaceContext space)
@@ -113,7 +114,8 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
         WriteMatrix(space, dst.X, dst.Y, dst.Z, m);
     }
 
-    [FingerprintInstruction('R', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('R', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+        Description = "Write rotation matrix; reflect if axis not in {1,2,3}")]
     static void RotationMatrix(IFungeExecutionContext ctx, VectorOperand dst, int axis, int angleBits)
     {
         if (ctx is not IFungeSpaceContext space)
@@ -158,7 +160,8 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
         WriteMatrix(space, dst.X, dst.Y, dst.Z, m);
     }
 
-    [FingerprintInstruction('S', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('S', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+        Description = "Write scale matrix (diagonal sx,sy,sz,1)")]
     static void ScaleMatrix(IFungeExecutionContext ctx, VectorOperand dst, int sz, int sy, int sx)
     {
         if (ctx is not IFungeSpaceContext space)
@@ -179,7 +182,7 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
         WriteMatrix(space, dst.X, dst.Y, dst.Z, m);
     }
 
-    [FingerprintInstruction('T', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('T', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect, Description = "Write translation matrix")]
     static void TranslationMatrix(IFungeExecutionContext ctx, VectorOperand dst, int oz, int oy, int ox)
     {
         if (ctx is not IFungeSpaceContext space)
@@ -200,14 +203,14 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
         WriteMatrix(space, dst.X, dst.Y, dst.Z, m);
     }
 
-    [FingerprintInstruction('U')]
+    [FingerprintInstruction('U', Description = "Duplicate vector")]
     static void Duplicate(IFungeExecutionContext ctx, int az, int ay, int ax)
     {
         PushVec3(ctx, F(ax), F(ay), F(az));
         PushVec3(ctx, F(ax), F(ay), F(az));
     }
 
-    [FingerprintInstruction('V')]
+    [FingerprintInstruction('V', Description = "Perspective: pop vec, push ax/az, ay/az (az==0 treated as 1)")]
     static void Perspective(IFungeExecutionContext ctx, int az, int ay, int ax)
     {
         var divisor = F(az) == 0f ? 1f : F(az);
@@ -215,7 +218,7 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
         PushFloat(ctx, F(ay) / divisor);
     }
 
-    [FingerprintInstruction('X', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('X', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect, Description = "Transform row vector by 4×4 matrix")]
     static void TransformVector(IFungeExecutionContext ctx, VectorOperand src, int az, int ay, int ax)
     {
         if (ctx is not IFungeSpaceContext space)
@@ -237,7 +240,8 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
         PushVec3(ctx, rx, ry, rz);
     }
 
-    [FingerprintInstruction('Y', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('Y', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+        Description = "Multiply matrices: result = B*A, write to target")]
     static void MultiplyMatrices(IFungeExecutionContext ctx, VectorOperand tgt, VectorOperand sb, VectorOperand sa)
     {
         if (ctx is not IFungeSpaceContext space)
@@ -261,7 +265,7 @@ public sealed partial class ThreeDeeSpaceFingerprint(string? name = null) : IFin
         WriteMatrix(space, tgt.X, tgt.Y, tgt.Z, result);
     }
 
-    [FingerprintInstruction('Z')]
+    [FingerprintInstruction('Z', Description = "Scale vector by scalar (FPSP)")]
     static void Scale(IFungeExecutionContext ctx, int nBits, int az, int ay, int ax)
         => PushVec3(ctx, F(nBits) * F(ax), F(nBits) * F(ay), F(nBits) * F(az));
 }

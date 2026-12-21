@@ -21,7 +21,8 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
     // any host limit applies. Oversized requests reflect.
     const int MaxBulkCells = 1_000_000;
 
-    [FingerprintInstruction('A', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('A', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect,
+        Description = "Switch to absolute addressing mode (default). Target vectors are absolute funge-space coordinates.")]
     void SetAbsoluteMode(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerId(ctx, out var id))
@@ -30,7 +31,8 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
         _isRelativeByInstructionPointer[id] = false;
     }
 
-    [FingerprintInstruction('O', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('O', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect,
+        Description = "Switch to relative addressing mode. Target vectors are added to the IP's storage offset.")]
     void SetRelativeMode(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerId(ctx, out var id))
@@ -44,7 +46,8 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
     // stack is declared and the cells below the arguments are restored.
     // Reflecting restores exactly the cells the original handler had
     // not yet popped at that point.
-    [FingerprintInstruction('C', Effects = FingerprintEffects.IpControl)]
+    [FingerprintInstruction('C', Effects = FingerprintEffects.IpControl,
+        Description = "a1 ... an pos_v n — origpos_v origdelta_v a1 ... an — Call subroutine at pos_v (plus storage offset in relative mode), moving n arguments above saved return position/delta, setting delta to (1, 0, 0) and executing pos_v on the next tick. Reflects if n < 0.")]
     void Call(WholeStack whole, IFungeExecutionContext ctx)
     {
         var cells = whole.Cells;
@@ -108,7 +111,8 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
         pos.SuppressAdvance();
     }
 
-    [FingerprintInstruction('J', Effects = FingerprintEffects.IpControl)]
+    [FingerprintInstruction('J', Effects = FingerprintEffects.IpControl,
+        Description = "pos_v — Jump to pos_v (plus storage offset in relative mode) without pushing return info, setting delta to (1, 0, 0) and executing pos_v on the next tick.")]
     void Jump(VectorOperand target, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos
@@ -140,7 +144,8 @@ public sealed partial class SubroutineFingerprint(string? name = null) : IFinger
         pos.SuppressAdvance();
     }
 
-    [FingerprintInstruction('R', Effects = FingerprintEffects.IpControl)]
+    [FingerprintInstruction('R', Effects = FingerprintEffects.IpControl,
+        Description = "origpos_v origdelta_v a1 ... an n — a1 ... an — Return from subroutine by restoring saved origpos_v and origdelta_v and keeping n return values on top of the stack. Execution resumes at the cell after the caller C. Reflects if n < 0.")]
     static void Return(
         CountedCells counted,
         VectorOperand delta,

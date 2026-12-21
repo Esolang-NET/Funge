@@ -148,11 +148,11 @@ class FingerprintsOptions : IEnumerable<IOptionAndMakeFingerprintPair>
     }, _ => new DateFingerprint());
 
     /// <summary>
-    /// Enable the FILE fingerprint (0x46494C45): file I/O instructions C D G M O P R S W.
+    /// Enable the FILE fingerprint (0x46494C45): file I/O instructions C D G L O P R S W.
     /// </summary>
     readonly Pair File = new(new(name: "--fingerprint-file")
     {
-        Description = "Enable the FILE fingerprint (0x46494C45): file I/O instructions C D G M O P R S W.",
+        Description = "Enable the FILE fingerprint (0x46494C45): file I/O instructions C D G L O P R S W.",
     }, _ => new FileFingerprint());
 
     /// <summary>
@@ -188,27 +188,27 @@ class FingerprintsOptions : IEnumerable<IOptionAndMakeFingerprintPair>
     }, _ => new ModuloFingerprint());
 
     /// <summary>
-    /// Enable the ROMA fingerprint (0x524F4D41): Roma instructions D G H M S T Y.
+    /// Enable the ROMA fingerprint (0x524F4D41): Roman numeral instructions C D I L M V X.
     /// </summary>
     readonly Pair Roma = new(new(name: "--fingerprint-roma")
     {
-        Description = "Enable the ROMA fingerprint (0x524F4D41): Roma instructions D G H M S T Y.",
+        Description = "Enable the ROMA fingerprint (0x524F4D41): Roman numeral instructions C D I L M V X.",
     }, _ => new RomanFingerprint());
 
     /// <summary>
-    /// Enable the STRN fingerprint (0x5354524E): string instructions A C L N R S.
+    /// Enable the STRN fingerprint (0x5354524E): string instructions A C D F G I L M N P R S V.
     /// </summary>
     readonly Pair Strn = new(new(name: "--fingerprint-strn")
     {
-        Description = "Enable the STRN fingerprint (0x5354524E): string instructions A C L N R S.",
+        Description = "Enable the STRN fingerprint (0x5354524E): string instructions A C D F G I L M N P R S V.",
     }, _ => new StringFingerprint());
 
     /// <summary>
-    /// Enable the TIME fingerprint (0x54494D45): time instructions A N O X.
+    /// Enable the TIME fingerprint (0x54494D45): time instructions D F G H L M O S W Y.
     /// </summary>
     readonly Pair Time = new(new(name: "--fingerprint-time")
     {
-        Description = "Enable the TIME fingerprint (0x54494D45): time instructions A N O X.",
+        Description = "Enable the TIME fingerprint (0x54494D45): time instructions D F G H L M O S W Y.",
     }, _ => new TimeFingerprint());
 
     /// <summary>

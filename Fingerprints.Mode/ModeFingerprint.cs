@@ -15,7 +15,8 @@ public sealed partial class ModeFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    [FingerprintInstruction('H', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('H', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect,
+        Description = "Hovermode — Toggles hovermode. When active, cardinal direction instructions (>, <, ^, v, h, l, _, |, m) add their unit vector to the IP's delta instead of replacing it.")]
     static void ToggleHoverMode(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeModeContext mode)
@@ -27,7 +28,8 @@ public sealed partial class ModeFingerprint(string? name = null) : IFingerprint
         mode.HoverMode = !mode.HoverMode;
     }
 
-    [FingerprintInstruction('I', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('I', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect,
+        Description = "Invertmode — Toggles invertmode. When active, values pushed onto the TOSS are inserted at the bottom of the stack instead of the top.")]
     static void ToggleInvertMode(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeModeContext mode)
@@ -39,7 +41,8 @@ public sealed partial class ModeFingerprint(string? name = null) : IFingerprint
         mode.InvertMode = !mode.InvertMode;
     }
 
-    [FingerprintInstruction('Q', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('Q', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect,
+        Description = "Queuemode — Toggles queuemode. When active, values popped from the TOSS are removed from the bottom of the stack instead of the top.")]
     static void ToggleQueueMode(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeModeContext mode)
@@ -51,7 +54,8 @@ public sealed partial class ModeFingerprint(string? name = null) : IFingerprint
         mode.QueueMode = !mode.QueueMode;
     }
 
-    [FingerprintInstruction('S', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect,
+        Description = "Switchmode — Toggles switchmode. When active, executing [, ], {, }, (, or ) replaces the cell in funge-space with its matching opposite bracket ([↔], {↔}, (↔)).")]
     static void ToggleSwitchMode(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeModeContext mode)

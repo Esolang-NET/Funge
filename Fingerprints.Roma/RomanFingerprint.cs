@@ -13,24 +13,24 @@ public sealed partial class RomanFingerprint(string? name = null) : IFingerprint
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    [FingerprintInstruction('C')]
+    [FingerprintInstruction('C', Description = "Push 100")]
     static int C() => 100;
 
-    [FingerprintInstruction('D')]
+    [FingerprintInstruction('D', Description = "Push 500")]
     static int D() => 500;
 
-    [FingerprintInstruction('I')]
+    [FingerprintInstruction('I', Description = "Push 1")]
     static int I() => 1;
 
-    [FingerprintInstruction('L')]
+    [FingerprintInstruction('L', Description = "Push 50")]
     static int L() => 50;
 
-    [FingerprintInstruction('M')]
+    [FingerprintInstruction('M', Description = "Push 1000")]
     static int M() => 1000;
 
-    [FingerprintInstruction('V')]
+    [FingerprintInstruction('V', Description = "Push 5")]
     static int V() => 5;
 
-    [FingerprintInstruction('X')]
+    [FingerprintInstruction('X', Description = "Push 10")]
     static int X() => 10;
 }

@@ -40,6 +40,16 @@ public sealed class FingerprintInstructionAttribute(char letter) : Attribute
     /// popping its declared operands and pushing its result.
     /// </summary>
     public FingerprintEffects Effects { get; set; }
+
+    /// <summary>
+    /// Gets or sets a human-readable description of what this
+    /// instruction does, including its stack usage. The generator
+    /// carries it into the generated
+    /// <see cref="FingerprintInstructionDescriptor.Description"/> so
+    /// hosts can present the instruction without running it; it is
+    /// <see langword="null"/> when not declared.
+    /// </summary>
+    public string? Description { get; set; }
 }
 
 /// <summary>

@@ -281,20 +281,20 @@ public sealed partial class TurtleFingerprint : IFingerprint, IFingerprintStateC
         }
     }
 
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "— heading — Query current heading in degrees (0 = East, increasing clockwise).")]
     int QueryHeading() => HeadingDegrees;
 
-    [FingerprintInstruction('B')]
+    [FingerprintInstruction('B', Description = "distance — Move backward by distance units.")]
     void Back(int distance) => Move(unchecked(-distance));
 
-    [FingerprintInstruction('C')]
+    [FingerprintInstruction('C', Description = "rgb — Set 24-bit RGB pen colour.")]
     void SetPenColor(int color)
     {
         TryAddPoint();
         _penColor = ToRgb(color);
     }
 
-    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect, Description = "flag — Show display (0 = off, 1 = on). Reflects for other values.")]
     void ShowDisplay(int mode, IFungeExecutionContext ctx)
     {
         switch (mode)
@@ -310,16 +310,17 @@ public sealed partial class TurtleFingerprint : IFingerprint, IFingerprintStateC
         }
     }
 
-    [FingerprintInstruction('E')]
+    [FingerprintInstruction('E', Description = "— pen — Query pen state (0 = up, 1 = down).")]
     int QueryPen() => _penDown ? 1 : 0;
 
-    [FingerprintInstruction('F')]
+    [FingerprintInstruction('F', Description = "distance — Move forward by distance units.")]
     void Forward(int distance) => Move(distance);
 
-    [FingerprintInstruction('H')]
+    [FingerprintInstruction('H', Description = "angle — Set heading in degrees (0 = East).")]
     void SetHeading(int degrees) => _headingDegrees = NormalizeHeading(degrees);
 
-    [FingerprintInstruction('I', Effects = FingerprintEffects.Output | FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('I', Effects = FingerprintEffects.Output | FingerprintEffects.FileSystem | FingerprintEffects.MayReflect,
+        Description = "Render current drawing as SVG (invokes callback if configured and/or writes to OutputPath, defaulting to funge_TURT.svg).")]
     void PrintDrawing(IFungeExecutionContext ctx)
     {
         try
@@ -335,10 +336,10 @@ public sealed partial class TurtleFingerprint : IFingerprint, IFingerprintStateC
         }
     }
 
-    [FingerprintInstruction('L')]
+    [FingerprintInstruction('L', Description = "angle — Turn left (counter-clockwise) by angle degrees.")]
     void TurnLeft(int degrees) => _headingDegrees = NormalizeHeading(_headingDegrees - degrees);
 
-    [FingerprintInstruction('N')]
+    [FingerprintInstruction('N', Description = "rgb — Clear paper and set 24-bit RGB background colour.")]
     void ClearPaper(int color)
     {
         _backgroundColor = ToRgb(color);
@@ -351,7 +352,8 @@ public sealed partial class TurtleFingerprint : IFingerprint, IFingerprintStateC
         _movedWithoutDraw = true;
     }
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.MayReflect,
+        Description = "state — Set pen position (0 = up, 1 = down). Reflects for other values.")]
     void SetPenPosition(int position, IFungeExecutionContext ctx)
     {
         switch (position)
@@ -369,17 +371,17 @@ public sealed partial class TurtleFingerprint : IFingerprint, IFingerprintStateC
         }
     }
 
-    [FingerprintInstruction('Q')]
+    [FingerprintInstruction('Q', Description = "— x y — Query current turtle position.")]
     void QueryPosition(IFungeExecutionContext ctx)
     {
         ctx.Push(_x);
         ctx.Push(_y);
     }
 
-    [FingerprintInstruction('R')]
+    [FingerprintInstruction('R', Description = "angle — Turn right (clockwise) by angle degrees.")]
     void TurnRight(int degrees) => _headingDegrees = NormalizeHeading(_headingDegrees + degrees);
 
-    [FingerprintInstruction('T')]
+    [FingerprintInstruction('T', Description = "x y — Teleport to (x, y) without drawing (0 0 T returns to origin).")]
     void Teleport(int y, int x)
     {
         TryAddPoint();
@@ -388,7 +390,7 @@ public sealed partial class TurtleFingerprint : IFingerprint, IFingerprintStateC
         _movedWithoutDraw = true;
     }
 
-    [FingerprintInstruction('U')]
+    [FingerprintInstruction('U', Description = "— minX minY maxX maxY — Query drawable coordinate bounds.")]
     static void QueryBounds(IFungeExecutionContext ctx)
     {
         ctx.Push(MinCoordinate);

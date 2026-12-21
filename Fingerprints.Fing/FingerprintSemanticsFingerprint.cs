@@ -19,9 +19,9 @@ public sealed partial class FingerprintSemanticsFingerprint(string? name = null)
     /// <inheritdoc/>
     public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions
         => _instructions ??= new FingerprintBuilder()
-            .Add('X', new FingerprintInstructionDescriptor([FingerprintOperand.Cell, FingerprintOperand.Cell], FingerprintEffects.Semantics | FingerprintEffects.MayReflect), SwapSemantics)
-            .Add('Y', new FingerprintInstructionDescriptor([FingerprintOperand.Cell], FingerprintEffects.Semantics | FingerprintEffects.MayReflect), DropSemantic)
-            .Add('Z', new FingerprintInstructionDescriptor([FingerprintOperand.Cell, FingerprintOperand.Cell], FingerprintEffects.Semantics | FingerprintEffects.MayReflect), CopySemantic)
+            .Add('X', new FingerprintInstructionDescriptor([FingerprintOperand.Cell, FingerprintOperand.Cell], FingerprintEffects.Semantics | FingerprintEffects.MayReflect, "second first — Swap the top semantics of letters first and second. Empty stacks are treated as a reflecting semantic."), SwapSemantics)
+            .Add('Y', new FingerprintInstructionDescriptor([FingerprintOperand.Cell], FingerprintEffects.Semantics | FingerprintEffects.MayReflect, "letter — Drop (pop) the top semantic from letter's semantics stack."), DropSemantic)
+            .Add('Z', new FingerprintInstructionDescriptor([FingerprintOperand.Cell, FingerprintOperand.Cell], FingerprintEffects.Semantics | FingerprintEffects.MayReflect, "src dst — Copy (push) the top semantic of src onto dst's semantics stack. If src has no loaded semantic, pushes a reflecting semantic."), CopySemantic)
             .BuildInstructions();
 
     static readonly FingerprintInstructionDefinition ReflectSemantic =

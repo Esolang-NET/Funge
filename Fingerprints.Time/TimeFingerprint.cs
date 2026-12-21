@@ -17,13 +17,13 @@ public sealed partial class TimeFingerprint(string? name = null) : IFingerprint,
     DateTime CurrentTime(IFungeExecutionContext ctx)
         => GetUseGmt(ctx) ? DateTime.UtcNow : DateTime.Now;
 
-    [FingerprintInstruction('D', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current day of month.")]
     void GetDayOfMonth(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Day);
 
-    [FingerprintInstruction('F', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('F', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current day of year, zero-based.")]
     void GetDayOfYear(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).DayOfYear - 1);
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect, Description = "Switch subsequent reads to GMT/UTC.")]
     void UseGmt(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerId(ctx, out var instructionPointerId))
@@ -32,10 +32,10 @@ public sealed partial class TimeFingerprint(string? name = null) : IFingerprint,
         _useGmtByInstructionPointer[instructionPointerId] = true;
     }
 
-    [FingerprintInstruction('H', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('H', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current hour.")]
     void GetHour(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Hour);
 
-    [FingerprintInstruction('L', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('L', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect, Description = "Switch subsequent reads to local time.")]
     void UseLocalTime(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerId(ctx, out var instructionPointerId))
@@ -44,19 +44,20 @@ public sealed partial class TimeFingerprint(string? name = null) : IFingerprint,
         _useGmtByInstructionPointer[instructionPointerId] = false;
     }
 
-    [FingerprintInstruction('M', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('M', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current minute.")]
     void GetMinute(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Minute);
 
-    [FingerprintInstruction('O', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('O', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current month.")]
     void GetMonth(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Month);
 
-    [FingerprintInstruction('S', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current second.")]
     void GetSecond(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Second);
 
-    [FingerprintInstruction('W', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('W', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect,
+        Description = "Push the current day of week (1 = Sunday).")]
     void GetDayOfWeek(IFungeExecutionContext ctx) => ctx.Push((int)CurrentTime(ctx).DayOfWeek + 1);
 
-    [FingerprintInstruction('Y', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('Y', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current year.")]
     void GetYear(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Year);
 
     bool GetUseGmt(IFungeExecutionContext ctx)

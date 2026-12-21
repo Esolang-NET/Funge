@@ -13,7 +13,7 @@ public sealed partial class ModuloFingerprint(string? name = null) : IFingerprin
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    [FingerprintInstruction('M')]
+    [FingerprintInstruction('M', Description = "Signed-result modulo. Result has the same sign as the divisor.")]
     static int SignedResultModulo(int b, int a)
     {
         if (b == 0)
@@ -22,10 +22,10 @@ public sealed partial class ModuloFingerprint(string? name = null) : IFingerprin
         return (r != 0 && (r ^ b) < 0) ? r + b : r;
     }
 
-    [FingerprintInstruction('R')]
+    [FingerprintInstruction('R', Description = "C-language remainder. Result has the same sign as the dividend.")]
     static int Remainder(int b, int a) => b == 0 ? 0 : a % b;
 
-    [FingerprintInstruction('U')]
+    [FingerprintInstruction('U', Description = "Unsigned-result modulo. Result is always non-negative.")]
     static int UnsignedResultModulo(int b, int a)
     {
         if (b == 0)

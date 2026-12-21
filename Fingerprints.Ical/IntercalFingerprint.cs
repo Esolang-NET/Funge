@@ -25,10 +25,11 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
             : unchecked((int)(u >> 1 | (u & 1u) << 31));
     }
 
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "Unary AND: a & ror(a,1) with bit-width determined by value magnitude")]
     static int UnaryAnd(int a) => a & RotateRight(a, DetermineWidth(a));
 
-    [FingerprintInstruction('F', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('F', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect,
+        Description = "FORGET n: discard n entries from address stack; reflect if n<0")]
     void Forget(int n, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeInstructionPointerContext ip)
@@ -51,7 +52,7 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
             stack.Pop();
     }
 
-    [FingerprintInstruction('I')]
+    [FingerprintInstruction('I', Description = "Mingle(a,b): interleave bits; result bit 2k+1=a bit k, bit 2k=b bit k")]
     static int Mingle(int b, int a)
     {
         // Mingle(a, b): result bit 2k+1 = a bit k, bit 2k = b bit k
@@ -67,7 +68,8 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
         return result;
     }
 
-    [FingerprintInstruction('N', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('N', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect,
+        Description = "NEXT: push position, jump to target; reflect if stack>=79 or no IFungePositionContext/VectorContext")]
     void Next(VectorOperand target, IFungeExecutionContext ctx)
     {
         // The generated adapter has already verified the vector capability
@@ -88,10 +90,11 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
         pos.Position = (target.X, target.Y, target.Z);
     }
 
-    [FingerprintInstruction('O')]
+    [FingerprintInstruction('O', Description = "Unary OR: a | ror(a,1)")]
     static int UnaryOr(int a) => a | RotateRight(a, DetermineWidth(a));
 
-    [FingerprintInstruction('R', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('R', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect,
+        Description = "RESUME n: pop n entries from address stack, set position to last; reflect if n<0")]
     void Resume(int n, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos
@@ -123,7 +126,7 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
             pos.Position = last;
     }
 
-    [FingerprintInstruction('S')]
+    [FingerprintInstruction('S', Description = "Select(a,b): collect bits of a where b's bit is set, right-justified")]
     static int Select(int b, int a)
     {
         // Select(a, b): collect bits of a where b's bit is set, right-justified
@@ -142,7 +145,7 @@ public sealed partial class IntercalFingerprint(string? name = null) : IFingerpr
         return result;
     }
 
-    [FingerprintInstruction('X')]
+    [FingerprintInstruction('X', Description = "Unary XOR: a ^ ror(a,1)")]
     static int UnaryXor(int a) => a ^ RotateRight(a, DetermineWidth(a));
 
     Stack<(int X, int Y, int Z)> GetStack(int id)

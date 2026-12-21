@@ -18,7 +18,8 @@ public sealed partial class JstrFingerprint(string? name = null) : IFingerprint
     // any host limit applies. Oversized requests reflect.
     const int MaxBulkCells = 1_000_000;
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect,
+        Description = "delta_v pos_v n — str_s — Pop n, pop pos_v, pop delta_v → read n chars from space; reflect if n<0")]
     static void GetString(int n, VectorOperand pos, VectorOperand delta, IFungeExecutionContext ctx)
     {
         // The adapter has already reflected (stack untouched) when no vector
@@ -57,7 +58,8 @@ public sealed partial class JstrFingerprint(string? name = null) : IFingerprint
         Push0gnirts(ctx, new string(chars));
     }
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+        Description = "str_s delta_v pos_v n — Pop n, pop pos_v, pop delta_v, pop str → write min(n, str.Len) chars; reflect if n<0")]
     static void PutString(int n, VectorOperand pos, VectorOperand delta, string str, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeSpaceContext space)

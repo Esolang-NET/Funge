@@ -17,7 +17,7 @@ public sealed partial class ReferencedCellsFingerprint(string? name = null) : IF
 
     // The adapter reflects with the stack untouched when no vector context
     // is available, so R never runs without one.
-    [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect, Description = "Pop vector, store in global table, push new reference integer")]
     int Remember(VectorOperand vector)
     {
         var refId = _nextRef++;
@@ -25,7 +25,7 @@ public sealed partial class ReferencedCellsFingerprint(string? name = null) : IF
         return refId;
     }
 
-    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect, Description = "Pop reference integer, push stored vector; reflect if invalid")]
     void Dereference(int refId, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeVectorContext vector)

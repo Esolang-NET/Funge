@@ -97,7 +97,8 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         return true;
     }
 
-    [FingerprintInstruction('A', Effects = FingerprintEffects.Network | FingerprintEffects.Blocking | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('A', Effects = FingerprintEffects.Network | FingerprintEffects.Blocking | FingerprintEffects.MayReflect,
+        Description = "handle — remoteport remoteaddr newhandle — Accept an incoming connection on handle.")]
     void Accept(int handle, IFungeExecutionContext ctx)
     {
         if (!TryGetSocket(handle, out var socket))
@@ -130,7 +131,8 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    [FingerprintInstruction('B', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('B', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect,
+        Description = "handle family port addr — Bind handle to IPv4 addr and port (family = 2 for AF_INET).")]
     void Bind(int addr, int port, int famValue, int handle, IFungeExecutionContext ctx)
     {
         if (!TryGetSocket(handle, out var socket)
@@ -153,7 +155,8 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    [FingerprintInstruction('C', Effects = FingerprintEffects.Network | FingerprintEffects.Blocking | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('C', Effects = FingerprintEffects.Network | FingerprintEffects.Blocking | FingerprintEffects.MayReflect,
+        Description = "handle family port addr — Connect handle to IPv4 addr and port (family = 2 for AF_INET).")]
     void Connect(int addr, int port, int famValue, int handle, IFungeExecutionContext ctx)
     {
         if (!TryGetSocket(handle, out var socket)
@@ -176,7 +179,8 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    [FingerprintInstruction('I', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('I', Effects = FingerprintEffects.MayReflect,
+        Description = "addr_0gnirts — addr — Convert dotted-quad IPv4 string to 32-bit integer address. Reflects on invalid format.")]
     static void ParseIpv4Address(string text, IFungeExecutionContext ctx)
     {
         if (text.Split('.').Length != 4
@@ -191,7 +195,7 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         ctx.Push(BitConverter.ToInt32(bytes, 0));
     }
 
-    [FingerprintInstruction('K', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('K', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect, Description = "handle — Shutdown and close handle.")]
     void Kill(int handle, IFungeExecutionContext ctx)
     {
         Socket? socket;
@@ -217,7 +221,8 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         socket.Dispose();
     }
 
-    [FingerprintInstruction('L', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('L', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect,
+        Description = "backlog handle — Put handle into listening mode with backlog.")]
     void Listen(int handle, int backlog, IFungeExecutionContext ctx)
     {
         if (backlog < 0 || !TryGetSocket(handle, out var socket))
@@ -236,7 +241,8 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    [FingerprintInstruction('O', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('O', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect,
+        Description = "value option handle — Set socket option (1=SO_DEBUG, 2=SO_REUSEADDR, 3=SO_KEEPALIVE, 4=SO_DONTROUTE, 5=SO_BROADCAST, 6=SO_OOBINLINE).")]
     void SetOption(int handle, int option, int value, IFungeExecutionContext ctx)
     {
         if (!TryGetSocket(handle, out var socket))
@@ -272,7 +278,8 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    [FingerprintInstruction('R', Effects = FingerprintEffects.Network | FingerprintEffects.SpaceWrite | FingerprintEffects.Blocking | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('R', Effects = FingerprintEffects.Network | FingerprintEffects.SpaceWrite | FingerprintEffects.Blocking | FingerprintEffects.MayReflect,
+        Description = "target_v size handle — nread — Receive up to size bytes into funge-space along +X starting at target_v + storageOffset.")]
     void Receive(int handle, int size, VectorOperand target, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeSpaceContext space
@@ -322,7 +329,8 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    [FingerprintInstruction('S', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Network | FingerprintEffects.MayReflect,
+        Description = "family type protocol — handle — Create a socket (family: 1=AF_UNIX, 2=AF_INET; type: 1=SOCK_DGRAM, 2=SOCK_STREAM; protocol: 1=TCP, 2=UDP).")]
     void CreateSocket(int protoValue, int typeValue, int famValue, IFungeExecutionContext ctx)
     {
         if (!TryParseFamily(famValue, out var family))
@@ -372,7 +380,8 @@ public sealed partial class SocketFingerprint(string? name = null) : IFingerprin
         }
     }
 
-    [FingerprintInstruction('W', Effects = FingerprintEffects.Network | FingerprintEffects.SpaceRead | FingerprintEffects.Blocking | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('W', Effects = FingerprintEffects.Network | FingerprintEffects.SpaceRead | FingerprintEffects.Blocking | FingerprintEffects.MayReflect,
+        Description = "source_v size handle — nwritten — Send size bytes read from funge-space along +X starting at source_v + storageOffset.")]
     void Write(int handle, int size, VectorOperand source, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeSpaceContext space

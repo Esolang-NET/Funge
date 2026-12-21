@@ -77,7 +77,8 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ctx.Push(vector.Z);
     }
 
-    [FingerprintInstruction('B', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('B', Effects = FingerprintEffects.MayReflect,
+        Description = "Bury a value n deep in the stack. Negative n inserts zeroes above the value.")]
     static void Bury(int depth, int value, IFungeExecutionContext ctx)
     {
         if (depth < 0)
@@ -102,7 +103,7 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ReplaceTopStack(ctx, stack.StackDepth, values);
     }
 
-    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect, Description = "Push the current top-stack depth.")]
     static void Count(IFungeExecutionContext ctx)
     {
         if (!TryGetStackContext(ctx, out var stack))
@@ -111,7 +112,7 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ctx.Push(stack.StackDepth);
     }
 
-    [FingerprintInstruction('D')]
+    [FingerprintInstruction('D', Description = "Duplicate the top n stack values.")]
     static void DuplicateTopValues(CountedCells counted, IFungeExecutionContext ctx)
     {
         var values = counted.Cells;
@@ -122,7 +123,8 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         }
     }
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead,
+        Description = "Read n stack entries from Funge-space using Vsrc, Vdlt, and the storage offset.")]
     static void GetFromSpace(
         VectorOperand position,
         VectorOperand delta,
@@ -158,7 +160,7 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
             ctx.Push(values[i]);
     }
 
-    [FingerprintInstruction('K', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('K', Effects = FingerprintEffects.MayReflect, Description = "Move a stack block [en..st] to the top of the stack.")]
     static void MoveBlockToTop(int end, int start, IFungeExecutionContext ctx)
     {
         if (start < 0 || end < 0 || end > start)
@@ -185,14 +187,14 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ReplaceTopStack(ctx, stack.StackDepth, newValues);
     }
 
-    [FingerprintInstruction('N')]
+    [FingerprintInstruction('N', Description = "Reverse the top n stack values.")]
     static void ReverseTopValues(CountedCells counted, IFungeExecutionContext ctx)
     {
         foreach (var value in counted.Cells)
             ctx.Push(value);
     }
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.Output)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Output, Description = "Print the current stack contents non-destructively.")]
     static async ValueTask PrintStack(WholeStack whole, IFungeExecutionContext ctx)
     {
         var values = whole.Cells;
@@ -212,14 +214,14 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
             await output.WriteStringAsync($"{values[i].ToString(CultureInfo.InvariantCulture)} ");
     }
 
-    [FingerprintInstruction('R')]
+    [FingerprintInstruction('R', Description = "Reverse the entire top stack.")]
     static void ReverseAll(WholeStack whole, IFungeExecutionContext ctx)
     {
         foreach (var value in whole.Cells)
             ctx.Push(value);
     }
 
-    [FingerprintInstruction('S')]
+    [FingerprintInstruction('S', Description = "Duplicate the second item on the stack.")]
     static void DuplicateSecond(int top, int second, IFungeExecutionContext ctx)
     {
         ctx.Push(second);
@@ -227,7 +229,7 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ctx.Push(top);
     }
 
-    [FingerprintInstruction('T')]
+    [FingerprintInstruction('T', Description = "Swap the second and third items on the stack.")]
     static void SwapSecondAndThird(int top, int second, int third, IFungeExecutionContext ctx)
     {
         ctx.Push(second);
@@ -235,7 +237,8 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ctx.Push(top);
     }
 
-    [FingerprintInstruction('U', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('U', Effects = FingerprintEffects.MayReflect,
+        Description = "Drop items until the requested value is found, then push the drop count.")]
     static void DropUntilFound(int target, IFungeExecutionContext ctx)
     {
         if (!TryGetStackContext(ctx, out var stack))
@@ -253,7 +256,8 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         ReplaceTopStack(ctx, stack.StackDepth, newValues);
     }
 
-    [FingerprintInstruction('W', Effects = FingerprintEffects.SpaceWrite)]
+    [FingerprintInstruction('W', Effects = FingerprintEffects.SpaceWrite,
+        Description = "Write n stack entries to Funge-space using Vsrc, Vdlt, and the storage offset.")]
     static void WriteToSpace(
         VectorOperand position,
         VectorOperand delta,
@@ -282,7 +286,7 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
                 counted.Cells[i]);
     }
 
-    [FingerprintInstruction('Z')]
+    [FingerprintInstruction('Z', Description = "Convert a 0string stack segment into standard 0gnirts order.")]
     static void ReverseZeroTerminatedString(WholeStack whole, IFungeExecutionContext ctx)
     {
         var values = whole.Cells.ToList();

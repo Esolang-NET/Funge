@@ -225,4 +225,10 @@ public static class DiagnosticDescriptors
         category: Category,
         defaultSeverity: DiagnosticSeverity.Hidden,
         isEnabledByDefault: true);
+
+    /// <summary>FG0023: Fingerprint instruction has no description.</summary>
+    public static readonly DiagnosticDescriptor FingerprintMissingDescription = new(
+        id: "FG0023", title: "Fingerprint instruction has no description",
+        messageFormat: "The fingerprint instruction method '{0}' (letter '{1}') declares no Description; hosts presenting the fingerprint will have no explanation to show for this instruction",
+        category: Category, defaultSeverity: DiagnosticSeverity.Info, isEnabledByDefault: true);
 }

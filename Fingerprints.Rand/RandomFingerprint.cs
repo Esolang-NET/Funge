@@ -13,7 +13,8 @@ public sealed partial class RandomFingerprint(string? name = null) : IFingerprin
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    [FingerprintInstruction('I', Effects = FingerprintEffects.Random | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('I', Effects = FingerprintEffects.Random | FingerprintEffects.MayReflect,
+        Description = "Push a random integer in [0, n), treating n as an unsigned cell.")]
     static void IntegerRandom(int bound, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeRandomContext random)
@@ -34,10 +35,11 @@ public sealed partial class RandomFingerprint(string? name = null) : IFingerprin
         ctx.Push(unchecked((int)random.NextUInt32(upperBound)));
     }
 
-    [FingerprintInstruction('M')]
+    [FingerprintInstruction('M', Description = "Push int.MaxValue.")]
     static int MaximumInteger() => int.MaxValue;
 
-    [FingerprintInstruction('R', Effects = FingerprintEffects.Random | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('R', Effects = FingerprintEffects.Random | FingerprintEffects.MayReflect,
+        Description = "Push an FPSP random float in [0, 1) encoded in a single cell.")]
     static void FloatRandom(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeRandomContext random)
@@ -49,7 +51,8 @@ public sealed partial class RandomFingerprint(string? name = null) : IFingerprin
         ctx.Push(BitConverter.ToInt32(BitConverter.GetBytes(random.NextSingle()), 0));
     }
 
-    [FingerprintInstruction('S', Effects = FingerprintEffects.Random | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Random | FingerprintEffects.MayReflect,
+        Description = "Reseed the shared random-number source from the popped cell.")]
     static void Seed(int seed, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeRandomContext random)
@@ -62,7 +65,8 @@ public sealed partial class RandomFingerprint(string? name = null) : IFingerprin
         random.Reseed(unchecked((uint)seed));
     }
 
-    [FingerprintInstruction('T', Effects = FingerprintEffects.Random | FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('T', Effects = FingerprintEffects.Random | FingerprintEffects.Clock | FingerprintEffects.MayReflect,
+        Description = "Reseed the shared random-number source from time / implementation-defined entropy.")]
     static void TimeSeed(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeRandomContext random)

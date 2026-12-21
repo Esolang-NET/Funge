@@ -280,4 +280,55 @@ public class FingerprintInstructionGeneratorTests
             await Assert.That(diagnostics.Any(static d => d.Id == "FG0015")).IsTrue();
         }
     }
+
+    [Test]
+    public async Task Description_IsCarriedIntoDescriptor()
+    {
+        var (output, diagnostics) = Run("""
+            using Esolang.Funge;
+            namespace Sample;
+            public sealed partial class DescribedFingerprint : IFingerprint
+            {
+                public int Handprint => 0;
+                [FingerprintInstruction('A', Description = "Pops b, pops a, pushes a + b.")]
+                static int Add(int b, int a) => a + b;
+                [FingerprintInstruction('B', Description = "Quotes \" and backslash \\ survive.")]
+                static void Quoted() { }
+            }
+            """);
+        await Assert.That(diagnostics.Where(static d => d.Id == "FG0023")).IsEmpty();
+        var generated = GeneratedSource(output);
+        await Assert.That(generated).Contains("Pops b, pops a, pushes a + b.");
+        await Assert.That(output.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    public async Task MissingOrBlankDescription_ReportsFG0023Info()
+    {
+        var (output, diagnostics) = Run("""
+            using Esolang.Funge;
+            namespace Sample;
+            public sealed partial class UndescribedFingerprint : IFingerprint
+            {
+                public int Handprint => 0;
+                [FingerprintInstruction('A')]
+                static void Missing() { }
+                [FingerprintInstruction('B', Description = "  ")]
+                static void Blank() { }
+                [FingerprintInstruction('C', Description = null)]
+                static void Null() { }
+            }
+            """);
+        var reported = diagnostics.Where(static d => d.Id == "FG0023").ToList();
+        await Assert.That(reported.Count).IsEqualTo(3);
+        await Assert.That(reported.All(
+            static d => d.Severity == DiagnosticSeverity.Info)).IsTrue();
+        // Generation still succeeds and uses the original
+        // two-argument descriptor constructor.
+        await Assert.That(GeneratedSource(output))
+            .Contains("FingerprintInstructionDescriptor(");
+        await Assert.That(output.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
 }

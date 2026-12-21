@@ -13,7 +13,8 @@ public sealed partial class DirectoryFingerprint(string? name = null) : IFingerp
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    [FingerprintInstruction('C', Effects = FingerprintEffects.FileSystem | FingerprintEffects.Environment | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('C', Effects = FingerprintEffects.FileSystem | FingerprintEffects.Environment | FingerprintEffects.MayReflect,
+        Description = "Pop path string, change current directory (Directory.SetCurrentDirectory); reflect on error")]
     static void ChangeDirectory(string path, IFungeExecutionContext ctx)
     {
         try
@@ -26,7 +27,8 @@ public sealed partial class DirectoryFingerprint(string? name = null) : IFingerp
         }
     }
 
-    [FingerprintInstruction('M', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('M', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect,
+        Description = "Pop path string, create directory (Directory.CreateDirectory); reflect on error")]
     static void MakeDirectory(string path, IFungeExecutionContext ctx)
     {
         try
@@ -39,7 +41,8 @@ public sealed partial class DirectoryFingerprint(string? name = null) : IFingerp
         }
     }
 
-    [FingerprintInstruction('R', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('R', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect,
+        Description = "Pop path string, remove directory (Directory.Delete); reflect on error")]
     static void RemoveDirectory(string path, IFungeExecutionContext ctx)
     {
         try

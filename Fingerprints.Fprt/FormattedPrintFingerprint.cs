@@ -183,7 +183,7 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
     // The format string is popped first (0gnirts), then the value.
     // The formatted result is pushed back as a 0gnirts; an invalid
     // format reflects after all operands have been popped.
-    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect, Description = "Pop format_s, pop x_fp(FPDP two cells) → format as double")]
     static void FormatDouble(string fmt, int upper, int lower, IFungeExecutionContext ctx)
     {
         // FPDP: pop upper then lower
@@ -197,7 +197,7 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         Push0gnirts(ctx, formatted);
     }
 
-    [FingerprintInstruction('F', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('F', Effects = FingerprintEffects.MayReflect, Description = "Pop format_s, pop x_fp(FPSP one cell) → format as single float")]
     static void FormatFloat(string fmt, int bits, IFungeExecutionContext ctx)
     {
         var value = Int32ToSingle(bits);
@@ -209,7 +209,7 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         Push0gnirts(ctx, formatted);
     }
 
-    [FingerprintInstruction('I', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('I', Effects = FingerprintEffects.MayReflect, Description = "Pop format_s, pop n(int) → format integer")]
     static void FormatInteger(string fmt, int value, IFungeExecutionContext ctx)
     {
         if (FormatInteger(fmt, value) is not { } formatted)
@@ -220,7 +220,8 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         Push0gnirts(ctx, formatted);
     }
 
-    [FingerprintInstruction('L', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('L', Effects = FingerprintEffects.MayReflect,
+        Description = "Pop format_s, pop x_L(LONG two cells: high then low) → format as long")]
     static void FormatLong(string fmt, int high, int low, IFungeExecutionContext ctx)
     {
         // LONG: pop high then low
@@ -234,7 +235,7 @@ public sealed partial class FormattedPrintFingerprint(string? name = null) : IFi
         Push0gnirts(ctx, formatted);
     }
 
-    [FingerprintInstruction('S', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('S', Effects = FingerprintEffects.MayReflect, Description = "Pop format_s, pop str_s → format string")]
     static void FormatString(string fmt, string value, IFungeExecutionContext ctx)
     {
         if (FormatStringValue(fmt, value) is not { } formatted)

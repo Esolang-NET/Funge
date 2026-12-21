@@ -11,7 +11,8 @@ namespace Esolang.Funge.Generator;
 /// <c>sealed partial class</c> whose methods are declared with
 /// <c>Esolang.Funge.FingerprintInstructionAttribute</c>. Method parameters
 /// declare operands (parameter injection, in pop order); the attribute's
-/// <c>Effects</c> declares side effects. The generated dictionary bundles
+/// <c>Effects</c> declares side effects and <c>Description</c> the
+/// human-readable instruction description. The generated dictionary bundles
 /// each handler with a <c>FingerprintInstructionDescriptor</c> derived from
 /// the signature, so no hand-written <c>FingerprintBuilder</c> registration
 /// is needed and metadata cannot drift from the declaration.
@@ -234,9 +235,24 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         if (returnName == "Esolang.Funge.VectorOperand")
             needsVector = true;
         var effects = 0;
+        string? description = null;
         foreach (var named in attribute.NamedArguments)
+        {
             if (named.Key == "Effects" && named.Value.Value is int value)
                 effects = value;
+            else if (named.Key == "Description" && named.Value.Value is string text)
+                description = text;
+        }
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            // Info only: a description is presentation metadata, so
+            // custom fingerprints without one keep working; hosts
+            // simply have nothing to show for the instruction.
+            context.ReportDiagnostic(Diagnostic.Create(
+                DiagnosticDescriptors.FingerprintMissingDescription,
+                syntax.GetLocation(), method.Name, letter));
+            description = null;
+        }
 
         var body = new StringBuilder();
         if (operands.Contains("String0"))
@@ -266,12 +282,18 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
             operands.Select(static o => $"global::Esolang.Funge.FingerprintOperand.{o}"));
         var asyncModifier = isAsync ? "async " : "";
         var returnStatement = isAsync ? "" : " return default;";
+        // Only pass the description argument when one is declared, so
+        // generated code for description-less instructions keeps using
+        // the original two-argument descriptor constructor.
+        var descriptionArgument = description is null
+            ? ""
+            : ", " + SymbolDisplay.FormatLiteral(description, quote: true);
         return $$"""
                     ['{{letter}}'] = new global::Esolang.Funge.FingerprintInstructionDefinition(
                         {{asyncModifier}}ctx => { {{bodyText}}{{returnStatement}} },
                         new global::Esolang.Funge.FingerprintInstructionDescriptor(
                             new global::Esolang.Funge.FingerprintOperand[] { {{operandList}} },
-                            (global::Esolang.Funge.FingerprintEffects)({{effects}}){{mayReflectSuffix}})),
+                            (global::Esolang.Funge.FingerprintEffects)({{effects}}){{mayReflectSuffix}}{{descriptionArgument}})),
             """;
     }
 }
