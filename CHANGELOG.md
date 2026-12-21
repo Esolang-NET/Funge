@@ -6,8 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-21
+
 ### Added
 
+- Version set to `4.1.0`. The `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies are updated to `4.1.0`.
 - Fingerprint instruction descriptions: `[FingerprintInstruction]` gained a `Description` property and `FingerprintInstructionDescriptor` a matching `Description` property plus a new three-argument constructor overload (the existing constructor is unchanged, so this is not a binary break; `Description` is presentation metadata and is excluded from descriptor equality, so rewording one is not a behavioral change). The generator carries the attribute text into the generated descriptor as a string literal, so hosts can present an instruction without running it and without runtime reflection (Native AOT safe); generated code for instructions without a description keeps using the original two-argument constructor. All 322 built-in instructions now declare a description (migrated from the per-fingerprint README instruction tables, with FPDP expanded from FPSP's table at double precision; FING's three and NULL's 26 reflecting instructions declare theirs on the hand-written descriptors), and a missing or blank `Description` is reported as the new Info diagnostic FG0023 (execution is unaffected, so custom fingerprints without descriptions keep working).
 - `dotnet-funge fingerprints [NAME] [--json]` subcommand and MCP `funge_fingerprints` tool: list the fingerprints the host can enable and what their instructions do. The CLI lists all 37 built-in fingerprints (summary plus instruction letters, or per-instruction explanations with declared operands/effects when a name is given); MCP lists only the sandbox-safe 32 and does not describe the excluded DIRF/EVAR/FILE/SOCK/TURT at all (naming one, or an unknown name, is `invalid_request` with the allowed list). Both share one catalog in the internal step engine: fingerprint name/summary are catalog data, instruction letters are read from the live `Instructions` dictionary, and explanations come from the descriptors above. `--json` prints the same structured shape as `funge_fingerprints`. The MCP Registry `server.json` description now mentions `funge_fingerprints` (versions unchanged, synchronized at release).
 
@@ -288,7 +291,8 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v4.0.1...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/Esolang-NET/Funge/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/Esolang-NET/Funge/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/Esolang-NET/Funge/compare/v3.2.2...v4.0.0
 [3.2.2]: https://github.com/Esolang-NET/Funge/compare/v3.2.1...v3.2.2
