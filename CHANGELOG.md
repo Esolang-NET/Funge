@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+
+- `dotnet-funge` / `dotnet-funge-mcp` (linux-x64): the Native AOT binaries are now built on ubuntu-24.04 instead of ubuntu-22.04, because the ubuntu-22.04 GitHub Actions runner enters brownout on 2027-03-23 and is removed on 2027-04-17. The required glibc rises accordingly, from at most 2.34 to an expected at most 2.39 (the glibc shipped with ubuntu-24.04; the exact highest required symbol is confirmed by measuring the CI artifact), so the `dnx`-selected AOT packages and the standalone executables now need a correspondingly newer Linux distribution. The build stays pinned to a fixed Ubuntu version rather than `ubuntu-latest` so a future `latest` migration does not silently raise the floor again (ubuntu-latest previously produced a glibc 2.43 requirement).
+
 ## [4.0.1] - 2026-12-18
 
 ### Added

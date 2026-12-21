@@ -34,14 +34,18 @@ jobs:
         include:
           - os: windows-latest
             rid: win-x64
-          # Pin linux-x64 to ubuntu-22.04 (glibc 2.35) so the Native
-          # AOT binary does not require a newer glibc than necessary
-          # (ubuntu-latest produced a glibc 2.43 requirement). The
-          # ubuntu-22.04 runner enters brownout on 2027-03-23 and is
-          # removed on 2027-04-17, so before then this must move to
-          # ubuntu-24.04 (glibc 2.39) or to building inside an
-          # ubuntu:22.04 container.
-          - os: ubuntu-22.04
+          # Pin linux-x64 to ubuntu-24.04. This was ubuntu-22.04
+          # (glibc 2.35) to keep the Native AOT binary's glibc
+          # requirement low (ubuntu-latest produced a glibc 2.43
+          # requirement), but the ubuntu-22.04 runner enters brownout
+          # on 2027-03-23 and is removed on 2027-04-17, so the pin
+          # moves up to ubuntu-24.04 (glibc 2.39) and the glibc floor
+          # rises with it: the highest required GLIBC symbol is
+          # expected to be at most 2.39 (to be confirmed by measuring
+          # the CI artifact), up from 2.34 on ubuntu-22.04. Keep the
+          # pin instead of ubuntu-latest so a future latest migration
+          # does not silently raise the floor again.
+          - os: ubuntu-24.04
             rid: linux-x64
           - os: macos-latest
             rid: osx-x64
