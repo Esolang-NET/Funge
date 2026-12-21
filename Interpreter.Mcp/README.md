@@ -2,7 +2,7 @@
 
 Model Context Protocol (MCP) server for Funge-98 programs, served over stdio.
 
-> **Version note:** This README describes **4.1.0**. `funge_step` and state tokens
+> **Version note:** This README describes **4.1.1**. `funge_step` and state tokens
 > are 4.0.0 features and are not available in 3.2.2 (which has `funge_run` only).
 
 <!-- mcp-name: io.github.Esolang-NET/funge-mcp -->
