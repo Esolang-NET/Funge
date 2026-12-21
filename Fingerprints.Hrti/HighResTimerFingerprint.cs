@@ -29,7 +29,7 @@ public sealed partial class HighResTimerFingerprint(string? name = null) : IFing
         return true;
     }
 
-    [FingerprintInstruction('E', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('E', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Erase mark for current IP")]
     void EraseMark(IFungeExecutionContext ctx)
     {
         if (!TryGetId(ctx, out var id))
@@ -37,14 +37,14 @@ public sealed partial class HighResTimerFingerprint(string? name = null) : IFing
         _marks.Remove(id);
     }
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.Clock)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.Clock, Description = "Push granularity in microseconds (1_000_000 / Stopwatch.Frequency)")]
     static int Granularity()
         // granularity in microseconds: 1_000_000 / Stopwatch.Frequency
         => Stopwatch.Frequency > 0
             ? (int)(1_000_000L / Stopwatch.Frequency)
             : 1;
 
-    [FingerprintInstruction('M', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('M', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Record current timestamp for current IP")]
     void Mark(IFungeExecutionContext ctx)
     {
         if (!TryGetId(ctx, out var id))
@@ -52,11 +52,12 @@ public sealed partial class HighResTimerFingerprint(string? name = null) : IFing
         _marks[id] = Stopwatch.GetTimestamp();
     }
 
-    [FingerprintInstruction('S', Effects = FingerprintEffects.Clock)]
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Clock, Description = "Push microseconds since last whole second")]
     static int SecondMicroseconds()
         => (int)(DateTimeOffset.UtcNow.TimeOfDay.TotalSeconds * 1_000_000 % 1_000_000);
 
-    [FingerprintInstruction('T', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('T', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect,
+        Description = "Push microseconds since last mark; reflect if no mark")]
     void TimeSinceMark(IFungeExecutionContext ctx)
     {
         if (!TryGetId(ctx, out var id))

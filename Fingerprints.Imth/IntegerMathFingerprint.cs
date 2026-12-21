@@ -19,18 +19,18 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
     // A negative count reflects in the generated adapter after popping only
     // the count, matching the pre-migration handler; a zero count averages
     // to 0 without popping anything further.
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "Average the top n values, treating missing stack entries as 0.")]
     static int Average(CountedCells values)
         => values.Cells.Count == 0 ? 0 : SumValues(values.Cells) / values.Cells.Count;
 
-    [FingerprintInstruction('B')]
+    [FingerprintInstruction('B', Description = "Absolute value.")]
     static int AbsoluteValue(int value)
         => value == int.MinValue ? value : Math.Abs(value);
 
-    [FingerprintInstruction('C')]
+    [FingerprintInstruction('C', Description = "Multiply by 100.")]
     static int MultiplyByHundred(int value) => Multiply(value, 100);
 
-    [FingerprintInstruction('D')]
+    [FingerprintInstruction('D', Description = "Decrement toward zero.")]
     static int DecrementTowardsZero(int value)
         => value switch
         {
@@ -39,10 +39,10 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
             _ => 0,
         };
 
-    [FingerprintInstruction('E')]
+    [FingerprintInstruction('E', Description = "Multiply by 10000.")]
     static int MultiplyByTenThousand(int value) => Multiply(value, 10000);
 
-    [FingerprintInstruction('F', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('F', Effects = FingerprintEffects.MayReflect, Description = "Factorial. Reflects on negative input.")]
     static void Factorial(int value, IFungeExecutionContext ctx)
     {
         if (value < 0)
@@ -61,7 +61,7 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
         ctx.Push(result);
     }
 
-    [FingerprintInstruction('G')]
+    [FingerprintInstruction('G', Description = "Sign function (-1, 0, 1).")]
     static int Sign(int value)
         => value switch
         {
@@ -70,10 +70,10 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
             _ => 0,
         };
 
-    [FingerprintInstruction('H')]
+    [FingerprintInstruction('H', Description = "Multiply by 1000.")]
     static int MultiplyByThousand(int value) => Multiply(value, 1000);
 
-    [FingerprintInstruction('I')]
+    [FingerprintInstruction('I', Description = "Increment away from zero.")]
     static int IncrementAwayFromZero(int value)
         => value switch
         {
@@ -82,7 +82,7 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
             _ => 0,
         };
 
-    [FingerprintInstruction('L')]
+    [FingerprintInstruction('L', Description = "Arithmetic left shift. Negative counts reverse the shift direction.")]
     static int ShiftLeft(int count, int value)
     {
         var shift = NormalizeShiftCount(count);
@@ -91,24 +91,25 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
 
     // A non-positive count reflects: negative in the generated adapter
     // (after popping only the count), zero here.
-    [FingerprintInstruction('N')]
+    [FingerprintInstruction('N', Description = "Minimum of the top n values. Reflects when n <= 0.")]
     static void Minimum(CountedCells values, IFungeExecutionContext ctx)
         => MinMax(values, ctx, isMaximum: false);
 
-    [FingerprintInstruction('R')]
+    [FingerprintInstruction('R', Description = "Arithmetic right shift. Negative counts reverse the shift direction.")]
     static int ShiftRight(int count, int value)
     {
         var shift = NormalizeShiftCount(count);
         return count < 0 ? value << shift : value >> shift;
     }
 
-    [FingerprintInstruction('S')]
+    [FingerprintInstruction('S', Description = "Sum the top n values, treating missing stack entries as 0.")]
     static int Sum(CountedCells values) => SumValues(values.Cells);
 
-    [FingerprintInstruction('T')]
+    [FingerprintInstruction('T', Description = "Multiply by 10.")]
     static int MultiplyByTen(int value) => Multiply(value, 10);
 
-    [FingerprintInstruction('U', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('U', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
+        Description = "Print the top value as an unsigned decimal integer followed by a space.")]
     static async ValueTask UnsignedPrint(int value, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -123,11 +124,11 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
         await output.WriteStringAsync($"{unchecked((uint)value).ToString(CultureInfo.InvariantCulture)} ");
     }
 
-    [FingerprintInstruction('X')]
+    [FingerprintInstruction('X', Description = "Maximum of the top n values. Reflects when n <= 0.")]
     static void Maximum(CountedCells values, IFungeExecutionContext ctx)
         => MinMax(values, ctx, isMaximum: true);
 
-    [FingerprintInstruction('Z')]
+    [FingerprintInstruction('Z', Description = "Negate.")]
     static int Negate(int value) => unchecked(-value);
 
     static int Multiply(int value, int factor)

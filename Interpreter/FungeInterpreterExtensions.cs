@@ -9,7 +9,8 @@ namespace Esolang.Funge.Interpreter;
 
 /// <summary>
 /// Extension methods that compose the dotnet-funge CLI commands:
-/// the root run command and the <c>step</c> subcommand. Both execute
+/// the root run command, the <c>step</c> subcommand, and the
+/// <c>fingerprints</c> catalog subcommand. The executing commands
 /// through the shared engine in <c>Esolang.Funge.Interpreter.Step</c>
 /// (the same engine behind <c>dotnet-funge-mcp</c>) whenever state
 /// tokens, step limits, supplied input, or fingerprint state are
@@ -38,7 +39,7 @@ public static class FungeInterpreterExtensions
 
     /// <summary>
     /// Builds and returns the root command for the dotnet-funge tool,
-    /// including the <c>step</c> subcommand.
+    /// including the <c>step</c> and <c>fingerprints</c> subcommands.
     /// </summary>
     public static T AddFungeCommands<T>(this T rootCommand)
         where T : Command
@@ -46,7 +47,9 @@ public static class FungeInterpreterExtensions
         var root = new CliOptionSet(stepMode: false);
         rootCommand.Description =
             "Run Funge-98 (Befunge-98) programs. Use the step subcommand to " +
-            "execute up to a step count and inspect the interpreter state.";
+            "execute up to a step count and inspect the interpreter state, " +
+            "and the fingerprints subcommand to list the fingerprints that " +
+            "can be enabled and what their instructions do.";
         root.AddTo(rootCommand);
         rootCommand.SetAction(async (parseResult, cancellationToken) =>
         {
@@ -68,7 +71,80 @@ public static class FungeInterpreterExtensions
                 cancellationToken).ConfigureAwait(false));
         rootCommand.Add(stepCommand);
 
+        var fingerprintsNameArgument = new Argument<string?>("name")
+        {
+            Description = "Fingerprint name to explain in detail (for example BOOL); omit to list every fingerprint that can be enabled.",
+            Arity = ArgumentArity.ZeroOrOne,
+        };
+        var fingerprintsJsonOption = new Option<bool>("--json")
+        {
+            Description = "Print the catalog as JSON (same shape as the MCP funge_fingerprints result) instead of the human display.",
+        };
+        var fingerprintsCommand = new Command("fingerprints",
+            "List the fingerprints that can be enabled with --fingerprint-<name>, " +
+            "or explain one fingerprint's instructions. The CLI can enable all " +
+            "37 built-in fingerprints (the MCP server restricts itself to the " +
+            "sandbox-safe 32).")
+        {
+            fingerprintsNameArgument,
+            fingerprintsJsonOption,
+        };
+        fingerprintsCommand.SetAction(parseResult =>
+            ExecuteFingerprints(
+                parseResult.GetValue(fingerprintsNameArgument),
+                parseResult.GetValue(fingerprintsJsonOption),
+                Console.Out, Console.Error));
+        rootCommand.Add(fingerprintsCommand);
+
         return rootCommand;
+    }
+
+    // Fingerprint catalog display. Internal with explicit writers so
+    // tests do not race on the global console. Without a name the
+    // human display lists each fingerprint with its summary and
+    // instruction letters; with a name it explains every instruction.
+    // --json always prints the full structured catalog (the MCP
+    // funge_fingerprints shape), narrowed to the named fingerprint
+    // when one is given.
+    internal static int ExecuteFingerprints(
+        string? name, bool json, TextWriter stdout, TextWriter stderr)
+    {
+        var result = FingerprintCatalog.Build(FingerprintFactory.AllNames, name);
+        if (json)
+        {
+            stdout.WriteLine(System.Text.Json.JsonSerializer.Serialize(
+                result, FungeStepJsonContext.Default.FungeFingerprintsResult));
+            return result.Status == "completed" ? 0 : 1;
+        }
+        if (result.Status != "completed")
+        {
+            stderr.WriteLine(result.Error);
+            return 1;
+        }
+        foreach (var fingerprint in result.Fingerprints)
+        {
+            stdout.WriteLine(
+                $"{fingerprint.Name} ({fingerprint.Handprint}): {fingerprint.Summary}");
+            if (name is null)
+            {
+                stdout.WriteLine(
+                    $"  instructions: {string.Join(" ", fingerprint.Instructions.Select(static i => i.Letter))}");
+                continue;
+            }
+            foreach (var instruction in fingerprint.Instructions)
+            {
+                List<string> details = [];
+                if (instruction.Operands.Length > 0)
+                    details.Add($"operands: {string.Join(", ", instruction.Operands)}");
+                if (instruction.Effects.Length > 0)
+                    details.Add($"effects: {string.Join(", ", instruction.Effects)}");
+                var suffix = details.Count > 0
+                    ? $" ({string.Join("; ", details)})" : string.Empty;
+                stdout.WriteLine(
+                    $"  {instruction.Letter}  {instruction.Description ?? "(no description)"}{suffix}");
+            }
+        }
+        return 0;
     }
 
     // Historical root run: console-connected stdin/stdout, exactly

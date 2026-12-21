@@ -30,18 +30,18 @@ public sealed partial class LongIntegerFingerprint(string? name = null) : IFinge
     static int NormalizeShiftCount(int count)
         => (int)(Math.Abs((long)count) % LongBitWidth);
 
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "Add two long integers.")]
     static void Add(int rightLow, int rightHigh, int leftLow, int leftHigh, IFungeExecutionContext ctx)
         => PushLong(ctx, unchecked(ToLong(leftLow, leftHigh) + ToLong(rightLow, rightHigh)));
 
-    [FingerprintInstruction('B')]
+    [FingerprintInstruction('B', Description = "Absolute value.")]
     static void AbsoluteValue(int low, int high, IFungeExecutionContext ctx)
     {
         var value = ToLong(low, high);
         PushLong(ctx, value == long.MinValue ? value : Math.Abs(value));
     }
 
-    [FingerprintInstruction('D')]
+    [FingerprintInstruction('D', Description = "Divide two long integers. Division by zero yields zero.")]
     static void Divide(int divisorLow, int divisorHigh, int dividendLow, int dividendHigh, IFungeExecutionContext ctx)
     {
         var divisor = ToLong(divisorLow, divisorHigh);
@@ -49,11 +49,11 @@ public sealed partial class LongIntegerFingerprint(string? name = null) : IFinge
         PushLong(ctx, divisor == 0 ? 0 : dividend / divisor);
     }
 
-    [FingerprintInstruction('E')]
+    [FingerprintInstruction('E', Description = "Sign-extend a single cell to a long integer.")]
     static void SignExtend(int value, IFungeExecutionContext ctx)
         => PushLong(ctx, value);
 
-    [FingerprintInstruction('L')]
+    [FingerprintInstruction('L', Description = "Arithmetic left shift. Negative counts shift right.")]
     static void ShiftLeft(int count, int low, int high, IFungeExecutionContext ctx)
     {
         var value = ToLong(low, high);
@@ -61,15 +61,15 @@ public sealed partial class LongIntegerFingerprint(string? name = null) : IFinge
         PushLong(ctx, count < 0 ? value >> shift : value << shift);
     }
 
-    [FingerprintInstruction('M')]
+    [FingerprintInstruction('M', Description = "Multiply two long integers.")]
     static void Multiply(int rightLow, int rightHigh, int leftLow, int leftHigh, IFungeExecutionContext ctx)
         => PushLong(ctx, unchecked(ToLong(leftLow, leftHigh) * ToLong(rightLow, rightHigh)));
 
-    [FingerprintInstruction('N')]
+    [FingerprintInstruction('N', Description = "Negate.")]
     static void Negate(int low, int high, IFungeExecutionContext ctx)
         => PushLong(ctx, unchecked(-ToLong(low, high)));
 
-    [FingerprintInstruction('O')]
+    [FingerprintInstruction('O', Description = "Modulo. Division by zero yields zero.")]
     static void Modulo(int divisorLow, int divisorHigh, int dividendLow, int dividendHigh, IFungeExecutionContext ctx)
     {
         var divisor = ToLong(divisorLow, divisorHigh);
@@ -77,7 +77,8 @@ public sealed partial class LongIntegerFingerprint(string? name = null) : IFinge
         PushLong(ctx, divisor == 0 ? 0 : dividend % divisor);
     }
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
+        Description = "Print a long integer followed by a space.")]
     static async ValueTask Print(int low, int high, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -93,7 +94,7 @@ public sealed partial class LongIntegerFingerprint(string? name = null) : IFinge
         await output.WriteStringAsync($"{ToLong(low, high).ToString(CultureInfo.InvariantCulture)} ");
     }
 
-    [FingerprintInstruction('R')]
+    [FingerprintInstruction('R', Description = "Arithmetic right shift. Negative counts shift left.")]
     static void ShiftRight(int count, int low, int high, IFungeExecutionContext ctx)
     {
         var value = ToLong(low, high);
@@ -101,11 +102,11 @@ public sealed partial class LongIntegerFingerprint(string? name = null) : IFinge
         PushLong(ctx, count < 0 ? value << shift : value >> shift);
     }
 
-    [FingerprintInstruction('S')]
+    [FingerprintInstruction('S', Description = "Subtract two long integers.")]
     static void Subtract(int rightLow, int rightHigh, int leftLow, int leftHigh, IFungeExecutionContext ctx)
         => PushLong(ctx, unchecked(ToLong(leftLow, leftHigh) - ToLong(rightLow, rightHigh)));
 
-    [FingerprintInstruction('Z', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('Z', Effects = FingerprintEffects.MayReflect, Description = "Parse a 0gnirts decimal integer into a long integer.")]
     static void AsciiToLong(string value, IFungeExecutionContext ctx)
     {
         if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result))

@@ -19,7 +19,7 @@ and ships a set of standard fingerprints that have no external dependencies.
 | `IFungeExecutionContext` | Execution context passed to each fingerprint instruction |
 | `IFungeRandomContext` | Optional capability exposing the runtime shared random-number source |
 | `IFungeStackContext` | Optional capability exposing the current top-stack depth |
-| `FingerprintInstructionDefinition` | Handler plus static descriptor (operands/effects) |
+| `FingerprintInstructionDefinition` | Handler plus static descriptor (operands/effects/description) |
 | `FingerprintInstructionAttribute` | Declares a handler method for source generation (parameter injection) |
 | `FingerprintHandprint` | Utility to compute a handprint integer from a 4-letter name |
 | `FingerprintBuilder` | Fluent builder for `IReadOnlyDictionary<char, FingerprintInstructionDefinition>` |
@@ -55,7 +55,9 @@ IFingerprint nullFp = NullFingerprint.Instance;
 Declare handlers with `[FingerprintInstruction]` on a `partial class`
 (the standard fingerprints use `sealed partial class`; `sealed` is not required)
 (parameter injection: parameters declare operands popped in parameter order,
-the return value is pushed, and `Effects` declares side effects). The
+the return value is pushed, `Effects` declares side effects, and
+`Description` carries a human-readable explanation including stack
+usage into the descriptor). The
 `Esolang.Funge.Generator` package then generates the `Instructions`
 dictionary, including a `FingerprintInstructionDescriptor` per instruction,
 so this form needs that package referenced as well:
@@ -68,10 +70,11 @@ public sealed partial class MyFingerprint : IFingerprint
     // "MYFP" → 0x4D594650
     public int Handprint { get; } = FingerprintHandprint.Compute("MYFP");
 
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "Pushes 42.")]
     static int PushAnswer() => 42;
 
-    [FingerprintInstruction('B', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('B', Effects = FingerprintEffects.MayReflect,
+        Description = "Reflects the instruction pointer.")]
     static void Reflect(IFungeExecutionContext ctx) => ctx.Reflect();
 }
 ```
@@ -82,7 +85,7 @@ Of the built-in fingerprint instructions, 322/322 declare descriptors and
 third-party registration; handlers added without a descriptor get the
 conservative `FingerprintInstructionDescriptor.Unknown`. See the
 [Generator README](https://github.com/Esolang-NET/Funge/blob/main/Generator/README.md) for the recognized parameter and
-return types and diagnostics FG0013–FG0017.
+return types and diagnostics FG0013–FG0017 and FG0023.
 
 ### Registering with the Generator
 

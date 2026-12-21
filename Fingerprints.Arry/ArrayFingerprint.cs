@@ -37,7 +37,7 @@ public sealed partial class ArrayFingerprint(string? name = null) : IFingerprint
         ctx.Push(vector.Z);
     }
 
-    [FingerprintInstruction('A', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('A', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect, Description = "Store one value at Va + x.")]
     static void Store1D(int indexX, int value, VectorOperand vector, IFungeExecutionContext ctx)
     {
         if (!TryGetSpace(ctx, out var space))
@@ -53,7 +53,7 @@ public sealed partial class ArrayFingerprint(string? name = null) : IFingerprint
         PushVector(ctx, vector);
     }
 
-    [FingerprintInstruction('B', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('B', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect, Description = "Read one value from Va + x.")]
     static void Retrieve1D(int indexX, VectorOperand vector, IFungeExecutionContext ctx)
     {
         if (!TryGetSpace(ctx, out var space))
@@ -68,7 +68,7 @@ public sealed partial class ArrayFingerprint(string? name = null) : IFingerprint
         ctx.Push(space.GetCell(vector.X + indexX, vector.Y, vector.Z));
     }
 
-    [FingerprintInstruction('C', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('C', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect, Description = "Store one value at Va + (x, y).")]
     static void Store2D(int indexY, int indexX, int value, VectorOperand vector, IFungeExecutionContext ctx)
     {
         if (!TryGetSpace(ctx, out var space))
@@ -85,7 +85,7 @@ public sealed partial class ArrayFingerprint(string? name = null) : IFingerprint
         PushVector(ctx, vector);
     }
 
-    [FingerprintInstruction('D', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect, Description = "Read one value from Va + (x, y).")]
     static void Retrieve2D(int indexY, int indexX, VectorOperand vector, IFungeExecutionContext ctx)
     {
         if (!TryGetSpace(ctx, out var space))
@@ -101,7 +101,7 @@ public sealed partial class ArrayFingerprint(string? name = null) : IFingerprint
         ctx.Push(space.GetCell(vector.X + indexX, vector.Y + indexY, vector.Z));
     }
 
-    [FingerprintInstruction('E', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('E', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect, Description = "Store one value at Va + (x, y, z).")]
     static void Store3D(int indexZ, int indexY, int indexX, int value, VectorOperand vector, IFungeExecutionContext ctx)
     {
         if (!TryGetSpace(ctx, out var space))
@@ -119,7 +119,7 @@ public sealed partial class ArrayFingerprint(string? name = null) : IFingerprint
         PushVector(ctx, vector);
     }
 
-    [FingerprintInstruction('F', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('F', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect, Description = "Read one value from Va + (x, y, z).")]
     static void Retrieve3D(int indexZ, int indexY, int indexX, VectorOperand vector, IFungeExecutionContext ctx)
     {
         if (!TryGetSpace(ctx, out var space))
@@ -136,7 +136,8 @@ public sealed partial class ArrayFingerprint(string? name = null) : IFingerprint
         ctx.Push(space.GetCell(vector.X + indexX, vector.Y + indexY, vector.Z + indexZ));
     }
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect,
+        Description = "Push the runtime funge-space dimensionality.")]
     static void GetMaximumDimensions(IFungeExecutionContext ctx)
     {
         if (!TryGetSpace(ctx, out var space))

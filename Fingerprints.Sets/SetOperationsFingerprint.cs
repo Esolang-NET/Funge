@@ -105,7 +105,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         return true;
     }
 
-    [FingerprintInstruction('A', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('A', Effects = FingerprintEffects.MayReflect, Description = "Pop value, pop set → push (set ∪ {value})")]
     static void AddElement(int value, CountedCells counted, IFungeExecutionContext ctx)
     {
         if (!TryToSet(counted, out var set, out var duplicate))
@@ -119,7 +119,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, set);
     }
 
-    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect, Description = "Peek set → push set, push count")]
     static void Count(CountedCells counted, IFungeExecutionContext ctx)
     {
         // Peek at the count without consuming the set: push the set back in
@@ -129,7 +129,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         ctx.Push(counted.Cells.Count);
     }
 
-    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect, Description = "Pop set → push set, push set (duplicate)")]
     static void Duplicate(CountedCells counted, IFungeExecutionContext ctx)
     {
         if (!TryToSet(counted, out var set, out var duplicate))
@@ -143,7 +143,8 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, [.. set]);
     }
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect,
+        Description = "Pop delta_v, source_v → read set from space; reflect if invalid or no IFungeSpaceContext/VectorContext")]
     static void GetFromSpace(VectorOperand source, VectorOperand delta, IFungeExecutionContext ctx)
     {
         // The adapter has already reflected (stack untouched) when no vector
@@ -183,7 +184,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, set);
     }
 
-    [FingerprintInstruction('I', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('I', Effects = FingerprintEffects.MayReflect, Description = "Pop b, pop a → push (a ∩ b)")]
     static void Intersect(CountedCells bCounted, CountedCells aCounted, IFungeExecutionContext ctx)
     {
         if (!TryToSets(ctx, bCounted, aCounted, out var b, out var a))
@@ -192,7 +193,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, a);
     }
 
-    [FingerprintInstruction('M', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('M', Effects = FingerprintEffects.MayReflect, Description = "Pop set, pop value → push 1 if value in set else 0")]
     static void Member(CountedCells counted, int value, IFungeExecutionContext ctx)
     {
         if (!TryToSet(counted, out var set, out var duplicate))
@@ -207,7 +208,8 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         ctx.Push(set.Contains(value) ? 1 : 0);
     }
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
+        Description = "Pop set → print; reflect if no IFungeOutputContext")]
     static async ValueTask Print(CountedCells counted, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -237,7 +239,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         await output.WriteStringAsync(sb.ToString());
     }
 
-    [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect, Description = "Pop set, pop value → push (set - {value})")]
     static void RemoveElement(int value, CountedCells counted, IFungeExecutionContext ctx)
     {
         if (!TryToSet(counted, out var set, out var duplicate))
@@ -251,7 +253,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, set);
     }
 
-    [FingerprintInstruction('S', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('S', Effects = FingerprintEffects.MayReflect, Description = "Pop b, pop a → push (a - b)")]
     static void Subtract(CountedCells bCounted, CountedCells aCounted, IFungeExecutionContext ctx)
     {
         if (!TryToSets(ctx, bCounted, aCounted, out var b, out var a))
@@ -260,7 +262,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, a);
     }
 
-    [FingerprintInstruction('U', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('U', Effects = FingerprintEffects.MayReflect, Description = "Pop b, pop a → push (a ∪ b)")]
     static void Union(CountedCells bCounted, CountedCells aCounted, IFungeExecutionContext ctx)
     {
         if (!TryToSets(ctx, bCounted, aCounted, out var b, out var a))
@@ -269,7 +271,8 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, a);
     }
 
-    [FingerprintInstruction('W', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('W', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+        Description = "Pop dest_v, pop delta_v, pop set → write to space; push set back")]
     static void WriteToSpace(VectorOperand dest, VectorOperand delta, CountedCells counted, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeSpaceContext space)
@@ -301,7 +304,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, set);
     }
 
-    [FingerprintInstruction('X', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('X', Effects = FingerprintEffects.MayReflect, Description = "Pop b, pop a → push b, push a (exchange)")]
     static void Exchange(CountedCells bCounted, CountedCells aCounted, IFungeExecutionContext ctx)
     {
         if (!TryToSets(ctx, bCounted, aCounted, out var b, out var a))
@@ -310,7 +313,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         PushSet(ctx, a);
     }
 
-    [FingerprintInstruction('Z', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('Z', Effects = FingerprintEffects.MayReflect, Description = "Pop set → discard")]
     static void Discard(CountedCells counted, IFungeExecutionContext ctx)
     {
         if (!TryToSet(counted, out _, out var duplicate))

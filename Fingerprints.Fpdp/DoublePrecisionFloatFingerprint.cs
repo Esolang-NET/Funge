@@ -30,59 +30,60 @@ public sealed partial class DoublePrecisionFloatFingerprint(string? name = null)
         ctx.Push(unchecked((int)(bits >> 32)));
     }
 
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "x y → (x+y) — Add (double precision)")]
     static void Add(int upper2, int lower2, int upper1, int lower1, IFungeExecutionContext ctx)
         => PushDouble(ctx, ToDouble(upper1, lower1) + ToDouble(upper2, lower2));
 
-    [FingerprintInstruction('B')]
+    [FingerprintInstruction('B', Description = "x → sin(x) — Sine (double precision)")]
     static void Sin(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Sin(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('C')]
+    [FingerprintInstruction('C', Description = "x → cos(x) — Cosine (double precision)")]
     static void Cos(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Cos(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('D')]
+    [FingerprintInstruction('D', Description = "x y → (x/y) — Divide (double precision)")]
     static void Divide(int upper2, int lower2, int upper1, int lower1, IFungeExecutionContext ctx)
         => PushDouble(ctx, ToDouble(upper1, lower1) / ToDouble(upper2, lower2));
 
-    [FingerprintInstruction('E')]
+    [FingerprintInstruction('E', Description = "x → asin(x) — Arc sine (double precision)")]
     static void Asin(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Asin(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('F')]
+    [FingerprintInstruction('F', Description = "n → (double)n — Integer to double")]
     static void FromInt(int value, IFungeExecutionContext ctx)
         => PushDouble(ctx, (double)value);
 
-    [FingerprintInstruction('G')]
+    [FingerprintInstruction('G', Description = "x → atan(x) — Arc tangent (double precision)")]
     static void Atan(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Atan(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('H')]
+    [FingerprintInstruction('H', Description = "x → acos(x) — Arc cosine (double precision)")]
     static void Acos(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Acos(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('I')]
+    [FingerprintInstruction('I', Description = "x → (int)trunc(x) — Double to int")]
     static int Truncate(int upper, int lower)
         => (int)Math.Truncate(ToDouble(upper, lower));
 
-    [FingerprintInstruction('K')]
+    [FingerprintInstruction('K', Description = "x → ln(x) — Natural log (double precision)")]
     static void Ln(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Log(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('L')]
+    [FingerprintInstruction('L', Description = "x → log10(x) — Base-10 log (double precision)")]
     static void Log10(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Log10(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('M')]
+    [FingerprintInstruction('M', Description = "x y → (x*y) — Multiply (double precision)")]
     static void Multiply(int upper2, int lower2, int upper1, int lower1, IFungeExecutionContext ctx)
         => PushDouble(ctx, ToDouble(upper1, lower1) * ToDouble(upper2, lower2));
 
-    [FingerprintInstruction('N')]
+    [FingerprintInstruction('N', Description = "x → (-x) — Negate (double precision)")]
     static void Negate(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, -ToDouble(upper, lower));
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
+        Description = "Pops x (two cells: upper first, then lower) and prints it; reflects if no output context is available (double precision).")]
     static async ValueTask Print(int upper, int lower, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -99,27 +100,27 @@ public sealed partial class DoublePrecisionFloatFingerprint(string? name = null)
         await output.WriteStringAsync(ToDouble(upper, lower).ToString(CultureInfo.InvariantCulture));
     }
 
-    [FingerprintInstruction('Q')]
+    [FingerprintInstruction('Q', Description = "x → sqrt(x) — Square root (double precision)")]
     static void Sqrt(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Sqrt(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('S')]
+    [FingerprintInstruction('S', Description = "x y → (x-y) — Subtract (double precision)")]
     static void Subtract(int upper2, int lower2, int upper1, int lower1, IFungeExecutionContext ctx)
         => PushDouble(ctx, ToDouble(upper1, lower1) - ToDouble(upper2, lower2));
 
-    [FingerprintInstruction('T')]
+    [FingerprintInstruction('T', Description = "x → tan(x) — Tangent (double precision)")]
     static void Tan(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Tan(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('V')]
+    [FingerprintInstruction('V', Description = "x → abs(x) — Absolute value (double precision)")]
     static void Abs(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Abs(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('X')]
+    [FingerprintInstruction('X', Description = "x → exp(x) — Exponential (double precision)")]
     static void Exp(int upper, int lower, IFungeExecutionContext ctx)
         => PushDouble(ctx, Math.Exp(ToDouble(upper, lower)));
 
-    [FingerprintInstruction('Y')]
+    [FingerprintInstruction('Y', Description = "x y → (y^x) — Power (x on top) (double precision)")]
     static void Pow(int xUpper, int xLower, int yUpper, int yLower, IFungeExecutionContext ctx)
         // Y: x y — (y^x): x on top
         => PushDouble(ctx, Math.Pow(ToDouble(yUpper, yLower), ToDouble(xUpper, xLower)));

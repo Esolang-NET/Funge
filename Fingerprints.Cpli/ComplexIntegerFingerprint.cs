@@ -23,11 +23,11 @@ public sealed partial class ComplexIntegerFingerprint(string? name = null) : IFi
         ctx.Push(imag);
     }
 
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "Add: (a+bi)+(c+di) → push (a+c), (b+d)")]
     static void Add(int imag2, int real2, int imag1, int real1, IFungeExecutionContext ctx)
         => PushComplex(ctx, unchecked(real1 + real2), unchecked(imag1 + imag2));
 
-    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect, Description = "Divide (truncated): (a+bi)/(c+di); reflect if c==0 and d==0")]
     static void Divide(int imag2, int real2, int imag1, int real1, IFungeExecutionContext ctx)
     {
         if (real2 == 0 && imag2 == 0)
@@ -42,7 +42,7 @@ public sealed partial class ComplexIntegerFingerprint(string? name = null) : IFi
         PushComplex(ctx, realPart, imagPart);
     }
 
-    [FingerprintInstruction('M')]
+    [FingerprintInstruction('M', Description = "Multiply: (a+bi)*(c+di) → push (ac-bd), (ad+bc)")]
     static void Multiply(int imag2, int real2, int imag1, int real1, IFungeExecutionContext ctx)
         // (a+bi)*(c+di) = (ac-bd) + (ad+bc)i
         => PushComplex(
@@ -50,7 +50,8 @@ public sealed partial class ComplexIntegerFingerprint(string? name = null) : IFi
             unchecked(real1 * real2 - imag1 * imag2),
             unchecked(real1 * imag2 + imag1 * real2));
 
-    [FingerprintInstruction('O', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('O', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
+        Description = "Output: pop b(imag), pop a(real) → print \"a+bi\"; reflect if no IFungeOutputContext")]
     static async ValueTask Output(int imag, int real, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -67,11 +68,11 @@ public sealed partial class ComplexIntegerFingerprint(string? name = null) : IFi
         await output.WriteStringAsync(string.Format(CultureInfo.InvariantCulture, "{0}+{1}i", real, imag));
     }
 
-    [FingerprintInstruction('S')]
+    [FingerprintInstruction('S', Description = "Subtract: (a+bi)-(c+di) → push (a-c), (b-d)")]
     static void Subtract(int imag2, int real2, int imag1, int real1, IFungeExecutionContext ctx)
         => PushComplex(ctx, unchecked(real1 - real2), unchecked(imag1 - imag2));
 
-    [FingerprintInstruction('V')]
+    [FingerprintInstruction('V', Description = "Magnitude: pop b, pop a → push (int)sqrt(a²+b²)")]
     static int Magnitude(int imag, int real)
         => (int)Math.Sqrt((double)real * real + (double)imag * imag);
 }

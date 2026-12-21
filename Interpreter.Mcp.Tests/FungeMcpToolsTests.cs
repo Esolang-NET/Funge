@@ -270,9 +270,29 @@ public class FungeMcpToolsTests
             await Assert.That(client.ServerInfo?.Version).DoesNotEndWith(".0.0.0");
 
             var tools = await client.ListToolsAsync(cancellationToken: cancellation.Token);
-            await Assert.That(tools.Count).IsEqualTo(2);
+            await Assert.That(tools.Count).IsEqualTo(3);
             await Assert.That(tools[0].Name).IsEqualTo("funge_run");
             await Assert.That(tools[1].Name).IsEqualTo("funge_step");
+            await Assert.That(tools[2].Name).IsEqualTo("funge_fingerprints");
+            var fingerprintsSchema = tools[2].ReturnJsonSchema?.GetRawText() ?? string.Empty;
+            await Assert.That(fingerprintsSchema).Contains("fingerprints");
+            await Assert.That(fingerprintsSchema).Contains("description");
+            await Assert.That(tools[2].ProtocolTool.InputSchema.GetRawText())
+                .Contains("name");
+
+            var catalogResult = await client.CallToolAsync(
+                "funge_fingerprints",
+                new Dictionary<string, object?> { ["name"] = "BOOL" },
+                cancellationToken: cancellation.Token);
+            var catalogStructured = catalogResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(catalogStructured.GetProperty("status").GetString())
+                .IsEqualTo("completed");
+            await Assert.That(catalogStructured.GetProperty("fingerprints")
+                .GetArrayLength()).IsEqualTo(1);
+            await Assert.That(catalogStructured.GetProperty("fingerprints")[0]
+                .GetProperty("instructions")[0].GetProperty("description")
+                .GetString()).Contains("Logical AND");
 
             var stepSchema = tools[1].ReturnJsonSchema?.GetRawText() ?? string.Empty;
             await Assert.That(stepSchema).Contains("paused");
@@ -468,5 +488,63 @@ public class FungeMcpToolsTests
 
         await Assert.That(result.Status).IsEqualTo("completed");
         await Assert.That(result.Steps).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Fingerprints_ListsSandboxSafe32WithDescriptions()
+    {
+        var result = FungeMcpTools.Fingerprints();
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.Error).IsNull();
+        await Assert.That(result.Fingerprints.Length).IsEqualTo(32);
+        var names = result.Fingerprints.Select(static f => f.Name).ToArray();
+        foreach (var blocked in new[] { "DIRF", "EVAR", "FILE", "SOCK", "TURT" })
+            await Assert.That(names.Contains(blocked)).IsFalse();
+        var total = 0;
+        foreach (var fingerprint in result.Fingerprints)
+        {
+            await Assert.That(string.IsNullOrWhiteSpace(fingerprint.Summary)).IsFalse();
+            foreach (var instruction in fingerprint.Instructions)
+            {
+                total++;
+                await Assert.That(string.IsNullOrWhiteSpace(
+                    instruction.Description)).IsFalse();
+            }
+        }
+        // 322 standard instructions minus the excluded five's
+        // (DIRF 3 + EVAR 4 + FILE 9 + SOCK 10 + TURT 15), plus NULL's 26.
+        await Assert.That(total).IsEqualTo(322 - 41 + 26);
+    }
+
+    [Test]
+    public async Task Fingerprints_NameNarrowsCaseInsensitively()
+    {
+        var result = FungeMcpTools.Fingerprints(" mode ");
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.Fingerprints.Length).IsEqualTo(1);
+        await Assert.That(result.Fingerprints[0].Name).IsEqualTo("MODE");
+        await Assert.That(result.Fingerprints[0].Handprint).IsEqualTo("0x4D4F4445");
+        await Assert.That(result.Fingerprints[0].Instructions
+            .Select(static i => i.Letter).ToArray())
+            .IsEquivalentTo(["H", "I", "Q", "S"]);
+        await Assert.That(result.Fingerprints[0].Instructions[0].Effects)
+            .Contains("Mode");
+    }
+
+    [Test]
+    public async Task Fingerprints_BlockedAndUnknownNamesAreInvalidRequest()
+    {
+        foreach (var blocked in new[] { "DIRF", "EVAR", "FILE", "SOCK", "TURT", "file" })
+        {
+            var result = FungeMcpTools.Fingerprints(blocked);
+            await Assert.That(result.Status).IsEqualTo("invalid_request");
+            await Assert.That(result.Fingerprints.Length).IsEqualTo(0);
+            await Assert.That(result.Error).Contains("cannot be enabled through MCP");
+            await Assert.That(result.Error).Contains("Allowed:");
+        }
+        var unknown = FungeMcpTools.Fingerprints("NOPE");
+        await Assert.That(unknown.Status).IsEqualTo("invalid_request");
+        await Assert.That(unknown.Fingerprints.Length).IsEqualTo(0);
+        await Assert.That(unknown.Error).Contains("unknown fingerprint 'NOPE'. Allowed:");
     }
 }

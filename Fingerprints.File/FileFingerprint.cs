@@ -205,7 +205,8 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
     // capabilities, leaving the vector on the stack when reflecting.
     // Declaring the cells keeps that stack state reproducible by
     // pushing the vector cells back on the reflect paths below.
-    [FingerprintInstruction('O', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('O', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect,
+        Description = "Open a file with a buffer vector captured from Va + storage offset.")]
     void OpenFile(string filename, int flags, int bufferZ, int bufferY, int bufferX, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state)
@@ -237,7 +238,7 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    [FingerprintInstruction('C', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('C', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect, Description = "Close a file handle.")]
     void CloseFile(int handle, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
@@ -264,7 +265,8 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect,
+        Description = "Read one line from a handle and push it as 0gnirts plus its byte length.")]
     void GetString(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
@@ -290,7 +292,8 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         ctx.Push(bytes.Length);
     }
 
-    [FingerprintInstruction('L', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('L', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect,
+        Description = "Push the current file position for a handle.")]
     void GetLocation(IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
@@ -316,7 +319,7 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect, Description = "Write a 0gnirts to a handle.")]
     void PutString(string value, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
@@ -345,7 +348,7 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    [FingerprintInstruction('D', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect, Description = "Delete a file by path.")]
     static void DeleteFile(string filename, IFungeExecutionContext ctx)
     {
         try
@@ -364,7 +367,8 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    [FingerprintInstruction('R', Effects = FingerprintEffects.FileSystem | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('R', Effects = FingerprintEffects.FileSystem | FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+        Description = "Read n bytes from a handle into the configured buffer vector in funge-space.")]
     void ReadBytes(int count, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
@@ -399,7 +403,8 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    [FingerprintInstruction('S', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('S', Effects = FingerprintEffects.FileSystem | FingerprintEffects.MayReflect,
+        Description = "Seek a handle using mode 0/1/2 = begin/current/end.")]
     void Seek(int offset, int mode, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))
@@ -434,7 +439,8 @@ public sealed partial class FileFingerprint(string? name = null) : IFingerprint,
         }
     }
 
-    [FingerprintInstruction('W', Effects = FingerprintEffects.FileSystem | FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('W', Effects = FingerprintEffects.FileSystem | FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect,
+        Description = "Write n bytes from the configured buffer vector in funge-space to a handle.")]
     void WriteBytes(int count, IFungeExecutionContext ctx)
     {
         if (!TryGetInstructionPointerState(ctx, out var state))

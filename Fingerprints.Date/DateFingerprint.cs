@@ -15,7 +15,7 @@ public sealed partial class DateFingerprint(string? name = null) : IFingerprint
 
     // A date is three cells: year (lower), month, day (upper), so the pop
     // order is day, month, year.
-    [FingerprintInstruction('A', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('A', Effects = FingerprintEffects.MayReflect, Description = "Add a day offset to a calendar date.")]
     static void AddDays(int days, int day, int month, int year, IFungeExecutionContext ctx)
     {
         if (!IsValidDate(year, month, day))
@@ -30,14 +30,14 @@ public sealed partial class DateFingerprint(string? name = null) : IFingerprint
             ctx.Reflect();
     }
 
-    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect, Description = "Convert a Julian day number to a calendar date.")]
     static void JulianDayToCalendarDate(int julianDay, IFungeExecutionContext ctx)
     {
         if (!TryPushDateFromJulianDay(ctx, julianDay))
             ctx.Reflect();
     }
 
-    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect, Description = "Push the number of days between two calendar dates.")]
     static void DaysBetweenDates(
         int day2, int month2, int year2,
         int day1, int month1, int year1,
@@ -62,7 +62,7 @@ public sealed partial class DateFingerprint(string? name = null) : IFingerprint
         ctx.Push(ToJulianDayNumber(year2, month2, day2) - ToJulianDayNumber(year1, month1, day1));
     }
 
-    [FingerprintInstruction('J', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('J', Effects = FingerprintEffects.MayReflect, Description = "Convert a calendar date to a Julian day number.")]
     static void CalendarDateToJulianDay(int day, int month, int year, IFungeExecutionContext ctx)
     {
         if (!IsValidDate(year, month, day))
@@ -74,7 +74,7 @@ public sealed partial class DateFingerprint(string? name = null) : IFingerprint
         ctx.Push(ToJulianDayNumber(year, month, day));
     }
 
-    [FingerprintInstruction('T', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('T', Effects = FingerprintEffects.MayReflect, Description = "Convert (year, day-of-year) to (year, month, day).")]
     static void YearDayOfYearToDate(int dayOfYear, int year, IFungeExecutionContext ctx)
     {
         if (!TryCreateDateFromDayOfYear(year, dayOfYear, out var month, out var day))
@@ -86,7 +86,7 @@ public sealed partial class DateFingerprint(string? name = null) : IFingerprint
         PushDate(ctx, year, month, day);
     }
 
-    [FingerprintInstruction('W', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('W', Effects = FingerprintEffects.MayReflect, Description = "Push the day of week (0 = Monday).")]
     static void DayOfWeek(int day, int month, int year, IFungeExecutionContext ctx)
     {
         if (!IsValidDate(year, month, day))
@@ -99,7 +99,7 @@ public sealed partial class DateFingerprint(string? name = null) : IFingerprint
         ctx.Push(((int)date.DayOfWeek + 6) % 7);
     }
 
-    [FingerprintInstruction('Y', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('Y', Effects = FingerprintEffects.MayReflect, Description = "Push the zero-based day of year.")]
     static void DayOfYear(int day, int month, int year, IFungeExecutionContext ctx)
     {
         if (!IsValidDate(year, month, day))

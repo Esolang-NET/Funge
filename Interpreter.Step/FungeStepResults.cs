@@ -343,4 +343,9 @@ public sealed record FungeFingerprintStateUnavailable(
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(FungeFingerprintStateUnavailable))]
 [JsonSerializable(typeof(FungeFingerprintStateUnavailable[]))]
+[JsonSerializable(typeof(FungeFingerprintsResult))]
+[JsonSerializable(typeof(FungeFingerprintInfo))]
+[JsonSerializable(typeof(FungeFingerprintInfo[]))]
+[JsonSerializable(typeof(FungeFingerprintInstructionInfo))]
+[JsonSerializable(typeof(FungeFingerprintInstructionInfo[]))]
 sealed partial class FungeStepJsonContext : JsonSerializerContext;

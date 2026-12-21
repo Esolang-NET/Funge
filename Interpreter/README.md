@@ -46,6 +46,11 @@ The process exit code reflects the value passed to `q`; it is `0` if the program
 If execution is cancelled before or during startup, the CLI returns `0`.
 
 Enable fingerprints individually, for example `--fingerprint-bool --fingerprint-hrti`.
+`dotnet-funge fingerprints` lists every fingerprint that can be enabled (all 37)
+with a summary and its instruction letters; `dotnet-funge fingerprints BOOL`
+explains each instruction of one fingerprint (stack usage, declared operands,
+and side effects), and `--json` prints the same catalog as JSON (the MCP
+`funge_fingerprints` shape).
 Unlike the MCP server, the CLI applies no fingerprint allowlist, no capability gates
 (`=` / `i` / `o` stay enabled), and no resource limits: it runs with the same authority
 as a plain root execution on your own machine, and `y` reports the real arguments and

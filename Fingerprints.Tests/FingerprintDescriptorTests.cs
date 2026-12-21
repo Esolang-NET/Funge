@@ -244,6 +244,12 @@ public class FingerprintDescriptorTests
         await Assert.That(new CountedCells([4, 5]).Cells.Count).IsEqualTo(2);
         await Assert.That(new WholeStack([6]).Cells[0]).IsEqualTo(6);
 
+        await Assert.That(new FingerprintInstructionDescriptor(
+            [], FingerprintEffects.None, "  ").Description).IsNull();
+        await Assert.That(() => new FingerprintInstructionDescriptor(
+                null!, FingerprintEffects.None, "x"))
+            .Throws<ArgumentNullException>();
+
         var attribute = new FingerprintInstructionAttribute('A')
         {
             Effects = FingerprintEffects.Output,
@@ -315,5 +321,62 @@ public class FingerprintDescriptorTests
         var ctx = new CountingContext();
         await definition.Handler(ctx);
         await Assert.That(ctx.Reflected).IsTrue();
+    }
+
+    [Test]
+    public async Task AllBuiltInInstructions_DeclareDescriptions()
+    {
+        // 322 standard instructions plus NULL's 26 reflecting ones:
+        // every descriptor a host can present carries an explanation,
+        // so the CLI/MCP catalogs never show a blank instruction.
+        using var all = StandardFingerprints.CreateAll();
+        var total = 0;
+        foreach (var fingerprint in all)
+        {
+            foreach (var definition in fingerprint.Instructions.Values)
+            {
+                total++;
+                await Assert.That(string.IsNullOrWhiteSpace(
+                    definition.Descriptor.Description)).IsFalse();
+            }
+        }
+        await Assert.That(total).IsEqualTo(322 + 26);
+        await Assert.That(FingerprintInstructionDescriptor.Unknown.Description).IsNull();
+    }
+
+    [Test]
+    public async Task DescriptorDescription_ParticipatesInEquality()
+    {
+        var described = new FingerprintInstructionDescriptor(
+            [FingerprintOperand.Cell], FingerprintEffects.Output, "Prints a cell.");
+        var same = new FingerprintInstructionDescriptor(
+            [FingerprintOperand.Cell], FingerprintEffects.Output, "Prints a cell.");
+        var different = new FingerprintInstructionDescriptor(
+            [FingerprintOperand.Cell], FingerprintEffects.Output, "Other.");
+        var undescribed = new FingerprintInstructionDescriptor(
+            [FingerprintOperand.Cell], FingerprintEffects.Output);
+        await Assert.That(described.Description).IsEqualTo("Prints a cell.");
+        await Assert.That(undescribed.Description).IsNull();
+        await Assert.That(described == same).IsTrue();
+        await Assert.That(described.GetHashCode()).IsEqualTo(same.GetHashCode());
+        // Description is presentation metadata: excluded from
+        // equality, so rewording one changes nothing behaviorally.
+        await Assert.That(described == different).IsTrue();
+        await Assert.That(described == undescribed).IsTrue();
+        await Assert.That(described.GetHashCode())
+            .IsEqualTo(undescribed.GetHashCode());
+
+        await Assert.That(new FingerprintInstructionDescriptor(
+            [], FingerprintEffects.None, "  ").Description).IsNull();
+        await Assert.That(() => new FingerprintInstructionDescriptor(
+                null!, FingerprintEffects.None, "x"))
+            .Throws<ArgumentNullException>();
+
+        var attribute = new FingerprintInstructionAttribute('A')
+        {
+            Description = "Prints a cell.",
+        };
+        await Assert.That(attribute.Description).IsEqualTo("Prints a cell.");
+        await Assert.That(new FingerprintInstructionAttribute('B').Description).IsNull();
     }
 }

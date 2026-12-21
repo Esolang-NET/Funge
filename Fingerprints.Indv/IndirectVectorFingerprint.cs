@@ -91,7 +91,8 @@ public sealed partial class IndirectVectorFingerprint(string? name = null) : IFi
         ctx.Reflect();
     }
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead,
+        Description = "Indirectly read a cell through a pointer vector stored in funge-space.")]
     static void GetNumber(VectorOperand pointer, IFungeExecutionContext ctx)
     {
         if (!TryGetRequiredContexts(ctx, out var space, out var offset))
@@ -104,7 +105,8 @@ public sealed partial class IndirectVectorFingerprint(string? name = null) : IFi
         ctx.Push(space.GetCell(targetX, targetY, targetZ));
     }
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite,
+        Description = "Indirectly write a cell through a pointer vector stored in funge-space.")]
     static void PutNumber(VectorOperand pointer, int value, IFungeExecutionContext ctx)
     {
         if (!TryGetRequiredContexts(ctx, out var space, out var offset))
@@ -119,7 +121,7 @@ public sealed partial class IndirectVectorFingerprint(string? name = null) : IFi
         space.SetCell(targetX, targetY, targetZ, value);
     }
 
-    [FingerprintInstruction('V', Effects = FingerprintEffects.SpaceRead)]
+    [FingerprintInstruction('V', Effects = FingerprintEffects.SpaceRead, Description = "Indirectly read a vector stored in funge-space.")]
     static void GetVector(VectorOperand pointer, IFungeExecutionContext ctx)
     {
         if (!TryGetRequiredContexts(ctx, out var space, out var offset))
@@ -132,7 +134,8 @@ public sealed partial class IndirectVectorFingerprint(string? name = null) : IFi
         ((IFungeVectorContext)ctx).PushVector(x, y, z);
     }
 
-    [FingerprintInstruction('W', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite)]
+    [FingerprintInstruction('W', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.SpaceWrite,
+        Description = "Indirectly write a vector into funge-space.")]
     static void PutVector(VectorOperand pointer, VectorOperand value, IFungeExecutionContext ctx)
     {
         if (!TryGetRequiredContexts(ctx, out var space, out var offset))

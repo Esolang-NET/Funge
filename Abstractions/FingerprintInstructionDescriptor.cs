@@ -105,7 +105,8 @@ public readonly struct FingerprintOperand : IEquatable<FingerprintOperand>
 
 /// <summary>
 /// Static metadata for one fingerprint instruction: the operands it pops
-/// (in pop order) and the side effects it may perform. A descriptor is
+/// (in pop order), the side effects it may perform, and an optional
+/// human-readable description. A descriptor is
 /// bundled with its handler in <see cref="FingerprintInstructionDefinition"/>
 /// so the two cannot drift apart when semantics are loaded, unloaded, or
 /// moved between letters (FING).
@@ -119,7 +120,7 @@ public sealed class FingerprintInstructionDescriptor : IEquatable<FingerprintIns
     /// gateable on any effect.
     /// </summary>
     public static FingerprintInstructionDescriptor Unknown { get; } =
-        new([], FingerprintEffects.All, isUnknown: true);
+        new([], FingerprintEffects.All, description: null, isUnknown: true);
 
     /// <summary>Creates a descriptor.</summary>
     /// <param name="operands">Operands in pop order; copied defensively.</param>
@@ -127,13 +128,30 @@ public sealed class FingerprintInstructionDescriptor : IEquatable<FingerprintIns
     public FingerprintInstructionDescriptor(
         IEnumerable<FingerprintOperand> operands,
         FingerprintEffects effects = FingerprintEffects.None)
-        : this([.. operands ?? throw new ArgumentNullException(nameof(operands))], effects, isUnknown: false)
+        : this([.. operands ?? throw new ArgumentNullException(nameof(operands))], effects,
+            description: null, isUnknown: false)
+    {
+    }
+
+    /// <summary>Creates a descriptor with a description.</summary>
+    /// <param name="operands">Operands in pop order; copied defensively.</param>
+    /// <param name="effects">Declared side effects.</param>
+    /// <param name="description">Human-readable description of the
+    /// instruction, including its stack usage, or
+    /// <see langword="null"/> when not declared.</param>
+    public FingerprintInstructionDescriptor(
+        IEnumerable<FingerprintOperand> operands,
+        FingerprintEffects effects,
+        string? description)
+        : this([.. operands ?? throw new ArgumentNullException(nameof(operands))], effects,
+            description, isUnknown: false)
     {
     }
 
     FingerprintInstructionDescriptor(
         FingerprintOperand[] operands,
         FingerprintEffects effects,
+        string? description,
         bool isUnknown)
     {
         if (!isUnknown && operands.Any(static o => o.Kind == FingerprintOperandKind.Unknown))
@@ -142,6 +160,9 @@ public sealed class FingerprintInstructionDescriptor : IEquatable<FingerprintIns
                 nameof(operands));
         Operands = Array.AsReadOnly(operands);
         Effects = effects;
+        // A blank description is no description, matching the
+        // generator's normalization of the attribute value.
+        Description = string.IsNullOrWhiteSpace(description) ? null : description;
         IsUnknown = isUnknown;
     }
 
@@ -150,6 +171,17 @@ public sealed class FingerprintInstructionDescriptor : IEquatable<FingerprintIns
 
     /// <summary>Gets the declared side effects.</summary>
     public FingerprintEffects Effects { get; }
+
+    /// <summary>
+    /// Gets the human-readable description of the instruction,
+    /// including its stack usage, or <see langword="null"/> when the
+    /// instruction was registered without one. Presentation metadata
+    /// only: it never affects execution and is deliberately excluded
+    /// from descriptor equality, so rewording a description is not a
+    /// behavioral change and a described descriptor still equals an
+    /// undescribed one with the same operands and effects.
+    /// </summary>
+    public string? Description { get; }
 
     /// <summary>
     /// Gets whether this descriptor is the conservative

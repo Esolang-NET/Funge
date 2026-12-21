@@ -21,7 +21,8 @@ public sealed partial class NullFingerprint(string? name = null) : IFingerprint
     /// </summary>
     public const string NAME = "NULL";
     static readonly FingerprintInstructionDescriptor ReflectDescriptor =
-        new([], FingerprintEffects.MayReflect);
+        new([], FingerprintEffects.MayReflect,
+            "Reflects the instruction pointer. Every NULL instruction (A-Z) reflects.");
 
     /// <summary>Gets the singleton instance of <see cref="NullFingerprint"/>.</summary>
     public static readonly NullFingerprint Instance = new();

@@ -30,7 +30,7 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
     /// <summary>
     /// B	(n -- )	Output top of stack in binary
     /// </summary>
-    [FingerprintInstruction('B', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('B', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Output the top stack value in binary.")]
     static async ValueTask OutputTopOfStackInBinary(int value, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -45,7 +45,8 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
     /// <summary>
     /// H	(n -- )	Output top of stack in hex
     /// </summary>
-    [FingerprintInstruction('H', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('H', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
+        Description = "Output the top stack value in hexadecimal.")]
     static async ValueTask OutputTopOfStackInHex(int value, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -60,7 +61,8 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
     /// <summary>
     /// I	(b -- n)	Read input in specified base
     /// </summary>
-    [FingerprintInstruction('I', Effects = FingerprintEffects.InputLine | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('I', Effects = FingerprintEffects.InputLine | FingerprintEffects.MayReflect,
+        Description = "Read one input line using the specified base and push the parsed value.")]
     static async ValueTask ReadInputInSpecifiedBase(int baseVal, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeInputContext input)
@@ -89,7 +91,7 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
     /// <summary>
     /// N	(n b -- )	Output n in base b
     /// </summary>
-    [FingerprintInstruction('N', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('N', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Output n in base b.")]
     static async ValueTask OutputNInBaseB(int numberBase, int number, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -105,7 +107,7 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
     /// <summary>
     /// O	(n -- )	Output top of stack in octal
     /// </summary>
-    [FingerprintInstruction('O', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('O', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Output the top stack value in octal.")]
     static async ValueTask OutputTopOfStackInOctal(int value, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)

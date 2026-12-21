@@ -354,6 +354,52 @@ public static class FungeMcpTools
             CancellationToken.None).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Lists the fingerprints that can be enabled through MCP (the
+    /// sandbox-safe set) with per-instruction explanations, or
+    /// explains a single named fingerprint.
+    /// </summary>
+    /// <param name="name">Optional fingerprint name to explain; omit
+    /// to list every enable-able fingerprint.</param>
+    /// <param name="cancellationToken">Cancellation token supplied by the MCP host.</param>
+    /// <returns>The structured catalog result.</returns>
+    [McpServerTool(
+        Name = "funge_fingerprints",
+        Title = "List Funge-98 Fingerprints",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false,
+        UseStructuredContent = true,
+        OutputSchemaType = typeof(FungeFingerprintsResult))]
+    [Description("List the Funge-98 fingerprints that can be enabled through this server and what their instructions do. " +
+        "Without name, returns every enable-able fingerprint (the sandbox-safe set of 32: NULL, 3DSP, ARRY, BASE, BOOL, CPLI, DATE, FING, " +
+        "FIXP, FPDP, FPRT, FPSP, FRTH, HRTI, ICAL, IMTH, INDV, JSTR, LONG, MODE, MODU, ORTH, RAND, REFC, ROMA, SETS, STCK, STRN, SUBR, " +
+        "TERM, TIME, TOYS), each with a summary and, per instruction letter, an explanation including stack usage, the declared " +
+        "operands in pop order, and the declared side effects. With name (for example \"BOOL\"), returns just that fingerprint. " +
+        "DIRF, EVAR, FILE, SOCK, and TURT perform filesystem, environment, or network I/O, so they cannot be enabled through MCP " +
+        "and are not described here either: naming one (or an unknown name) returns status invalid_request with the allowed list. " +
+        "Use the returned names in the fingerprints parameter of funge_run/funge_step to enable a fingerprint; fingerprints are " +
+        "disabled unless named there (or restored from a state token), and a program loads one with the ( instruction using its " +
+        "handprint, for example \"LOOB\"4( loads BOOL. This tool executes nothing and has no side effects.")]
+    public static FungeFingerprintsResult Fingerprints(
+        [Description("Optional fingerprint name to explain in detail, for example \"BOOL\" (case-insensitive). Omit to list every fingerprint that can be enabled through MCP. DIRF, EVAR, FILE, SOCK, and TURT cannot be enabled through MCP and return invalid_request, as does an unknown name.")] string? name = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (name is not null
+            && BlockedFingerprintNames.Contains(name.Trim().ToUpperInvariant()))
+        {
+            return new FungeFingerprintsResult(
+                "invalid_request",
+                $"fingerprint '{name.Trim().ToUpperInvariant()}' cannot be enabled through MCP " +
+                    "(it performs filesystem, environment, or network I/O), so it is not described here. " +
+                    $"Allowed: {string.Join(", ", AllowedFingerprintNames)}.",
+                []);
+        }
+        return FingerprintCatalog.Build(AllowedFingerprintNames, name);
+    }
+
     // funge_step resume mode: resolve the token against the MCP
     // policy, then execute the increment through the shared engine.
     static async Task<FungeStepResult> StepWithStateCore(
@@ -674,6 +720,8 @@ public static class FungeMcpServer
                 "Both tools also exchange fingerprintState: fingerprint-internal state as a dictionary keyed by handprint name " +
                 "with fingerprint-defined string values, captured in the result (missing key = no state, fingerprintStateUnavailable = " +
                 "capture declined) and restorable via the fingerprintState argument, overriding a resumed token's fingerprint state. " +
+                "Use funge_fingerprints to list the fingerprints that can be enabled (the sandbox-safe set) and what their " +
+                "instructions do, before naming them in the fingerprints parameter of funge_run/funge_step. " +
                 "Execution is bounded by step, time, output, and resource limits; " +
                 "host-touching instructions (=, i, o) are disabled.",
             ToolCollection =
@@ -684,6 +732,9 @@ public static class FungeMcpServer
                     new McpServerToolCreateOptions { SerializerOptions = serializerOptions }),
                 McpServerTool.Create(
                     (Func<string?, string?, string[]?, long?, bool?, int?, int?, string?, long?, bool?, Dictionary<string, string>?, CancellationToken, Task<FungeStepResult>>)FungeMcpTools.StepAsync,
+                    new McpServerToolCreateOptions { SerializerOptions = serializerOptions }),
+                McpServerTool.Create(
+                    (Func<string?, CancellationToken, FungeFingerprintsResult>)FungeMcpTools.Fingerprints,
                     new McpServerToolCreateOptions { SerializerOptions = serializerOptions }),
             ],
         };

@@ -17,13 +17,14 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
     // operands; when a check fails, the operands are pushed back before
     // reflecting so the stack is left exactly as it was.
 
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "Bitwise AND: pop b, pop a → push (a & b)")]
     static int BitwiseAnd(int b, int a) => a & b;
 
-    [FingerprintInstruction('E')]
+    [FingerprintInstruction('E', Description = "Bitwise XOR: pop b, pop a → push (a ^ b)")]
     static int BitwiseXor(int b, int a) => a ^ b;
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect,
+        Description = "Get cell: pop x, pop y → push cell at (x,y,0); reflect if no IFungeSpaceContext")]
     static void GetCell(int x, int y, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeSpaceContext space)
@@ -37,10 +38,11 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
         ctx.Push(space.GetCell(x, y, 0));
     }
 
-    [FingerprintInstruction('O')]
+    [FingerprintInstruction('O', Description = "Bitwise OR: pop b, pop a → push (a | b)")]
     static int BitwiseOr(int b, int a) => a | b;
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+        Description = "Put cell: pop value, pop x, pop y → set cell at (x,y,0); reflect if no IFungeSpaceContext")]
     static void PutCell(int value, int x, int y, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeSpaceContext space)
@@ -55,7 +57,8 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
         space.SetCell(x, y, 0, value);
     }
 
-    [FingerprintInstruction('S', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('S', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
+        Description = "Write string (0gnirts); reflect if no IFungeOutputContext")]
     static async ValueTask WriteString(string value, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -68,7 +71,8 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
         await output.WriteStringAsync(value);
     }
 
-    [FingerprintInstruction('V', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('V', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect,
+        Description = "Set Delta.X to popped value; reflect if no IFungePositionContext")]
     static void SetDeltaX(int dx, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
@@ -82,7 +86,8 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
         pos.Delta = (dx, dy, dz);
     }
 
-    [FingerprintInstruction('W', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('W', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect,
+        Description = "Set Delta.Y to popped value; reflect if no IFungePositionContext or Dimensions<2")]
     static void SetDeltaY(int dy, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
@@ -103,7 +108,8 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
         pos.Delta = (dx, dy, dz);
     }
 
-    [FingerprintInstruction('X', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('X', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect,
+        Description = "Set Position.X to popped value; reflect if no IFungePositionContext")]
     static void SetPositionX(int x, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
@@ -117,7 +123,8 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
         pos.Position = (x, py, pz);
     }
 
-    [FingerprintInstruction('Y', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('Y', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect,
+        Description = "Set Position.Y to popped value; reflect if no IFungePositionContext or Dimensions<2")]
     static void SetPositionY(int y, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)
@@ -138,7 +145,8 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
         pos.Position = (px, y, pz);
     }
 
-    [FingerprintInstruction('Z', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('Z', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect,
+        Description = "Skip next (advance by delta) if popped value==0; reflect if no IFungePositionContext")]
     static void SkipIfZero(int a, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungePositionContext pos)

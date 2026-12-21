@@ -197,15 +197,16 @@ public sealed partial class MyFingerprint : IFingerprint
     public int Handprint { get; } = FingerprintHandprint.Compute("MYFP");
 
     // No operands; the int result is pushed.
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "Pushes 42.")]
     static int PushAnswer() => 42;
 
     // Operands are popped in parameter order (here: b is the top
     // cell, then a); the result is pushed.
-    [FingerprintInstruction('B')]
+    [FingerprintInstruction('B', Description = "Pops b, pops a, pushes a - b.")]
     static int Subtract(int b, int a) => a - b;
 
-    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('C', Effects = FingerprintEffects.MayReflect,
+        Description = "Reflects the instruction pointer.")]
     static void Reflect(IFungeExecutionContext ctx) => ctx.Reflect();
 }
 ```
@@ -221,11 +222,15 @@ appear in any position). Recognized return types are `void` and
 vector), and `string` (pushed as a 0gnirts). Side effects that do not
 appear in the signature — input, output, file system, reflection, and so
 on — are declared with the attribute's `Effects`
-(`FingerprintEffects` flags), and the generator emits a
-`FingerprintInstructionDescriptor` (operands in pop order plus effects)
-for every instruction. Invalid letters, duplicates, unsupported
-signatures, and non-`partial` or nested containing classes are reported
-as FG0013–FG0017 (see Diagnostics).
+(`FingerprintEffects` flags), and a human-readable explanation
+(including stack usage) with its `Description`; the generator emits a
+`FingerprintInstructionDescriptor` (operands in pop order, effects, and
+description) for every instruction, so hosts can present the
+fingerprint without running it (the `dotnet-funge fingerprints`
+subcommand and the MCP `funge_fingerprints` tool are built on this).
+Invalid letters, duplicates, unsupported signatures, and non-`partial`
+or nested containing classes are reported as FG0013–FG0017, and a
+missing `Description` as the Info diagnostic FG0023 (see Diagnostics).
 
 The hand-written `FingerprintBuilder` registration remains available for
 dynamic or third-party registration; handlers added without a descriptor
@@ -260,6 +265,7 @@ register through `FingerprintBuilder` with explicit descriptors.
 | [FG0020](Rules/FG0020.md) | Hidden | Output declared but program never writes output |
 | [FG0021](Rules/FG0021.md) | Hidden | `args`/`envs` parameter declared but program never uses `y` |
 | [FG0022](Rules/FG0022.md) | Hidden | `FingerprintsProvider` specified but program never loads/unloads a fingerprint |
+| [FG0023](Rules/FG0023.md) | Info | `[FingerprintInstruction]` method declares no `Description`; hosts presenting the fingerprint have no explanation to show for that instruction |
 
 ## Funge-98 Compliance
 

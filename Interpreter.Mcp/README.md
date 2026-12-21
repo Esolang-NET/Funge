@@ -42,6 +42,7 @@ arguments. Point your MCP client at it, for example:
 | --- | --- |
 | `funge_run` | Run a Funge-98 program (from source, or resumed from a state token) and return its output and exit code. |
 | `funge_step` | Execute a Funge-98 program up to a step count (re-execution or state-token resume) and return the interpreter state at that point. |
+| `funge_fingerprints` | List the fingerprints that can be enabled through this server (the sandbox-safe set) and what their instructions do. |
 
 `funge_run` runs a program from `source`, or resumes from a state token:
 pass `state` (the `stateToken` from a previous `funge_run` or `funge_step`
@@ -100,7 +101,12 @@ sandbox-safe set can be enabled: `NULL`, `3DSP`, `ARRY`, `BASE`, `BOOL`,
 `ICAL`, `IMTH`, `INDV`, `JSTR`, `LONG`, `MODE`, `MODU`, `ORTH`, `RAND`,
 `REFC`, `ROMA`, `SETS`, `STCK`, `STRN`, `SUBR`, `TERM`, `TIME`, `TOYS`.
 `DIRF`, `EVAR`, `FILE`, `SOCK`, and `TURT` perform filesystem, environment,
-or network I/O and are rejected with `invalid_request`.
+or network I/O and are rejected with `invalid_request`. The
+`funge_fingerprints` tool returns this enable-able set with a summary per
+fingerprint and, per instruction letter, an explanation including stack
+usage plus the declared operands and side effects (pass `name`, for example
+`"BOOL"`, to explain just one); the excluded five are not described there
+either, and naming one returns `invalid_request`.
 
 | Parameter | Default | Server-side cap | Meaning |
 | --- | --- | --- | --- |

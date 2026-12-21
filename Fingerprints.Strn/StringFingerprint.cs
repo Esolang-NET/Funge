@@ -31,10 +31,10 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         ctx.Reflect();
     }
 
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "Append two 0gnirts values.")]
     static string Append(string upper, string lower) => upper + lower;
 
-    [FingerprintInstruction('C')]
+    [FingerprintInstruction('C', Description = "Compare two 0gnirts values lexically and push the signed difference.")]
     static int Compare(string upper, string lower) => CompareStrings(upper, lower);
 
     static int CompareStrings(string upper, string lower)
@@ -52,7 +52,7 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         return 0;
     }
 
-    [FingerprintInstruction('D', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Output a 0gnirts value.")]
     static async ValueTask Display(string value, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -64,7 +64,7 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         await output.WriteStringAsync(value);
     }
 
-    [FingerprintInstruction('F')]
+    [FingerprintInstruction('F', Description = "Search for one 0gnirts inside another and push the matching suffix, or an empty 0gnirts.")]
     static string Search(string upper, string lower)
     {
         var index = upper.IndexOf(lower, StringComparison.Ordinal);
@@ -89,7 +89,8 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         return true;
     }
 
-    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('G', Effects = FingerprintEffects.SpaceRead | FingerprintEffects.MayReflect,
+        Description = "Read a null-terminated string from funge-space at Va + storage offset.")]
     static void Get(VectorOperand vector, IFungeExecutionContext ctx)
     {
         if (!TryGetSpaceOffsetContexts(ctx, out var space, out var offset))
@@ -117,7 +118,8 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         Push0gnirts(ctx, new string([.. chars]));
     }
 
-    [FingerprintInstruction('I', Effects = FingerprintEffects.InputLine | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('I', Effects = FingerprintEffects.InputLine | FingerprintEffects.MayReflect,
+        Description = "Read one input line as a 0gnirts value.")]
     static async ValueTask Input(IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeInputContext input)
@@ -136,7 +138,7 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         Push0gnirts(ctx, line);
     }
 
-    [FingerprintInstruction('L', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('L', Effects = FingerprintEffects.MayReflect, Description = "Push the leftmost n characters of a 0gnirts value.")]
     static void Left(int n, string s, IFungeExecutionContext ctx)
     {
         if (n < 0)
@@ -148,7 +150,7 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         Push0gnirts(ctx, s[..Math.Min(n, s.Length)]);
     }
 
-    [FingerprintInstruction('M', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('M', Effects = FingerprintEffects.MayReflect, Description = "Push a substring window from a 0gnirts value.")]
     static void Slice(int count, int start, string s, IFungeExecutionContext ctx)
     {
         if (start < 0 || count < 0 || start > s.Length)
@@ -161,14 +163,15 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         Push0gnirts(ctx, s.Substring(start, actualCount));
     }
 
-    [FingerprintInstruction('N')]
+    [FingerprintInstruction('N', Description = "Duplicate a 0gnirts and push its length.")]
     static void Length(string s, IFungeExecutionContext ctx)
     {
         Push0gnirts(ctx, s);
         ctx.Push(s.Length);
     }
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.SpaceWrite | FingerprintEffects.MayReflect,
+        Description = "Write a 0gnirts to funge-space at Va + storage offset, including the terminator.")]
     static void Put(VectorOperand vector, string s, IFungeExecutionContext ctx)
     {
         if (!TryGetSpaceOffsetContexts(ctx, out var space, out var offset))
@@ -186,7 +189,7 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         space.SetCell(x + offsetX + s.Length, y + offsetY, z + offsetZ, 0);
     }
 
-    [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect, Description = "Push the rightmost n characters of a 0gnirts value.")]
     static void Right(int n, string s, IFungeExecutionContext ctx)
     {
         if (n < 0)
@@ -199,11 +202,11 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
         Push0gnirts(ctx, s[^count..]);
     }
 
-    [FingerprintInstruction('S')]
+    [FingerprintInstruction('S', Description = "Convert an integer to its decimal 0gnirts representation.")]
     static string NumberToString(int n)
         => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    [FingerprintInstruction('V')]
+    [FingerprintInstruction('V', Description = "Parse a 0gnirts using atoi-style rules and push the integer value.")]
     static int StringToNumber(string s) => ParseAtoiLike(s);
 
     static int ParseAtoiLike(string s)

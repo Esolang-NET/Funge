@@ -18,46 +18,47 @@ public sealed partial class SinglePrecisionFloatFingerprint(string? name = null)
     static float F(int bits) => FloatHelper.FromBits(bits);
     static int Bits(float value) => FloatHelper.ToBits(value);
 
-    [FingerprintInstruction('A')]
+    [FingerprintInstruction('A', Description = "x y → (x+y) — Add")]
     static int Add(int y, int x) => Bits(F(x) + F(y));
 
-    [FingerprintInstruction('B')]
+    [FingerprintInstruction('B', Description = "x → sin(x) — Sine")]
     static int Sin(int x) => Bits(FloatHelper.Sin(F(x)));
 
-    [FingerprintInstruction('C')]
+    [FingerprintInstruction('C', Description = "x → cos(x) — Cosine")]
     static int Cos(int x) => Bits(FloatHelper.Cos(F(x)));
 
-    [FingerprintInstruction('D')]
+    [FingerprintInstruction('D', Description = "x y → (x/y) — Divide")]
     static int Divide(int y, int x) => Bits(F(x) / F(y));
 
-    [FingerprintInstruction('E')]
+    [FingerprintInstruction('E', Description = "x → asin(x) — Arc sine")]
     static int Asin(int x) => Bits(FloatHelper.Asin(F(x)));
 
-    [FingerprintInstruction('F')]
+    [FingerprintInstruction('F', Description = "n → (float)n — Integer to float")]
     static int FromInt(int x) => Bits((float)x);
 
-    [FingerprintInstruction('G')]
+    [FingerprintInstruction('G', Description = "x → atan(x) — Arc tangent")]
     static int Atan(int x) => Bits(FloatHelper.Atan(F(x)));
 
-    [FingerprintInstruction('H')]
+    [FingerprintInstruction('H', Description = "x → acos(x) — Arc cosine")]
     static int Acos(int x) => Bits(FloatHelper.Acos(F(x)));
 
-    [FingerprintInstruction('I')]
+    [FingerprintInstruction('I', Description = "x → (int)trunc(x) — Float to int")]
     static int Truncate(int x) => (int)(double)FloatHelper.Truncate(F(x));
 
-    [FingerprintInstruction('K')]
+    [FingerprintInstruction('K', Description = "x → ln(x) — Natural log")]
     static int Ln(int x) => Bits(FloatHelper.Log(F(x)));
 
-    [FingerprintInstruction('L')]
+    [FingerprintInstruction('L', Description = "x → log10(x) — Base-10 log")]
     static int Log10(int x) => Bits(FloatHelper.Log10(F(x)));
 
-    [FingerprintInstruction('M')]
+    [FingerprintInstruction('M', Description = "x y → (x*y) — Multiply")]
     static int Multiply(int y, int x) => Bits(F(x) * F(y));
 
-    [FingerprintInstruction('N')]
+    [FingerprintInstruction('N', Description = "x → (-x) — Negate")]
     static int Negate(int x) => Bits(-F(x));
 
-    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
+        Description = "Pops x and prints it; reflects if no output context is available (single precision).")]
     static async ValueTask Print(int x, IFungeExecutionContext ctx)
     {
         if (ctx is not IFungeOutputContext output)
@@ -72,22 +73,22 @@ public sealed partial class SinglePrecisionFloatFingerprint(string? name = null)
         await output.WriteStringAsync(F(x).ToString(CultureInfo.InvariantCulture));
     }
 
-    [FingerprintInstruction('Q')]
+    [FingerprintInstruction('Q', Description = "x → sqrt(x) — Square root")]
     static int Sqrt(int x) => Bits(FloatHelper.Sqrt(F(x)));
 
-    [FingerprintInstruction('S')]
+    [FingerprintInstruction('S', Description = "x y → (x-y) — Subtract")]
     static int Subtract(int y, int x) => Bits(F(x) - F(y));
 
-    [FingerprintInstruction('T')]
+    [FingerprintInstruction('T', Description = "x → tan(x) — Tangent")]
     static int Tan(int x) => Bits(FloatHelper.Tan(F(x)));
 
-    [FingerprintInstruction('V')]
+    [FingerprintInstruction('V', Description = "x → abs(x) — Absolute value")]
     static int Abs(int x) => Bits(FloatHelper.Abs(F(x)));
 
-    [FingerprintInstruction('X')]
+    [FingerprintInstruction('X', Description = "x → exp(x) — Exponential")]
     static int Exp(int x) => Bits(FloatHelper.Exp(F(x)));
 
-    [FingerprintInstruction('Y')]
+    [FingerprintInstruction('Y', Description = "x y → (y^x) — Power (x on top)")]
     // Y: x_fp y_fp — (y^x)_fp: x on top
     static int Pow(int x, int y) => Bits(FloatHelper.Pow(F(y), F(x)));
 }

@@ -47,7 +47,7 @@ public sealed partial class ForthFingerprint(string? name = null) : IFingerprint
             ctx.Push(topFirstValues[i]);
     }
 
-    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('D', Effects = FingerprintEffects.MayReflect, Description = "Push the current top-stack depth.")]
     static void StackDepth(IFungeExecutionContext ctx)
     {
         if (!TryGetStackContext(ctx, out var stack))
@@ -58,7 +58,8 @@ public sealed partial class ForthFingerprint(string? name = null) : IFingerprint
 
     // Only the amount is always popped; the remaining stack is peeked at /
     // rearranged through the context, so it is not a declared operand.
-    [FingerprintInstruction('L', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('L', Effects = FingerprintEffects.MayReflect,
+        Description = "Forth-style roll. Positive counts move the indexed item to the top; negative counts move the top deeper, padding with zeroes when needed.")]
     static void Roll(int amount, IFungeExecutionContext ctx)
     {
         if (!TryGetStackContext(ctx, out var stack))
@@ -97,7 +98,7 @@ public sealed partial class ForthFingerprint(string? name = null) : IFingerprint
         ReplaceTopStack(ctx, stack.StackDepth, values);
     }
 
-    [FingerprintInstruction('O')]
+    [FingerprintInstruction('O', Description = "Forth over (a b -- a b a).")]
     static void Over(int b, int a, IFungeExecutionContext ctx)
     {
         ctx.Push(a);
@@ -107,7 +108,7 @@ public sealed partial class ForthFingerprint(string? name = null) : IFingerprint
 
     // Only the position is always popped; the picked cell is peeked at
     // through the context, so it is not a declared operand.
-    [FingerprintInstruction('P', Effects = FingerprintEffects.MayReflect)]
+    [FingerprintInstruction('P', Effects = FingerprintEffects.MayReflect, Description = "Forth pick. Negative indices reflect; out-of-range indices push 0.")]
     static void Pick(int position, IFungeExecutionContext ctx)
     {
         if (position < 0)
@@ -129,7 +130,7 @@ public sealed partial class ForthFingerprint(string? name = null) : IFingerprint
         ctx.Push(values[position]);
     }
 
-    [FingerprintInstruction('R')]
+    [FingerprintInstruction('R', Description = "Forth rot (a b c -- b c a).")]
     static void Rot(int c, int b, int a, IFungeExecutionContext ctx)
     {
         ctx.Push(b);
