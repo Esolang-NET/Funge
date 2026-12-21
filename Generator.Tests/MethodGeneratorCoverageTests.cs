@@ -901,6 +901,126 @@ public class MethodGeneratorCoverageTests
 
     [Test]
     [Timeout(Timeout)]
+    public async Task GenericMethodConstraints_GenerateAndRun(CancellationToken cancellationToken)
+    {
+        // The implementing declaration of a partial method must repeat
+        // the defining declaration's type parameter constraints
+        // exactly, or the consumer's build fails with CS0761. Every
+        // constraint kind is exercised here; emitting the compilation
+        // is the regression check, since CS0761 surfaces there rather
+        // than as a generator diagnostic. (Unconstrained and
+        // notnull-only parameters happened to compile before the fix;
+        // every other kind broke.)
+        var source = """
+            #nullable enable
+            using Esolang.Funge;
+            namespace TestProject;
+            public static partial class ConstraintProbe
+            {
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunUnconstrained<T>();
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunClass<T>() where T : class;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunClassNullable<T>() where T : class?;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunStruct<T>() where T : struct;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunNotNull<T>() where T : notnull;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunUnmanaged<T>() where T : unmanaged;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunNew<T>() where T : new();
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunBase<T>() where T : System.Exception;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunInterface<T>() where T : System.IDisposable;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunInterfaceSelf<T>() where T : System.IComparable<T>;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunGenericBase<T>() where T : System.Collections.Generic.List<int>;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunCombined<T>() where T : class, System.IDisposable, new();
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunNullableInterface<T>() where T : System.IDisposable?;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunNotNullInterface<T>() where T : notnull, System.IDisposable;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunStructInterface<T>() where T : struct, System.IDisposable;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunUnmanagedInterface<T>() where T : unmanaged, System.IDisposable;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunEnum<T>() where T : System.Enum;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunDelegate<T>() where T : System.Delegate;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunMulti<T, U>() where T : class where U : struct;
+
+                [GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunTypeParameter<T, U>() where T : U? where U : class;
+            }
+            """;
+#if NET
+        // allows ref struct (C# 13) and DynamicallyAccessedMembers on
+        // a type parameter are unavailable against the net472
+        // reference assemblies. The attribute is not repeated in the
+        // generated declaration; partial declarations merge attributes.
+        source += """
+
+            public static partial class ConstraintProbeNet
+            {
+                [Esolang.Funge.GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunAllowsRefStruct<T>() where T : System.IDisposable, allows ref struct;
+
+                [Esolang.Funge.GenerateFungeMethod(InlineSource = "89*,@")]
+                public static partial string RunAttributed<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods)] T>() where T : class;
+            }
+            """;
+#endif
+        RunGenerators(source, out var comp, out var diag,
+            languageVersion: LanguageVersion.CSharp13, cancellationToken: cancellationToken);
+        await Assert.That(diag.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        // Constraint types are emitted fully qualified, which also
+        // distinguishes the generated clauses from the user source.
+        await Assert.That(GeneratedText(comp))
+            .Contains("where T : class, global::System.IDisposable, new()")
+            .And.Contains("where T : global::System.IComparable<T>")
+            .And.Contains("where T : global::System.IDisposable?")
+            .And.Contains("where T : U? where U : class");
+
+        var asm = await EmitAsync(comp, cancellationToken);
+        var probe = asm.GetType("TestProject.ConstraintProbe")!;
+        string Invoke(string name, params Type[] typeArguments)
+            => (string)probe.GetMethod(name)!.MakeGenericMethod(typeArguments).Invoke(null, null)!;
+        await Assert.That(Invoke("RunUnconstrained", typeof(int))).IsEqualTo("H");
+        await Assert.That(Invoke("RunClass", typeof(string))).IsEqualTo("H");
+        await Assert.That(Invoke("RunStruct", typeof(int))).IsEqualTo("H");
+        await Assert.That(Invoke("RunUnmanaged", typeof(int))).IsEqualTo("H");
+        await Assert.That(Invoke("RunCombined", typeof(System.IO.MemoryStream))).IsEqualTo("H");
+        await Assert.That(Invoke("RunMulti", typeof(string), typeof(int))).IsEqualTo("H");
+        await Assert.That(Invoke("RunTypeParameter", typeof(string), typeof(object))).IsEqualTo("H");
+    }
+
+    [Test]
+    [Timeout(Timeout)]
     public async Task StaticFingerprintsProviderQualification(CancellationToken cancellationToken)
     {
         const string globalSource = """
