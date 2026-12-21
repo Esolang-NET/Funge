@@ -268,6 +268,8 @@ public sealed class GeneratedCodeCoverageProbeTests
         await Assert.That(FungeProbe.RunStackTransferWithoutStack()).IsEqualTo("");
         await Assert.That(FungeProbe.RunSplit()).IsEqualTo("");
         await Assert.That(FungeProbe.RunSplitQuit()).IsEqualTo(7);
+        await Assert.That(FungeProbe.RunDeepStackGrowth()).IsEqualTo("zyxw");
+        await Assert.That(FungeProbe.RunSplitDeepStack()).IsEqualTo("");
     }
 
     [Test]
@@ -303,6 +305,8 @@ public sealed class GeneratedCodeCoverageProbeTests
         await Assert.That(FungeProbe.RunHoverDiagonal()).IsEqualTo("");
         await Assert.That(FungeProbe.RunInvertMode()).IsEqualTo("1 2 3 ");
         await Assert.That(FungeProbe.RunQueueMode()).IsEqualTo("1 2 3 ");
+        await Assert.That(FungeProbe.RunInvertDeepStack()).IsEqualTo("abcd");
+        await Assert.That(FungeProbe.RunQueueDeepStack()).IsEqualTo("abcd");
         await Assert.That(FungeProbe.RunSwitchMode()).IsEqualTo("");
         await Assert.That(FungeProbe.RunRandomDirection()).IsEqualTo("");
 

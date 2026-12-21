@@ -38,6 +38,7 @@ static class Names
     public const string File = "global::System.IO.File";
     public const string ProcessStartInfo = "global::System.Diagnostics.ProcessStartInfo";
     public const string Math = "global::System.Math";
+    public const string Array = "global::System.Array";
     public const string RuntimeInformation = "global::System.Runtime.InteropServices.RuntimeInformation";
     public const string OSPlatform = "global::System.Runtime.InteropServices.OSPlatform";
     public const string Process = "global::System.Diagnostics.Process";

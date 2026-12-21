@@ -326,6 +326,14 @@ public static partial class FungeProbe
     [GenerateFungeMethod(InlineSource = "7tq")]
     public static partial int RunSplitQuit();
 
+    // Deep stacks: growth past the initial ring-buffer capacity in both
+    // push directions, plus cloning a wrapped deque on split.
+    [GenerateFungeMethod(InlineSource = "\"abcdefghijklmnopqrstuvwxyz\",,,,n@")]
+    public static partial string RunDeepStackGrowth();
+
+    [GenerateFungeMethod(InlineSource = "\"abcdefghijklmnopqrstuvwxyz\"t@")]
+    public static partial string RunSplitDeepStack();
+
     // ---- Fingerprint programs ----
     [GenerateFungeMethod(InlineSource = LoadProbe + "A.@", FingerprintsProvider = nameof(GetFingerprints))]
     public static partial string RunFingerprintCore();
@@ -389,6 +397,12 @@ public static partial class FungeProbe
 
     [GenerateFungeMethod(InlineSource = LoadProbe + "G123...I@", FingerprintsProvider = nameof(GetFingerprints))]
     public static partial string RunQueueMode();
+
+    [GenerateFungeMethod(InlineSource = LoadProbe + "F\"abcdefghijklmnopqrstuvwxyz\"I,,,,n@", FingerprintsProvider = nameof(GetFingerprints))]
+    public static partial string RunInvertDeepStack();
+
+    [GenerateFungeMethod(InlineSource = LoadProbe + "G\"abcdefghijklmnopqrstuvwxyz\",,,,I@", FingerprintsProvider = nameof(GetFingerprints))]
+    public static partial string RunQueueDeepStack();
 
     [GenerateFungeMethod(InlineSource = LoadProbe + "H\"BORP\"40[\n                   ]{}($$\"BORP\"4)$$@", FingerprintsProvider = nameof(GetFingerprints))]
     public static partial string RunSwitchMode();
