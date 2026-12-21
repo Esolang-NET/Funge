@@ -2,7 +2,7 @@
 
 Roslyn source generator that compiles [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown) programs into C# partial methods at build time.
 
-> **Version note:** This README describes **4.1.0**. The fingerprint descriptor /
+> **Version note:** This README describes **4.1.1**. The fingerprint descriptor /
 > parameter-injection form below is a 4.0.0 feature and is not available in 3.2.2.
 
 ## Overview
@@ -157,8 +157,8 @@ The generated runtime automatically handles XYZ coordinates, Z-axis wrapping, an
 The generator automatically detects and injects logging support if an `ILogger` or `ILogger<T>` is available. It searches in the following order:
 
 1. **Method Parameters**: If a parameter of type `ILogger` or `ILogger<T>` is declared, it is used directly.
-2. **Primary Constructor Parameters**: If a primary constructor parameter of type `ILogger` or `ILogger<T>` is present in the class, it is used.
-3. **Class Fields**: If no parameter or constructor argument is provided, the generator searches for a field of type `ILogger` or `ILogger<T>` within the containing class (including accessible fields in base classes).
+2. **Class Fields**: If no method parameter is provided, the generator searches for a field of type `ILogger` or `ILogger<T>` within the containing class (including accessible fields in base classes).
+3. **Primary Constructor Parameters**: If no method parameter or field is found and the generated method is an instance method, a primary constructor parameter of type `ILogger` or `ILogger<T>` on the containing class is used. Parameters of an ordinary (non-primary) constructor are not detected; assign such a logger to a field instead.
 
 **Example:**
 ```csharp

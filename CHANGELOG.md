@@ -6,9 +6,16 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-21
+
+### Changed
+
+- Version set to `4.1.1`. The `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies are updated to `4.1.1` (which includes the binder logger auto-detection fix).
+
 ### Fixed
 
 - `dotnet-funge-mcp`: the portable `any` package now ships a symbol package (`dotnet-funge-mcp.any.<version>.snupkg`), matching `dotnet-funge`. `Interpreter.Mcp` carried an unconditional `<IncludeSymbols>false</IncludeSymbols>` that suppressed symbols for every pack; it is replaced by the CLI project's conditional override, which disables symbols only for the RID-less pointer package (which has no implementation files and would fail with NU5017), so RID-specific and `any` packs keep their symbols. The release workflow already stages the `any` package without `--no-symbols`, so the snupkg is registered on NuGet.org automatically from the next release; no workflow change was needed. No API or behavior change.
+- `Esolang.Funge.Generator` README: corrected the documented logger auto-detection order to match the generator: method parameters first, then class fields (including accessible base-class fields), then primary constructor parameters (instance methods only). Parameters of an ordinary (non-primary) constructor are not detected. Documentation only; no behavior change.
 
 ## [4.1.0] - 2026-12-21
 
@@ -295,7 +302,8 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v4.1.1...HEAD
+[4.1.1]: https://github.com/Esolang-NET/Funge/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/Esolang-NET/Funge/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/Esolang-NET/Funge/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/Esolang-NET/Funge/compare/v3.2.2...v4.0.0
