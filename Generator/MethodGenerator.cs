@@ -611,6 +611,12 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
         var methodTypeParameters = symbol.TypeParameters.Length > 0
             ? $"<{string.Join(", ", symbol.TypeParameters.Select(static parameter => parameter.Name))}>"
             : string.Empty;
+        // The implementing declaration of a partial method must repeat
+        // the defining declaration's type parameter constraints
+        // exactly, or the consumer's build fails with CS0761. (A
+        // partial type declaration, by contrast, may omit them, so
+        // the containing types below need no such repetition.)
+        var methodConstraints = string.Concat(symbol.TypeParameters.Select(FormatTypeParameterConstraints));
 
         var paramList = string.Join(", ", symbol.Parameters.Select(p =>
         {
@@ -652,7 +658,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
             sb.Append("    ").AppendLine(GeneratedCodeAttributeSource);
         sb.Append("    ").Append(accessibility).Append(staticMod).Append(asyncMod)
             .Append(" partial ").Append(returnTypeSyntax).Append(' ')
-            .Append(symbol.Name).Append(methodTypeParameters).Append('(').Append(paramList).AppendLine(")");
+            .Append(symbol.Name).Append(methodTypeParameters).Append('(').Append(paramList).Append(')').AppendLine(methodConstraints);
         sb.AppendLine("    {");
 
         EmitBody(sb, space, binding, symbol.IsStatic, cancellationToken);
@@ -662,6 +668,40 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
             sb.AppendLine("}");
         if (ns is not null) sb.AppendLine("}");
         return sb.ToString();
+    }
+
+    // Renders one type parameter's constraints as a where clause
+    // (with a leading space), or an empty string when the parameter
+    // is unconstrained. Constraint order follows the language:
+    // the primary constraint (class / class? / struct / unmanaged /
+    // notnull) first, then base-class, interface, and
+    // type-parameter constraints, then new(), then the
+    // allows ref struct anti-constraint. unmanaged also sets the
+    // value-type constraint flag, so it is tested first; notnull
+    // cannot combine with class/struct/unmanaged, so the primary
+    // constraints are mutually exclusive. Constraint types carry
+    // their nullable annotation (where T : IDisposable?), which
+    // FullyQualifiedNullableFormat renders.
+    static string FormatTypeParameterConstraints(ITypeParameterSymbol parameter)
+    {
+        var constraints = new List<string>();
+        if (parameter.HasReferenceTypeConstraint)
+            constraints.Add(parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated ? "class?" : "class");
+        else if (parameter.HasUnmanagedTypeConstraint)
+            constraints.Add("unmanaged");
+        else if (parameter.HasValueTypeConstraint)
+            constraints.Add("struct");
+        else if (parameter.HasNotNullConstraint)
+            constraints.Add("notnull");
+        constraints.AddRange(parameter.ConstraintTypes.Select(
+            static constraintType => constraintType.ToDisplayString(FullyQualifiedNullableFormat)));
+        if (parameter.HasConstructorConstraint)
+            constraints.Add("new()");
+        if (parameter.AllowsRefLikeType)
+            constraints.Add("allows ref struct");
+        return constraints.Count == 0
+            ? string.Empty
+            : $" where {parameter.Name} : {string.Join(", ", constraints)}";
     }
 
     static void EmitBody(StringBuilder sb, FungeSpace space, FungeExecutionBinding fungeBinding, bool isStatic, CancellationToken cancellationToken)

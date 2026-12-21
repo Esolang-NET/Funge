@@ -14,6 +14,7 @@ The format is based on Keep a Changelog.
 ### Fixed
 
 - `dotnet-funge`: the `--fingerprint-file`, `--fingerprint-roma`, `--fingerprint-strn`, and `--fingerprint-time` help texts listed stale instruction letters (for example TIME claimed `A N O X`); they now match the live instructions, guarded by a test comparing every `--fingerprint-*` help letter list against the catalog.
+- `Esolang.Funge.Generator`: a generic `[GenerateFungeMethod]` method with type parameter constraints now compiles. The generated implementing declaration repeats the defining declaration's constraints (`where T : class`, `struct`, `unmanaged`, `notnull`, base-class / interface / type-parameter constraints including nullable annotations such as `class?` and `IDisposable?`, `new()`, and the C# 13 `allows ref struct` anti-constraint) instead of emitting only the type parameter names, which failed the consumer's build with CS0761 (inconsistent constraints between partial method declarations) for every constraint kind except an unconstrained or `notnull`-only parameter. Constraints on a generic containing type were and remain unaffected, since a partial type declaration may omit them.
 
 ### Changed
 
