@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- `dotnet-funge-mcp`: the portable `any` package now ships a symbol package (`dotnet-funge-mcp.any.<version>.snupkg`), matching `dotnet-funge`. `Interpreter.Mcp` carried an unconditional `<IncludeSymbols>false</IncludeSymbols>` that suppressed symbols for every pack; it is replaced by the CLI project's conditional override, which disables symbols only for the RID-less pointer package (which has no implementation files and would fail with NU5017), so RID-specific and `any` packs keep their symbols. The release workflow already stages the `any` package without `--no-symbols`, so the snupkg is registered on NuGet.org automatically from the next release; no workflow change was needed. No API or behavior change.
+
 ## [4.1.0] - 2026-12-21
 
 ### Added
