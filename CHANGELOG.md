@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- `Esolang.Funge.Generator`: a generic `[GenerateFungeMethod]` method with type parameter constraints now compiles. The generated implementing declaration repeats the defining declaration's constraints (`where T : class`, `struct`, `unmanaged`, `notnull`, base-class / interface / type-parameter constraints including nullable annotations such as `class?` and `IDisposable?`, `new()`, and the C# 13 `allows ref struct` anti-constraint) instead of emitting only the type parameter names, which failed the consumer's build with CS0761 (inconsistent constraints between partial method declarations) for every constraint kind except an unconstrained or `notnull`-only parameter. Constraints on a generic containing type were and remain unaffected, since a partial type declaration may omit them.
+
 ### Changed
 
 - `dotnet-funge` / `dotnet-funge-mcp` (linux-x64): the Native AOT binaries are now built on ubuntu-24.04 instead of ubuntu-22.04, because the ubuntu-22.04 GitHub Actions runner enters brownout on 2027-03-23 and is removed on 2027-04-17. The required glibc rises accordingly, from at most 2.34 to 2.38 (the highest required GLIBC symbol measured on the CI artifact, `fmod@GLIBC_2.38`; ubuntu-24.04 ships glibc 2.39), so the `dnx`-selected AOT packages and the standalone executables now need a correspondingly newer Linux distribution. The build stays pinned to a fixed Ubuntu version rather than `ubuntu-latest` so a future `latest` migration does not silently raise the floor again (ubuntu-latest previously produced a glibc 2.43 requirement).
