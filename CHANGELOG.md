@@ -6,6 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- `Esolang.Funge.Generator`: keyword-named user declarations now generate compilable code. Both generators emitted namespace segments, containing-type and method names, type parameter names (including `where` clauses), parameter names, the `FingerprintsProvider` member name and its static qualifier, the cancellation-token parameter name, and `[FingerprintInstruction]` handler names without verbatim escaping, so a declaration such as `partial class @event` or a parameter named `@class` broke the consumer's build; contextual keywords are escaped too, since the bare word is only valid in some positions. Generated names also no longer collide with user names: the method body's locals and local functions (`__cells`, `__minX`, `__fungeOutput`, `__RunTaskWithPipeWriter`, ...) are made fresh against the parameter and type parameter names, the fingerprint adapter's `__instructions` backing field is made fresh against the type's members, and handler calls are qualified (`this.` / fully qualified type) so a handler named `ctx`, `__vector`, `__Pop0gnirts`, and the like is not captured by the adapter lambda's own names. Generated declarations also use explicit types instead of `var`, which a user type or type parameter named `@var` would otherwise capture. Apart from verbatim escaping of contextual-keyword names (for example a parameter named `value` is now emitted as `@value`, which is the same identifier), the qualified handler calls, and the explicit types, the common case keeps the previous generated names and shape. (Input/output/logger expressions are constructed by the shared signature binder and are not changed here.)
+- `Esolang.Funge.Generator`: the `[EnumeratorCancellation]` placement check now accepts both the raw and the verbatim-escaped form of the cancellation-token parameter name from the shared signature binder, so a keyword-named token (`CancellationToken @event`) on an `IAsyncEnumerable<byte>` method keeps the attribute when the binder starts returning escaped names; the identifier escaper is now explicitly idempotent, so an already-escaped binder name is not double-escaped in the generated body.
+
 ## [4.1.1] - 2026-12-21
 
 ### Changed
