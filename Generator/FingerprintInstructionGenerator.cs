@@ -92,7 +92,7 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
                 valid = false;
                 continue;
             }
-            var entry = BuildEntry(context, method, syntax, attribute, letter);
+            var entry = BuildEntry(context, type, method, syntax, attribute, letter);
             if (entry is null)
                 valid = false;
             else
@@ -101,8 +101,7 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         if (!valid)
             return;
 
-        var ns = type.ContainingNamespace is { IsGlobalNamespace: false } containing
-            ? containing.ToDisplayString() : null;
+        var ns = Identifiers.EscapeNamespace(type.ContainingNamespace);
         var accessibility = type.DeclaredAccessibility == Accessibility.Public ? "public" : "internal";
         var sealedModifier = type.IsSealed ? "sealed " : "";
         var sb = new StringBuilder();
@@ -113,19 +112,37 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         sb.AppendLine(MethodGenerator.GeneratedCodeAttributeSource);
         var typeParameters = type.TypeParameters.Length == 0
             ? ""
-            : "<" + string.Join(", ", type.TypeParameters.Select(static t => t.Name)) + ">";
-        sb.AppendLine($"{accessibility} {sealedModifier}partial class {type.Name}{typeParameters}");
+            : "<" + string.Join(", ", type.TypeParameters.Select(
+                static t => Identifiers.Escape(t.Name))) + ">";
+        // The backing field name is made fresh against the type's
+        // own members, so a user member called __instructions does
+        // not collide with the generated field.
+        var takenNames = new HashSet<string> { type.Name };
+        foreach (var typeParameter in type.TypeParameters)
+            takenNames.Add(typeParameter.Name);
+        for (var baseType = type; baseType is not null; baseType = baseType.BaseType)
+            foreach (var member in baseType.GetMembers())
+                takenNames.Add(member.Name);
+        foreach (var constructor in type.InstanceConstructors)
+            foreach (var parameter in constructor.Parameters)
+                takenNames.Add(parameter.Name);
+        var instructionsField = Identifiers.Fresh("__instructions", takenNames);
+        sb.AppendLine($"{accessibility} {sealedModifier}partial class {Identifiers.Escape(type.Name)}{typeParameters}");
         sb.AppendLine("{");
-        sb.AppendLine("    global::System.Collections.Generic.IReadOnlyDictionary<char, global::Esolang.Funge.FingerprintInstructionDefinition>? __instructions;");
+        sb.AppendLine($"    global::System.Collections.Generic.IReadOnlyDictionary<char, global::Esolang.Funge.FingerprintInstructionDefinition>? {instructionsField};");
         sb.AppendLine("    /// <inheritdoc/>");
         sb.AppendLine("    public global::System.Collections.Generic.IReadOnlyDictionary<char, global::Esolang.Funge.FingerprintInstructionDefinition> Instructions");
-        sb.AppendLine("        => __instructions ??= new global::System.Collections.Generic.Dictionary<char, global::Esolang.Funge.FingerprintInstructionDefinition>");
+        sb.AppendLine($"        => {instructionsField} ??= new global::System.Collections.Generic.Dictionary<char, global::Esolang.Funge.FingerprintInstructionDefinition>");
         sb.AppendLine("        {");
         foreach (var entry in entries)
             sb.AppendLine(entry);
         sb.AppendLine("        };");
         sb.AppendLine("}");
-        var hintName = (ns is null ? type.Name : ns + "." + type.Name)
+        // The hint name is a file name, not source: it must use the
+        // raw (unescaped) namespace, since '@' is invalid in a
+        // hint name and AddSource would throw.
+        var rawNamespace = Identifiers.RawNamespace(type.ContainingNamespace);
+        var hintName = (rawNamespace is null ? type.Name : rawNamespace + "." + type.Name)
             + (type.TypeParameters.Length == 0 ? "" : "`" + type.TypeParameters.Length)
             + ".FingerprintInstructions.g.cs";
         context.AddSource(hintName, sb.ToString());
@@ -133,6 +150,7 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
 
     static string? BuildEntry(
         SourceProductionContext context,
+        INamedTypeSymbol type,
         IMethodSymbol method,
         MethodDeclarationSyntax syntax,
         AttributeData attribute,
@@ -145,6 +163,23 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
                 syntax.GetLocation(), method.Name, "generic method"));
             return null;
         }
+        // Adapter lambda names, made fresh against the type's type
+        // parameters: the qualified static handler call mentions
+        // them (<ctx>), so a lambda parameter or local carrying the
+        // same name would capture that mention. The generator
+        // locals below carry the generated names themselves.
+        // Generated declarations use explicit types, never var: a
+        // type parameter named @var would capture the keyword.
+        var takenNames = new HashSet<string>(
+            type.TypeParameters.Select(static t => t.Name)) { type.Name };
+        var ctx = Identifiers.Fresh("ctx", takenNames);
+        var __vector = Identifiers.Fresh("__vector", takenNames);
+        var __stack = Identifiers.Fresh("__stack", takenNames);
+        var __result = Identifiers.Fresh("__result", takenNames);
+        var __Pop0gnirts = Identifiers.Fresh("__Pop0gnirts", takenNames);
+        var __PopCounted = Identifiers.Fresh("__PopCounted", takenNames);
+        var __PopWholeStack = Identifiers.Fresh("__PopWholeStack", takenNames);
+        var __Push0gnirts = Identifiers.Fresh("__Push0gnirts", takenNames);
         var operands = new List<string>();
         var arguments = new List<string>();
         var pops = new List<string>();
@@ -168,34 +203,35 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
                     syntax.GetLocation(), method.Name, typeName + "?"));
                 return null;
             }
-            var arg = $"__arg{i}";
+            var arg = Identifiers.Fresh($"__arg{i}", takenNames);
             switch (typeName)
             {
                 case "int":
                     operands.Add("Cell");
-                    pops.Add($"var {arg} = ctx.Pop();");
+                    pops.Add($"int {arg} = {ctx}.Pop();");
                     break;
                 case "Esolang.Funge.VectorOperand":
                     operands.Add("Vector");
                     needsVector = true;
-                    pops.Add($"var __v{i} = __vector.PopVector(); var {arg} = new global::Esolang.Funge.VectorOperand(__v{i}.X, __v{i}.Y, __v{i}.Z);");
+                    var vector = Identifiers.Fresh($"__v{i}", takenNames);
+                    pops.Add($"(int X, int Y, int Z) {vector} = {__vector}.PopVector(); global::Esolang.Funge.VectorOperand {arg} = new({vector}.X, {vector}.Y, {vector}.Z);");
                     break;
                 case "string":
                     operands.Add("String0");
-                    pops.Add($"var {arg} = __Pop0gnirts(ctx);");
+                    pops.Add($"string {arg} = {__Pop0gnirts}({ctx});");
                     break;
                 case "Esolang.Funge.CountedCells":
                     operands.Add("CountedCells");
-                    pops.Add($"var {arg} = __PopCounted(ctx); if ({arg} is null) {{ ctx.Reflect(); __EARLY_RETURN__ }}");
+                    pops.Add($"global::Esolang.Funge.CountedCells? {arg} = {__PopCounted}({ctx}); if ({arg} is null) {{ {ctx}.Reflect(); __EARLY_RETURN__ }}");
                     arg += ".Value";
                     break;
                 case "Esolang.Funge.WholeStack":
                     operands.Add("WholeStack");
                     needsStack = true;
-                    pops.Add($"var {arg} = __PopWholeStack(ctx, __stack);");
+                    pops.Add($"global::Esolang.Funge.WholeStack {arg} = {__PopWholeStack}({ctx}, {__stack});");
                     break;
                 case "Esolang.Funge.IFungeExecutionContext":
-                    arg = "ctx";
+                    arg = ctx;
                     break;
                 default:
                     context.ReportDiagnostic(Diagnostic.Create(
@@ -218,10 +254,10 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         string? resultPush = returnName switch
         {
             "void" or "System.Threading.Tasks.ValueTask" => "",
-            "int" => "ctx.Push(__result);",
-            "string" => "__Push0gnirts(ctx, __result);",
+            "int" => $"{ctx}.Push({__result});",
+            "string" => $"{__Push0gnirts}({ctx}, {__result});",
             "Esolang.Funge.VectorOperand" =>
-                "__vector.PushVector(__result.X, __result.Y, __result.Z);",
+                $"{__vector}.PushVector({__result}.X, {__result}.Y, {__result}.Z);",
             _ => null,
         };
         if (resultPush is null)
@@ -234,6 +270,12 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
 
         if (returnName == "Esolang.Funge.VectorOperand")
             needsVector = true;
+        var resultType = returnName switch
+        {
+            "int" => "int",
+            "string" => "string",
+            _ => "global::Esolang.Funge.VectorOperand",
+        };
         var effects = 0;
         string? description = null;
         foreach (var named in attribute.NamedArguments)
@@ -256,24 +298,36 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
 
         var body = new StringBuilder();
         if (operands.Contains("String0"))
-            body.Append("static string __Pop0gnirts(global::Esolang.Funge.IFungeExecutionContext c) { var sb = new global::System.Text.StringBuilder(); int ch; while ((ch = c.Pop()) != 0) sb.Insert(0, (char)ch); return sb.ToString(); } ");
+            body.Append($"static string {__Pop0gnirts}(global::Esolang.Funge.IFungeExecutionContext c) {{ global::System.Text.StringBuilder sb = new(); int ch; while ((ch = c.Pop()) != 0) sb.Insert(0, (char)ch); return sb.ToString(); }} ");
         if (operands.Contains("CountedCells"))
-            body.Append("static global::Esolang.Funge.CountedCells? __PopCounted(global::Esolang.Funge.IFungeExecutionContext c) { var n = c.Pop(); if (n < 0 || n > 1000000) return null; var cells = new global::System.Collections.Generic.List<int>(); for (var i = 0; i < n; i++) cells.Add(c.Pop()); return new global::Esolang.Funge.CountedCells(cells); } ");
+            body.Append($"static global::Esolang.Funge.CountedCells? {__PopCounted}(global::Esolang.Funge.IFungeExecutionContext c) {{ int n = c.Pop(); if (n < 0 || n > 1000000) return null; global::System.Collections.Generic.List<int> cells = new(); for (int i = 0; i < n; i++) cells.Add(c.Pop()); return new global::Esolang.Funge.CountedCells(cells); }} ");
         if (operands.Contains("WholeStack"))
-            body.Append("static global::Esolang.Funge.WholeStack __PopWholeStack(global::Esolang.Funge.IFungeExecutionContext c, global::Esolang.Funge.IFungeStackContext st) { var cells = new global::System.Collections.Generic.List<int>(); while (st.StackDepth > 0) cells.Add(c.Pop()); return new global::Esolang.Funge.WholeStack(cells); } ");
+            body.Append($"static global::Esolang.Funge.WholeStack {__PopWholeStack}(global::Esolang.Funge.IFungeExecutionContext c, global::Esolang.Funge.IFungeStackContext st) {{ global::System.Collections.Generic.List<int> cells = new(); while (st.StackDepth > 0) cells.Add(c.Pop()); return new global::Esolang.Funge.WholeStack(cells); }} ");
         if (returnName == "string")
-            body.Append("static void __Push0gnirts(global::Esolang.Funge.IFungeExecutionContext c, string v) { c.Push(0); for (var i = 0; i < v.Length; i++) c.Push(v[i]); } ");
+            body.Append($"static void {__Push0gnirts}(global::Esolang.Funge.IFungeExecutionContext c, string v) {{ c.Push(0); for (int i = 0; i < v.Length; i++) c.Push(v[i]); }} ");
         if (needsVector)
-            body.Append($"if (ctx is not global::Esolang.Funge.IFungeVectorContext __vector) {{ ctx.Reflect(); {(isAsync ? "return;" : "return default;")} }} ");
+            body.Append($"if ({ctx} is not global::Esolang.Funge.IFungeVectorContext {__vector}) {{ {ctx}.Reflect(); {(isAsync ? "return;" : "return default;")} }} ");
         if (needsStack)
-            body.Append($"if (ctx is not global::Esolang.Funge.IFungeStackContext __stack) {{ ctx.Reflect(); {(isAsync ? "return;" : "return default;")} }} ");
+            body.Append($"if ({ctx} is not global::Esolang.Funge.IFungeStackContext {__stack}) {{ {ctx}.Reflect(); {(isAsync ? "return;" : "return default;")} }} ");
         foreach (var pop in pops)
             body.Append(pop).Append(' ');
-        var call = $"{method.Name}({string.Join(", ", arguments)})";
+        // Qualify the handler call so it cannot be captured by the
+        // adapter lambda's own names (ctx, __arg0, __vector, the
+        // __Pop0gnirts local function, ...) when the handler happens
+        // to carry one of those names, and escape keyword names.
+        var typeParameters = type.TypeParameters.Length == 0
+            ? ""
+            : "<" + string.Join(", ", type.TypeParameters.Select(
+                static t => Identifiers.Escape(t.Name))) + ">";
+        var qualifier = method.IsStatic
+            ? Identifiers.GlobalQualifier(type.ContainingNamespace)
+                + Identifiers.Escape(type.Name) + typeParameters + "."
+            : "this.";
+        var call = $"{qualifier}{Identifiers.Escape(method.Name)}({string.Join(", ", arguments)})";
         if (resultPush.Length == 0)
             body.Append(isAsync ? $"await {call};" : $"{call};");
         else
-            body.Append($"var __result = {call}; {resultPush}");
+            body.Append($"{resultType} {__result} = {call}; {resultPush}");
 
         var mayReflectSuffix = needsVector || needsStack || operands.Contains("CountedCells")
             ? " | global::Esolang.Funge.FingerprintEffects.MayReflect" : "";
@@ -290,7 +344,7 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
             : ", " + SymbolDisplay.FormatLiteral(description, quote: true);
         return $$"""
                     ['{{letter}}'] = new global::Esolang.Funge.FingerprintInstructionDefinition(
-                        {{asyncModifier}}ctx => { {{bodyText}}{{returnStatement}} },
+                        {{asyncModifier}}{{ctx}} => { {{bodyText}}{{returnStatement}} },
                         new global::Esolang.Funge.FingerprintInstructionDescriptor(
                             new global::Esolang.Funge.FingerprintOperand[] { {{operandList}} },
                             (global::Esolang.Funge.FingerprintEffects)({{effects}}){{mayReflectSuffix}}{{descriptionArgument}})),
