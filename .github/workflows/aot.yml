@@ -174,7 +174,7 @@ jobs:
             echo "::error::expected exactly one dotnet-funge-mcp.any.*.nupkg in artifacts, found ${#pkgs[@]}"
             exit 1
           fi
-          python3 - <<'PYEOF'
+          python3 - "${pkgs[0]}" <<'PYEOF'
           import sys, zipfile
           package = zipfile.ZipFile(sys.argv[1])
           members = [n for n in package.namelist() if n.startswith('tools/any/any/')]

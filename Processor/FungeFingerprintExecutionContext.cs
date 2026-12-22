@@ -43,8 +43,16 @@ abstract partial class FungeFingerprintExecutionContext(
     object? ioGate;
     List<TaskCompletionSource<IOEvent>>? ioEventRequestWaiters;
     List<TaskCompletionSource>? ioEventResponseWaiters;
+    // Emits currently registering their waiter, possibly on a
+    // handler continuation thread: the completion check below must
+    // not conclude "no events" while an emit is in flight.
+    int emitsInProgress;
 
     internal FingerprintInstructionDefinition Definition => Function;
+
+    internal void BeginEmit() => Interlocked.Increment(ref emitsInProgress);
+
+    internal void EndEmit() => Interlocked.Decrement(ref emitsInProgress);
 
     internal object IoGate
     {
@@ -68,12 +76,15 @@ abstract partial class FungeFingerprintExecutionContext(
         {
             // No gate yet means Emit has not run: report no pending
             // events without allocating the gate on the synchronous
-            // path this check exists for.
+            // path this check exists for. An emit in flight on a
+            // handler continuation thread counts as pending either
+            // way, so the completion check cannot miss it.
             var gate = Volatile.Read(ref ioGate);
             if (gate is null)
-                return false;
+                return Volatile.Read(ref emitsInProgress) > 0;
             lock (gate)
-                return ioEventRequestWaiters is { Count: > 1 };
+                return Volatile.Read(ref emitsInProgress) > 0
+                    || ioEventRequestWaiters is { Count: > 1 };
         }
     }
 

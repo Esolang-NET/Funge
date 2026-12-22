@@ -7,6 +7,19 @@ abstract partial class FungeFingerprintExecutionContext
 {
     Task IFungeEventEmitter.Emit(IOEvent ioEvent)
     {
+        BeginEmit();
+        try
+        {
+            return EmitCore(ioEvent);
+        }
+        finally
+        {
+            EndEmit();
+        }
+    }
+
+    Task EmitCore(IOEvent ioEvent)
+    {
         var (requestWaiters, responseWaiters) = EnsureWaiters();
         TaskCompletionSource<IOEvent> last;
         // Register the response waiter before signalling the request:

@@ -605,7 +605,9 @@ public sealed partial class FungeProcessor
                 var enumerator = ExecuteStepAsync(
                         frame, plan, cancellationToken,
                         iterateStartIndex: i,
-                        firstOperandEnumerator: start.Enumerator)
+                        firstOperandEnumerator: start.Enumerator,
+                        firstOperandSavedExitCode: savedExitCode,
+                        firstOperandSavedQuit: savedQuit)
                     .GetAsyncEnumerator(CancellationToken.None);
                 return new InstructionStart(enumerator, null);
             }
@@ -637,6 +639,8 @@ public sealed partial class FungeProcessor
         [EnumeratorCancellation] CancellationToken cancellationToken = default,
         int iterateStartIndex = 0,
         IAsyncEnumerator<IOEvent>? firstOperandEnumerator = null,
+        int? firstOperandSavedExitCode = null,
+        bool? firstOperandSavedQuit = null,
         FungeFingerprintExecutionContext? fingerprintContext = null,
         ValueTask fingerprintHandlerTask = default)
     {
@@ -728,8 +732,18 @@ public sealed partial class FungeProcessor
                             // instead of running up to 4095 more steps.
                             if (enumerator is null)
                                 cancellationToken.ThrowIfCancellationRequested();
-                            var savedExitCode = state.ExitCode;
-                            var savedQuit = state.Quit;
+                            // A handed-over operand was already
+                            // started synchronously: its rollback
+                            // state is the one saved before that
+                            // attempt, not the state after it.
+                            var savedExitCode = enumerator is not null
+                                && firstOperandSavedExitCode is { } handedExitCode
+                                    ? handedExitCode
+                                    : state.ExitCode;
+                            var savedQuit = enumerator is not null
+                                && firstOperandSavedQuit is { } handedQuit
+                                    ? handedQuit
+                                    : state.Quit;
                             var savedSuppressAdvance = state.SuppressAdvance;
                             state.SuppressAdvance = false;
                             var operandCompleted = false;
