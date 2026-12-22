@@ -174,17 +174,26 @@ jobs:
             echo "::error::expected exactly one dotnet-funge-mcp.any.*.nupkg in artifacts, found ${#pkgs[@]}"
             exit 1
           fi
-          python3 - "${pkgs[0]}" <<'PYEOF'
+          # The portable tool package layout is tools/<tfm>/any/
+          # (unlike the RID packages' tools/any/<rid>/); locate the
+          # entry assembly instead of hard-coding the TFM.
+          entry=$(python3 - "${pkgs[0]}" <<'PYEOF'
           import sys, zipfile
           package = zipfile.ZipFile(sys.argv[1])
-          members = [n for n in package.namelist() if n.startswith('tools/any/any/')]
-          if 'tools/any/any/dotnet-funge-mcp.dll' not in members:
-              sys.exit('::error::any package has no tools/any/any/dotnet-funge-mcp.dll')
+          entries = [n for n in package.namelist()
+                     if n.startswith('tools/') and n.endswith('/any/dotnet-funge-mcp.dll')]
+          if len(entries) != 1:
+              sys.exit('::error::any package must contain exactly one '
+                       'tools/<tfm>/any/dotnet-funge-mcp.dll, found %d' % len(entries))
+          prefix = entries[0].rsplit('/', 1)[0] + '/'
+          members = [n for n in package.namelist() if n.startswith(prefix)]
           package.extractall('artifacts-smoke', members)
+          print(entries[0])
           PYEOF
-          cat > artifacts-smoke/dotnet-funge-mcp-any <<'EOF'
+          )
+          cat > artifacts-smoke/dotnet-funge-mcp-any <<EOF
           #!/bin/sh
-          exec dotnet "$(dirname "$0")/tools/any/any/dotnet-funge-mcp.dll" "$@"
+          exec dotnet "\$(dirname "\$0")/${entry}" "\$@"
           EOF
           chmod +x artifacts-smoke/dotnet-funge-mcp-any
           python3 .github/scripts/mcp_probe.py smoke artifacts-smoke/dotnet-funge-mcp-any
