@@ -544,11 +544,15 @@ public class CoverageTests
     {
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
-        var enumerator = CreateEnumerator(_ => default, cts.Token);
+        var invoked = false;
+        var enumerator = CreateEnumerator(
+            _ => { invoked = true; return default; }, cts.Token);
         await Assert.That(enumerator.ToString()).Contains("State=Initial");
         await Assert.That(await enumerator.MoveNextAsync()).IsFalse();
         await Assert.That(enumerator.ToString()).Contains("State=Finished");
         await Assert.That(await enumerator.MoveNextAsync()).IsFalse();
+        // A pre-cancelled enumeration never starts the handler.
+        await Assert.That(invoked).IsFalse();
         enumerator.Dispose();
     }
 

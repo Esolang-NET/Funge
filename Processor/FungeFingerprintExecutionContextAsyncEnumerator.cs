@@ -94,6 +94,17 @@ class FungeFingerprintExecutionContextAsyncEnumerator(
                 return false;
             case State.Initial:
                 // initial
+                if (startedHandler is null
+                    && cancellationToken.IsCancellationRequested)
+                {
+                    // Never start a handler for an enumeration that
+                    // is already cancelled. A handler the processor
+                    // already started is adopted below instead, so
+                    // an event it emitted before cancellation is
+                    // still relayed.
+                    state = State.Finished;
+                    return false;
+                }
                 var task = startedHandler
                     ?? context.Definition.InvokeAsync(context, cancellationToken);
 
