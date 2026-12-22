@@ -2,7 +2,7 @@
 
 Command-line interpreter for [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown) programs.
 
-> **Version note:** This README describes **4.1.2**. The `step` subcommand and
+> **Version note:** This README describes **4.2.0**. The `step` subcommand and
 > state-token acceptance are 4.0.0 features and are not available in 3.2.2.
 
 ## Installation
