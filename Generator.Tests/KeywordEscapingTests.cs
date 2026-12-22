@@ -55,9 +55,14 @@ public class KeywordEscapingTests
 
     static async Task AssertCompiles(Compilation output)
     {
+        // Warnings in generated trees count too (a generated field
+        // hiding an inherited member is CS0108, for example), except
+        // CS8619: the emitted runtime has a pre-existing nullability
+        // warning against the net48 reference assemblies.
         var errors = output.GetDiagnostics()
             .Where(static d => d.Severity == DiagnosticSeverity.Error
                 || d.Severity == DiagnosticSeverity.Warning
+                    && d.Id != "CS8619"
                     && d.Location.SourceTree?.FilePath.Contains(".g.cs") == true)
             .ToList();
         if (errors.Count > 0)
