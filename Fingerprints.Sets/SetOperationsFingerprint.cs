@@ -210,7 +210,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
 
     [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Pop set → print; reflect if no IFungeOutputContext")]
-    static async ValueTask Print(CountedCells counted, IFungeExecutionContext ctx)
+    static async ValueTask Print(CountedCells counted, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -236,7 +236,7 @@ public sealed partial class SetOperationsFingerprint(string? name = null) : IFin
         }
 
         sb.Append('}');
-        await output.WriteStringAsync(sb.ToString());
+        await output.WriteStringAsync(sb.ToString(), cancellationToken);
     }
 
     [FingerprintInstruction('R', Effects = FingerprintEffects.MayReflect, Description = "Pop set, pop value → push (set - {value})")]

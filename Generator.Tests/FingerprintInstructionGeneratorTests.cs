@@ -331,4 +331,101 @@ public class FingerprintInstructionGeneratorTests
         await Assert.That(output.GetDiagnostics()
             .Where(static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
     }
+
+    [Test]
+    public async Task CancellationTokenParameter_IsNotAnOperandAndReceivesToken()
+    {
+        var (output, diagnostics) = Run("""
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Esolang.Funge;
+            namespace Sample;
+            public sealed partial class CancellableFingerprint : IFingerprint
+            {
+                public int Handprint => 0;
+                [FingerprintInstruction('A', Description = "Pushes the operand, or reflects when cancelled.")]
+                static async ValueTask Wait(
+                    int value, IFungeExecutionContext ctx,
+                    CancellationToken cancellationToken)
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                    ctx.Push(value);
+                }
+                [FingerprintInstruction('B', Description = "Pushes 1 when the token can be cancelled.")]
+                static int Probe(CancellationToken cancellationToken)
+                    => cancellationToken.CanBeCanceled ? 1 : 0;
+            }
+            """);
+        await Assert.That(diagnostics.Where(
+            static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = GeneratedSource(output);
+        // The adapter is the cancellation-aware shape and forwards
+        // its token; the descriptor declares only the int operand.
+        await Assert.That(generated).Contains("(ctx, ct) =>");
+        await Assert.That(generated).Contains("Wait(__arg0, ctx, ct)");
+        await Assert.That(generated).Contains("Probe(ct)");
+        await Assert.That(output.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+        // Execute the generated dictionary: 'B' sees the dispatched
+        // token, 'A' stops when that token is cancelled.
+        using var stream = new MemoryStream();
+        var emit = output.Emit(stream);
+        await Assert.That(emit.Success).IsTrue();
+        var assembly = System.Reflection.Assembly.Load(stream.ToArray());
+        var fingerprint = (IFingerprint)Activator.CreateInstance(
+            assembly.GetType("Sample.CancellableFingerprint")!)!;
+        await Assert.That(fingerprint.Instructions['A'].Descriptor.Operands.Count)
+            .IsEqualTo(1);
+        await Assert.That(fingerprint.Instructions['B'].Descriptor.Operands.Count)
+            .IsEqualTo(0);
+
+        var ctx = new StubContext();
+        using var cts = new CancellationTokenSource();
+        await fingerprint.Instructions['B'].InvokeAsync(ctx, cts.Token);
+        await Assert.That(ctx.Stack).IsEquivalentTo([1]);
+        ctx.Stack.Clear();
+        ctx.Stack.Add(9);
+        var wait = fingerprint.Instructions['A']
+            .InvokeAsync(ctx, cts.Token).AsTask();
+        cts.Cancel();
+        await Assert.That(async () => await wait)
+            .Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task DuplicateCancellationTokenParameter_ReportsFG0015()
+    {
+        var (_, diagnostics) = Run("""
+            using System.Threading;
+            using Esolang.Funge;
+            namespace Sample;
+            public sealed partial class DuplicateTokenFingerprint : IFingerprint
+            {
+                public int Handprint => 0;
+                [FingerprintInstruction('A', Description = "Two tokens.")]
+                static void Two(
+                    CancellationToken first, CancellationToken second) { }
+            }
+            """);
+        var reported = diagnostics.Where(static d => d.Id == "FG0015").ToList();
+        await Assert.That(reported.Count).IsEqualTo(1);
+        await Assert.That(reported[0].GetMessage()).Contains("duplicate");
+    }
+
+    sealed class StubContext : IFungeExecutionContext
+    {
+        public List<int> Stack { get; } = [];
+        public void Push(int value) => Stack.Add(value);
+        public int Pop()
+        {
+            if (Stack.Count == 0)
+                return 0;
+            var value = Stack[^1];
+            Stack.RemoveAt(Stack.Count - 1);
+            return value;
+        }
+        public int Peek() => Stack.Count == 0 ? 0 : Stack[^1];
+        public void Reflect() { }
+    }
 }

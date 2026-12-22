@@ -7,5 +7,8 @@ namespace Esolang.Funge.Processor;
 /// </summary>
 interface IFungeEventEmitter
 {
-    Task Emit(IOEvent ioEvent);
+    // The token abandons the response wait on cancellation; the
+    // emitted event itself is still relayed to the consumer, whose
+    // disposal cancels the underlying waiter.
+    Task Emit(IOEvent ioEvent, CancellationToken cancellationToken = default);
 }

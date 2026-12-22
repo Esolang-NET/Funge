@@ -371,7 +371,7 @@ public sealed partial class FungeProcessor
         ValueTask handlerTask;
         try
         {
-            handlerTask = definition.Handler(context);
+            handlerTask = definition.InvokeAsync(context, cancellationToken);
         }
         catch
         {
@@ -822,7 +822,8 @@ public sealed partial class FungeProcessor
                     // finally below.
                     {
                         var enumerator = fingerprintContext!
-                            .GetAsyncEnumerator(fingerprintHandlerTask);
+                            .GetAsyncEnumerator(
+                                fingerprintHandlerTask, cancellationToken);
                         try
                         {
                             while (await enumerator.MoveNextAsync())
@@ -837,6 +838,17 @@ public sealed partial class FungeProcessor
                         {
                             await enumerator.DisposeAsync();
                         }
+                        // The relay also ends when the token is
+                        // cancelled while the handler is still
+                        // waiting (with or without events): that is
+                        // an interrupted instruction, not a completed
+                        // step, so surface it as cancellation instead
+                        // of counting the step and recording a
+                        // resumable boundary past a handler that
+                        // never finished. Disposal above has already
+                        // cancelled the I/O waiters, so a handler
+                        // parked on input/output stops too.
+                        cancellationToken.ThrowIfCancellationRequested();
                         break;
                     }
             }

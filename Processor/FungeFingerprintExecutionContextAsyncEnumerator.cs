@@ -87,8 +87,6 @@ class FungeFingerprintExecutionContextAsyncEnumerator(
     /// <returns>A <see cref="ValueTask{TResult}"/> that will complete with a result of true if the enumerator was successfully advanced to the next element, or false if the enumerator has passed the end of the collection.</returns>
     public async ValueTask<bool> MoveNextAsync()
     {
-        if (cancellationToken.IsCancellationRequested)
-            state = State.Finished;
         switch (state)
         {
             default:
@@ -96,7 +94,8 @@ class FungeFingerprintExecutionContextAsyncEnumerator(
                 return false;
             case State.Initial:
                 // initial
-                var task = startedHandler ?? context.Definition.Handler(context);
+                var task = startedHandler
+                    ?? context.Definition.InvokeAsync(context, cancellationToken);
 
                 if (task.IsCompleted && !context.HasPendingEvents)
                 {
@@ -111,12 +110,11 @@ class FungeFingerprintExecutionContextAsyncEnumerator(
 
                 await Task.WhenAny(functionTask, request.Task, cancelTask);
 
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    state = State.Finished;
-                    return false;
-                }
-
+                // An event the handler already emitted is relayed
+                // even when cancellation landed first, so output
+                // produced before the token was cancelled is not
+                // dropped; cancellation is observed at the next
+                // advance, which does not release the handler.
                 if (request.Task.IsCompletedSuccessfully)
                 {
                     response = context.ResponseWaiterAt(i - 1);
@@ -128,18 +126,17 @@ class FungeFingerprintExecutionContextAsyncEnumerator(
                 state = State.Finished;
                 return false;
             case State.WaitingForEvent:
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    state = State.Finished;
+                    return false;
+                }
                 // waiting for next event
                 response.TrySetResult();
 
                 request = context.RequestWaiterAt(i++);
 
                 await Task.WhenAny(functionTask, request.Task, cancelTask);
-
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    state = State.Finished;
-                    return false;
-                }
 
                 if (request.Task.IsCompletedSuccessfully)
                 {

@@ -110,7 +110,7 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
 
     [FingerprintInstruction('U', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Print the top value as an unsigned decimal integer followed by a space.")]
-    static async ValueTask UnsignedPrint(int value, IFungeExecutionContext ctx)
+    static async ValueTask UnsignedPrint(int value, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -121,7 +121,7 @@ public sealed partial class IntegerMathFingerprint(string? name = null) : IFinge
             return;
         }
 
-        await output.WriteStringAsync($"{unchecked((uint)value).ToString(CultureInfo.InvariantCulture)} ");
+        await output.WriteStringAsync($"{unchecked((uint)value).ToString(CultureInfo.InvariantCulture)} ", cancellationToken);
     }
 
     [FingerprintInstruction('X', Description = "Maximum of the top n values. Reflects when n <= 0.")]

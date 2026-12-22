@@ -59,7 +59,7 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
 
     [FingerprintInstruction('S', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Write string (0gnirts); reflect if no IFungeOutputContext")]
-    static async ValueTask WriteString(string value, IFungeExecutionContext ctx)
+    static async ValueTask WriteString(string value, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -68,7 +68,7 @@ public sealed partial class OrthogonalFingerprint(string? name = null) : IFinger
             return;
         }
 
-        await output.WriteStringAsync(value);
+        await output.WriteStringAsync(value, cancellationToken);
     }
 
     [FingerprintInstruction('V', Effects = FingerprintEffects.IpControl | FingerprintEffects.MayReflect,

@@ -59,7 +59,7 @@ public sealed partial class SinglePrecisionFloatFingerprint(string? name = null)
 
     [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Pops x and prints it; reflects if no output context is available (single precision).")]
-    static async ValueTask Print(int x, IFungeExecutionContext ctx)
+    static async ValueTask Print(int x, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -70,7 +70,7 @@ public sealed partial class SinglePrecisionFloatFingerprint(string? name = null)
             return;
         }
 
-        await output.WriteStringAsync(F(x).ToString(CultureInfo.InvariantCulture));
+        await output.WriteStringAsync(F(x).ToString(CultureInfo.InvariantCulture), cancellationToken);
     }
 
     [FingerprintInstruction('Q', Description = "x → sqrt(x) — Square root")]

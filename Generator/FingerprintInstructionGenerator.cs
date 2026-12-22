@@ -252,6 +252,8 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         var takenNames = new HashSet<string>(
             type.TypeParameters.Select(static t => t.Name)) { type.Name };
         var ctx = Identifiers.Fresh("ctx", takenNames);
+        var ct = Identifiers.Fresh("ct", takenNames);
+        var hasCancellationToken = false;
         var __vector = Identifiers.Fresh("__vector", takenNames);
         var __stack = Identifiers.Fresh("__stack", takenNames);
         var __result = Identifiers.Fresh("__result", takenNames);
@@ -311,6 +313,20 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
                     break;
                 case "Esolang.Funge.IFungeExecutionContext":
                     arg = ctx;
+                    break;
+                case "System.Threading.CancellationToken":
+                    // Not an operand: the adapter passes the
+                    // execution token the host dispatched with.
+                    if (hasCancellationToken)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            DiagnosticDescriptors.FingerprintUnsupportedSignature,
+                            syntax.GetLocation(), method.Name,
+                            typeName + " (duplicate)"));
+                        return null;
+                    }
+                    hasCancellationToken = true;
+                    arg = ct;
                     break;
                 default:
                     context.ReportDiagnostic(Diagnostic.Create(
@@ -423,7 +439,7 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
             : ", " + SymbolDisplay.FormatLiteral(description, quote: true);
         return $$"""
                     ['{{letter}}'] = new global::Esolang.Funge.FingerprintInstructionDefinition(
-                        {{asyncModifier}}{{ctx}} => { {{bodyText}}{{returnStatement}} },
+                        {{asyncModifier}}({{ctx}}, {{ct}}) => { {{bodyText}}{{returnStatement}} },
                         new global::Esolang.Funge.FingerprintInstructionDescriptor(
                             new global::Esolang.Funge.FingerprintOperand[] { {{operandList}} },
                             (global::Esolang.Funge.FingerprintEffects)({{effects}}){{mayReflectSuffix}}{{descriptionArgument}})),

@@ -12,6 +12,8 @@ readonly struct KnownFungeTypes(Compilation compilation)
     public INamedTypeSymbol? IFungeStackContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeStackContext");
     public INamedTypeSymbol? IFungeInputContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeInputContext");
     public INamedTypeSymbol? IFungeOutputContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeOutputContext");
+    public INamedTypeSymbol? IFungeCancellableInputContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeCancellableInputContext");
+    public INamedTypeSymbol? IFungeCancellableOutputContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeCancellableOutputContext");
     public INamedTypeSymbol? IFungeVectorContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeVectorContext");
     public INamedTypeSymbol? IFungeSpaceContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeSpaceContext");
     public INamedTypeSymbol? IFungeStorageOffsetContext { get; } = compilation.GetBestTypeByMetadataName("Esolang.Funge.IFungeStorageOffsetContext");

@@ -21,6 +21,12 @@ namespace Esolang.Funge;
 /// <item><see cref="WholeStack"/> — the whole top-of-stack-stack.</item>
 /// <item><see cref="IFungeExecutionContext"/> — the execution context;
 /// not an operand, may appear in any position.</item>
+/// <item><see cref="CancellationToken"/> — the execution's cancellation
+/// token; not an operand, may appear in any position, at most once.
+/// A handler that waits without emitting I/O events should observe it
+/// (directly, or through the token-taking
+/// <see cref="FungeIoContextExtensions"/> I/O overloads) so the wait
+/// stops when the host cancels the execution.</item>
 /// </list>
 /// Recognized return types: <see langword="void"/> and
 /// <see cref="ValueTask"/> (no result), <see cref="int"/> (pushed),

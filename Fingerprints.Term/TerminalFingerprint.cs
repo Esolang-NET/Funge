@@ -27,24 +27,24 @@ public sealed partial class TerminalFingerprint(string? name = null) : IFingerpr
     }
 
     [FingerprintInstruction('C', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Clear screen (\\x1b[2J)")]
-    static async ValueTask ClearScreen(IFungeExecutionContext ctx)
+    static async ValueTask ClearScreen(IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (!TryGetOutput(ctx, out var output))
             return;
-        await output.WriteStringAsync("\x1b[2J");
+        await output.WriteStringAsync("\x1b[2J", cancellationToken);
     }
 
     [FingerprintInstruction('H', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Home cursor (\\x1b[H)")]
-    static async ValueTask Home(IFungeExecutionContext ctx)
+    static async ValueTask Home(IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (!TryGetOutput(ctx, out var output))
             return;
-        await output.WriteStringAsync("\x1b[H");
+        await output.WriteStringAsync("\x1b[H", cancellationToken);
     }
 
     [FingerprintInstruction('G', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Go to position (pop c, pop r → \\x1b[r+1;c+1H)")]
-    static async ValueTask GotoPosition(int c, int r, IFungeExecutionContext ctx)
+    static async ValueTask GotoPosition(int c, int r, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -55,12 +55,12 @@ public sealed partial class TerminalFingerprint(string? name = null) : IFingerpr
             ctx.Reflect();
             return;
         }
-        await output.WriteStringAsync($"\x1b[{r + 1};{c + 1}H");
+        await output.WriteStringAsync($"\x1b[{r + 1};{c + 1}H", cancellationToken);
     }
 
     [FingerprintInstruction('D', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Cursor down n rows (pop n; n>0 down, n<0 up)")]
-    static async ValueTask CursorDown(int n, IFungeExecutionContext ctx)
+    static async ValueTask CursorDown(int n, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -69,14 +69,14 @@ public sealed partial class TerminalFingerprint(string? name = null) : IFingerpr
             return;
         }
         if (n > 0)
-            await output.WriteStringAsync($"\x1b[{n}B");
+            await output.WriteStringAsync($"\x1b[{n}B", cancellationToken);
         else if (n < 0)
-            await output.WriteStringAsync($"\x1b[{-n}A");
+            await output.WriteStringAsync($"\x1b[{-n}A", cancellationToken);
     }
 
     [FingerprintInstruction('U', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Cursor up n rows (pop n; n>0 up, n<0 down)")]
-    static async ValueTask CursorUp(int n, IFungeExecutionContext ctx)
+    static async ValueTask CursorUp(int n, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -85,24 +85,24 @@ public sealed partial class TerminalFingerprint(string? name = null) : IFingerpr
             return;
         }
         if (n > 0)
-            await output.WriteStringAsync($"\x1b[{n}A");
+            await output.WriteStringAsync($"\x1b[{n}A", cancellationToken);
         else if (n < 0)
-            await output.WriteStringAsync($"\x1b[{-n}B");
+            await output.WriteStringAsync($"\x1b[{-n}B", cancellationToken);
     }
 
     [FingerprintInstruction('L', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Clear to end of line (\\x1b[K)")]
-    static async ValueTask ClearToEndOfLine(IFungeExecutionContext ctx)
+    static async ValueTask ClearToEndOfLine(IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (!TryGetOutput(ctx, out var output))
             return;
-        await output.WriteStringAsync("\x1b[K");
+        await output.WriteStringAsync("\x1b[K", cancellationToken);
     }
 
     [FingerprintInstruction('S', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Clear to end of screen (\\x1b[J)")]
-    static async ValueTask ClearToEndOfScreen(IFungeExecutionContext ctx)
+    static async ValueTask ClearToEndOfScreen(IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (!TryGetOutput(ctx, out var output))
             return;
-        await output.WriteStringAsync("\x1b[J");
+        await output.WriteStringAsync("\x1b[J", cancellationToken);
     }
 }

@@ -84,7 +84,7 @@ public sealed partial class DoublePrecisionFloatFingerprint(string? name = null)
 
     [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Pops x (two cells: upper first, then lower) and prints it; reflects if no output context is available (double precision).")]
-    static async ValueTask Print(int upper, int lower, IFungeExecutionContext ctx)
+    static async ValueTask Print(int upper, int lower, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -97,7 +97,7 @@ public sealed partial class DoublePrecisionFloatFingerprint(string? name = null)
             return;
         }
 
-        await output.WriteStringAsync(ToDouble(upper, lower).ToString(CultureInfo.InvariantCulture));
+        await output.WriteStringAsync(ToDouble(upper, lower).ToString(CultureInfo.InvariantCulture), cancellationToken);
     }
 
     [FingerprintInstruction('Q', Description = "x → sqrt(x) — Square root (double precision)")]

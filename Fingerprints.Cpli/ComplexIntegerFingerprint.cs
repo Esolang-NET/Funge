@@ -52,7 +52,7 @@ public sealed partial class ComplexIntegerFingerprint(string? name = null) : IFi
 
     [FingerprintInstruction('O', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Output: pop b(imag), pop a(real) → print \"a+bi\"; reflect if no IFungeOutputContext")]
-    static async ValueTask Output(int imag, int real, IFungeExecutionContext ctx)
+    static async ValueTask Output(int imag, int real, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -65,7 +65,7 @@ public sealed partial class ComplexIntegerFingerprint(string? name = null) : IFi
             return;
         }
 
-        await output.WriteStringAsync(string.Format(CultureInfo.InvariantCulture, "{0}+{1}i", real, imag));
+        await output.WriteStringAsync(string.Format(CultureInfo.InvariantCulture, "{0}+{1}i", real, imag), cancellationToken);
     }
 
     [FingerprintInstruction('S', Description = "Subtract: (a+bi)-(c+di) → push (a-c), (b-d)")]

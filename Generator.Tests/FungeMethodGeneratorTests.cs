@@ -3226,6 +3226,69 @@ public class FungeMethodGeneratorTests
 
     [Test]
     [Timeout(Constant.Timeout)]
+    public async Task FingerprintsProvider_Functional_DispatchPassesCancellationToken(CancellationToken CancellationToken)
+    {
+        // The generated runtime dispatches through the
+        // cancellation-aware shape: a hand-registered
+        // cancellation-aware definition receives the run token. It
+        // pushes 42 only when the token it received can be
+        // cancelled, so "42 42 " proves the token reached the
+        // handler (the token-less adapter would pass
+        // CancellationToken.None and push 0).
+        var source = """
+            using Esolang.Funge;
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace TestProject;
+            partial class TestClass
+            {
+                public static IEnumerable<IFingerprint> GetFingerprints()
+                    => new IFingerprint[] { new PestFingerprint() };
+
+                [GenerateFungeMethod(InlineSource = "\"TSEP\"4(AA..@", FingerprintsProvider = "GetFingerprints")]
+                public static partial string Run(System.Threading.CancellationToken cancellationToken);
+            }
+
+            sealed class PestFingerprint : IFingerprint
+            {
+                public int Handprint => FingerprintHandprint.Compute("PEST");
+                public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                    = new Dictionary<char, FingerprintInstructionDefinition>
+                    {
+                        ['A'] = new FingerprintInstructionDefinition((ctx, cancellationToken) =>
+                        {
+                            ctx.Push(cancellationToken.CanBeCanceled ? 42 : 0);
+                            return default;
+                        }),
+                    };
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(source, out var comp, out var diag, cancellationToken: CancellationToken);
+        try
+        {
+            AssertNoErrors(
+                [.. diag.Where(v => v.Severity != DiagnosticSeverity.Hidden)], comp);
+
+            var asm = await EmitAsync(comp, CancellationToken);
+            await Task.Factory.StartNew(async () =>
+            {
+                var t = asm.GetType("TestProject.TestClass")!;
+                var m = t.GetMethod("Run")!;
+                var result = (string?)m.Invoke(null, [CancellationToken]);
+                await Assert.That(result).IsEqualTo("42 42 ");
+            }, CancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+        }
+        catch (Exception e) when (e is AssertionException or TargetInvocationException)
+        {
+            LogDiagnostics(diag, comp, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
     public async Task FingerprintsProvider_Functional_VectorAndSpaceCapabilities_UseGeneratedRuntimeCapabilities(CancellationToken CancellationToken)
     {
         var source = """
