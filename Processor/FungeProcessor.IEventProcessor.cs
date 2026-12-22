@@ -131,35 +131,62 @@ public sealed partial class FungeProcessor : IEventProcessor
                     state.SuppressAdvance = false;
                     ip.SuppressAdvanceRequested = false;
                     var cancelled = false;
-                    // Manual enumeration: yield is not allowed inside a
+                    // StartInstruction runs synchronous instructions
+                    // to completion here and returns an enumerator
+                    // for the rest. Manual enumeration of that
+                    // enumerator: yield is not allowed inside a
                     // try/catch, and single-instruction loops surface
                     // cancellation as OperationCanceledException, which must
                     // be reported the same way as between-instruction
-                    // cancellation (normal End event).
-                    var enumerator = ExecuteInstructionAsync(ip, ips, node, state, emitStepEvents, cancellationToken: cancellationToken)
-                        .GetAsyncEnumerator(CancellationToken.None); // token already passed to ExecuteInstructionAsync
+                    // cancellation (normal End event). The same
+                    // applies to a synchronous instruction's loops,
+                    // so starting it is guarded the same way; its
+                    // step event, when emitted, is yielded here with
+                    // the boundary still recorded.
+                    InstructionStart start;
                     try
                     {
-                        while (true)
-                        {
-                            IOEvent ev;
-                            try
-                            {
-                                if (!await enumerator.MoveNextAsync())
-                                    break;
-                                ev = enumerator.Current;
-                            }
-                            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                            {
-                                cancelled = true;
-                                break;
-                            }
-                            yield return ev;
-                        }
+                        start = StartInstruction(
+                            ip, ips, node, state, emitStepEvents, null,
+                            cancellationToken);
                     }
-                    finally
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
-                        await enumerator.DisposeAsync();
+                        cancelled = true;
+                        start = default;
+                    }
+                    if (!cancelled && start.Enumerator is null)
+                    {
+                        if (start.StepEvent is { } stepEvent)
+                            yield return stepEvent;
+                        _atStepBoundary = false;
+                    }
+                    else if (!cancelled)
+                    {
+                        var enumerator = start.Enumerator!;
+                        try
+                        {
+                            while (true)
+                            {
+                                IOEvent ev;
+                                try
+                                {
+                                    if (!await enumerator.MoveNextAsync())
+                                        break;
+                                    ev = enumerator.Current;
+                                }
+                                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                                {
+                                    cancelled = true;
+                                    break;
+                                }
+                                yield return ev;
+                            }
+                        }
+                        finally
+                        {
+                            await enumerator.DisposeAsync();
+                        }
                     }
 
                     if (cancelled)
