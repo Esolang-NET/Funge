@@ -219,9 +219,16 @@ Parameter injection: each parameter declares one operand popped from the
 stack, in parameter order. Recognized parameter types are `int` (one
 cell), `VectorOperand` (one vector), `string` (one 0-terminated string,
 0gnirts), `CountedCells` (a count cell followed by that many cells),
-`WholeStack` (the whole top-of-stack-stack), and
+`WholeStack` (the whole top-of-stack-stack),
 `IFungeExecutionContext` (the execution context; not an operand, may
-appear in any position). Recognized return types are `void` and
+appear in any position), and `CancellationToken` (the execution's
+cancellation token; not an operand, may appear in any position, at
+most once — a duplicate is FG0015). A handler that waits without
+emitting I/O events should observe the token, directly or through
+the token-taking `FungeIoContextExtensions` I/O overloads, so the
+wait stops when the host cancels the execution; the generated
+adapter is registered in the cancellation-aware handler shape
+either way. Recognized return types are `void` and
 `ValueTask` (no result), `int` (pushed), `VectorOperand` (pushed as a
 vector), and `string` (pushed as a 0gnirts). Side effects that do not
 appear in the signature — input, output, file system, reflection, and so
@@ -237,7 +244,10 @@ or nested containing classes are reported as FG0013–FG0017, and a
 missing `Description` as the Info diagnostic FG0023 (see Diagnostics).
 
 The hand-written `FingerprintBuilder` registration remains available for
-dynamic or third-party registration; handlers added without a descriptor
+dynamic or third-party registration, including cancellation-aware
+handler overloads (`Func<IFungeExecutionContext, CancellationToken,
+ValueTask>` and the matching `Action` form, with or without a
+descriptor); handlers added without a descriptor
 get the conservative `FingerprintInstructionDescriptor.Unknown`. Of the
 built-in fingerprint instructions, 322/322 declare descriptors and
 319/322 use this parameter-injection form; the remaining three (FING)

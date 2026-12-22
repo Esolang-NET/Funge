@@ -59,15 +59,29 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         ImmutableArray<(IMethodSymbol Method, MethodDeclarationSyntax Syntax, AttributeData Attribute)> items,
         Compilation compilation)
     {
+        // A newer generator paired with an Abstractions version
+        // predating the cancellation-aware handler shape keeps
+        // generating the token-less adapter instead of breaking the
+        // consumer build; a method declaring a CancellationToken
+        // parameter against such an Abstractions is FG0015, since
+        // the token could not be forwarded.
+        var hasCancellableHandler = compilation
+            .GetTypeByMetadataName(
+                "Esolang.Funge.FingerprintInstructionDefinition")
+            ?.GetMembers("InvokeAsync")
+            .OfType<IMethodSymbol>()
+            .Any(static method => method.Parameters.Length == 2) ?? false;
         foreach (var group in items.GroupBy(static i => i.Method.ContainingType, SymbolEqualityComparer.Default))
-            EmitType(context, (INamedTypeSymbol)group.Key!, [.. group], compilation);
+            EmitType(context, (INamedTypeSymbol)group.Key!, [.. group], compilation,
+                hasCancellableHandler);
     }
 
     static void EmitType(
         SourceProductionContext context,
         INamedTypeSymbol type,
         List<(IMethodSymbol Method, MethodDeclarationSyntax Syntax, AttributeData Attribute)> items,
-        Compilation compilation)
+        Compilation compilation,
+        bool hasCancellableHandler)
     {
         var valid = true;
         if (type.ContainingType is not null)
@@ -114,7 +128,8 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
                 valid = false;
                 continue;
             }
-            var entry = BuildEntry(context, type, method, syntax, attribute, letter);
+            var entry = BuildEntry(context, type, method, syntax, attribute, letter,
+                hasCancellableHandler);
             if (entry is null)
                 valid = false;
             else
@@ -233,7 +248,8 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         IMethodSymbol method,
         MethodDeclarationSyntax syntax,
         AttributeData attribute,
-        char letter)
+        char letter,
+        bool hasCancellableHandler)
     {
         if (method.IsGenericMethod)
         {
@@ -252,6 +268,8 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         var takenNames = new HashSet<string>(
             type.TypeParameters.Select(static t => t.Name)) { type.Name };
         var ctx = Identifiers.Fresh("ctx", takenNames);
+        var ct = Identifiers.Fresh("ct", takenNames);
+        var hasCancellationToken = false;
         var __vector = Identifiers.Fresh("__vector", takenNames);
         var __stack = Identifiers.Fresh("__stack", takenNames);
         var __result = Identifiers.Fresh("__result", takenNames);
@@ -311,6 +329,29 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
                     break;
                 case "Esolang.Funge.IFungeExecutionContext":
                     arg = ctx;
+                    break;
+                case "System.Threading.CancellationToken":
+                    // Not an operand: the adapter passes the
+                    // execution token the host dispatched with.
+                    if (!hasCancellableHandler)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            DiagnosticDescriptors.FingerprintUnsupportedSignature,
+                            syntax.GetLocation(), method.Name,
+                            typeName
+                                + " (requires a newer Esolang.Funge.Abstractions)"));
+                        return null;
+                    }
+                    if (hasCancellationToken)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            DiagnosticDescriptors.FingerprintUnsupportedSignature,
+                            syntax.GetLocation(), method.Name,
+                            typeName + " (duplicate)"));
+                        return null;
+                    }
+                    hasCancellationToken = true;
+                    arg = ct;
                     break;
                 default:
                     context.ReportDiagnostic(Diagnostic.Create(
@@ -421,9 +462,12 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         var descriptionArgument = description is null
             ? ""
             : ", " + SymbolDisplay.FormatLiteral(description, quote: true);
+        var adapterParameters = hasCancellableHandler
+            ? $"({ctx}, {ct})"
+            : ctx;
         return $$"""
                     ['{{letter}}'] = new global::Esolang.Funge.FingerprintInstructionDefinition(
-                        {{asyncModifier}}{{ctx}} => { {{bodyText}}{{returnStatement}} },
+                        {{asyncModifier}}{{adapterParameters}} => { {{bodyText}}{{returnStatement}} },
                         new global::Esolang.Funge.FingerprintInstructionDescriptor(
                             new global::Esolang.Funge.FingerprintOperand[] { {{operandList}} },
                             (global::Esolang.Funge.FingerprintEffects)({{effects}}){{mayReflectSuffix}}{{descriptionArgument}})),

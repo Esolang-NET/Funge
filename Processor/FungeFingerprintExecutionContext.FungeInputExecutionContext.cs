@@ -4,7 +4,7 @@ namespace Esolang.Funge.Processor;
 abstract partial class FungeFingerprintExecutionContext
 {
     sealed class FungeInputExecutionContext(FingerprintInstructionDefinition function, InstructionPointer ip, IFungeSpaceContext spaceContext, IFungeRandomContext randomContext)
-        : FungeFingerprintExecutionContext(function, ip, spaceContext, randomContext), IFungeInputContext
+        : FungeFingerprintExecutionContext(function, ip, spaceContext, randomContext), IFungeCancellableInputContext
     {
         // Created on first use: instructions that never read input
         // should not pay for the helper object.
@@ -15,5 +15,11 @@ abstract partial class FungeFingerprintExecutionContext
         public Task<int> ReadIntAsync() => InputContext.ReadIntAsync();
 
         public Task<string?> ReadLineAsync() => InputContext.ReadLineAsync();
+        public Task<char> ReadCharAsync(CancellationToken cancellationToken)
+            => InputContext.ReadCharAsync(cancellationToken);
+        public Task<int> ReadIntAsync(CancellationToken cancellationToken)
+            => InputContext.ReadIntAsync(cancellationToken);
+        public Task<string?> ReadLineAsync(CancellationToken cancellationToken)
+            => InputContext.ReadLineAsync(cancellationToken);
     }
 }

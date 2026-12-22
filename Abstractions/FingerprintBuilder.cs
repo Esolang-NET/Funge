@@ -1,4 +1,5 @@
 using FingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.Tasks.ValueTask>;
+using CancellableFingerprintInstruction = System.Func<Esolang.Funge.IFungeExecutionContext, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>;
 
 namespace Esolang.Funge;
 
@@ -64,6 +65,46 @@ public sealed class FingerprintBuilder
     }
 
     /// <summary>
+    /// Adds or replaces a cancellation-aware instruction handler with
+    /// a declared descriptor for the given letter. The handler
+    /// receives the execution's <see cref="CancellationToken"/> when
+    /// the host dispatches it, so a wait that emits no I/O events can
+    /// still stop on cancellation.
+    /// </summary>
+    /// <param name="letter">An uppercase letter (<c>'A'</c>–<c>'Z'</c>).</param>
+    /// <param name="descriptor">Static metadata for the instruction.</param>
+    /// <param name="instruction">The handler delegate.</param>
+    /// <returns>This builder, for chaining.</returns>
+    public FingerprintBuilder Add(
+        char letter,
+        FingerprintInstructionDescriptor descriptor,
+        CancellableFingerprintInstruction instruction)
+        => Add(letter, new FingerprintInstructionDefinition(
+            instruction ?? throw new ArgumentNullException(nameof(instruction)),
+            descriptor ?? throw new ArgumentNullException(nameof(descriptor))));
+
+    /// <summary>
+    /// Adds or replaces a cancellation-aware instruction handler with
+    /// a declared descriptor for the given letter.
+    /// </summary>
+    /// <param name="letter">An uppercase letter (<c>'A'</c>–<c>'Z'</c>).</param>
+    /// <param name="descriptor">Static metadata for the instruction.</param>
+    /// <param name="instruction">The handler delegate.</param>
+    /// <returns>This builder, for chaining.</returns>
+    public FingerprintBuilder Add(
+        char letter,
+        FingerprintInstructionDescriptor descriptor,
+        Action<IFungeExecutionContext, CancellationToken> instruction)
+    {
+        if (instruction is null) throw new ArgumentNullException(nameof(instruction));
+        return Add(letter, descriptor, (ctx, cancellationToken) =>
+        {
+            instruction(ctx, cancellationToken);
+            return default;
+        });
+    }
+
+    /// <summary>
     /// Adds or replaces an instruction handler for the given letter.
     /// The descriptor is <see cref="FingerprintInstructionDescriptor.Unknown"/>.
     /// </summary>
@@ -71,7 +112,8 @@ public sealed class FingerprintBuilder
     /// <param name="instruction">The handler delegate.</param>
     /// <returns>This builder, for chaining.</returns>
     public FingerprintBuilder Add(char letter, FingerprintInstruction instruction)
-        => Add(letter, new FingerprintInstructionDefinition(instruction));
+        => Add(letter, new FingerprintInstructionDefinition(
+            instruction ?? throw new ArgumentNullException(nameof(instruction))));
 
     /// <summary>
     /// Adds or replaces an instruction handler for the given letter.
@@ -86,6 +128,39 @@ public sealed class FingerprintBuilder
         return Add(letter, ctx =>
         {
             instruction(ctx);
+            return default;
+        });
+    }
+
+    /// <summary>
+    /// Adds or replaces a cancellation-aware instruction handler for
+    /// the given letter. The descriptor is
+    /// <see cref="FingerprintInstructionDescriptor.Unknown"/>.
+    /// </summary>
+    /// <param name="letter">An uppercase letter (<c>'A'</c>–<c>'Z'</c>).</param>
+    /// <param name="instruction">The handler delegate.</param>
+    /// <returns>This builder, for chaining.</returns>
+    public FingerprintBuilder Add(
+        char letter, CancellableFingerprintInstruction instruction)
+        => Add(letter, new FingerprintInstructionDefinition(
+            instruction ?? throw new ArgumentNullException(nameof(instruction))));
+
+    /// <summary>
+    /// Adds or replaces a cancellation-aware instruction handler for
+    /// the given letter. The descriptor is
+    /// <see cref="FingerprintInstructionDescriptor.Unknown"/>.
+    /// </summary>
+    /// <param name="letter">An uppercase letter (<c>'A'</c>–<c>'Z'</c>).</param>
+    /// <param name="instruction">The handler delegate.</param>
+    /// <returns>This builder, for chaining.</returns>
+    public FingerprintBuilder Add(
+        char letter,
+        Action<IFungeExecutionContext, CancellationToken> instruction)
+    {
+        if (instruction is null) throw new ArgumentNullException(nameof(instruction));
+        return Add(letter, (ctx, cancellationToken) =>
+        {
+            instruction(ctx, cancellationToken);
             return default;
         });
     }

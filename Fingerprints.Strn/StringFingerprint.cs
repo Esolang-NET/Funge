@@ -53,7 +53,7 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
     }
 
     [FingerprintInstruction('D', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Output a 0gnirts value.")]
-    static async ValueTask Display(string value, IFungeExecutionContext ctx)
+    static async ValueTask Display(string value, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -61,7 +61,7 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
             return;
         }
 
-        await output.WriteStringAsync(value);
+        await output.WriteStringAsync(value, cancellationToken);
     }
 
     [FingerprintInstruction('F', Description = "Search for one 0gnirts inside another and push the matching suffix, or an empty 0gnirts.")]
@@ -120,7 +120,7 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
 
     [FingerprintInstruction('I', Effects = FingerprintEffects.InputLine | FingerprintEffects.MayReflect,
         Description = "Read one input line as a 0gnirts value.")]
-    static async ValueTask Input(IFungeExecutionContext ctx)
+    static async ValueTask Input(IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeInputContext input)
         {
@@ -128,7 +128,7 @@ public sealed partial class StringFingerprint(string? name = null) : IFingerprin
             return;
         }
 
-        var line = await input.ReadLineAsync();
+        var line = await input.ReadLineAsync(cancellationToken);
         if (line is null)
         {
             ctx.Reflect();

@@ -79,7 +79,7 @@ public sealed partial class LongIntegerFingerprint(string? name = null) : IFinge
 
     [FingerprintInstruction('P', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Print a long integer followed by a space.")]
-    static async ValueTask Print(int low, int high, IFungeExecutionContext ctx)
+    static async ValueTask Print(int low, int high, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -91,7 +91,7 @@ public sealed partial class LongIntegerFingerprint(string? name = null) : IFinge
             return;
         }
 
-        await output.WriteStringAsync($"{ToLong(low, high).ToString(CultureInfo.InvariantCulture)} ");
+        await output.WriteStringAsync($"{ToLong(low, high).ToString(CultureInfo.InvariantCulture)} ", cancellationToken);
     }
 
     [FingerprintInstruction('R', Description = "Arithmetic right shift. Negative counts shift left.")]
