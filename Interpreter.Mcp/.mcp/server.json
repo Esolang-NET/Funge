@@ -3,7 +3,7 @@
   "name": "io.github.Esolang-NET/funge-mcp",
   "title": "Funge-98 (Esolang-NET)",
   "description": "Run and debug Funge-98 from AI agents: funge_run, funge_step, funge_fingerprints.",
-  "version": "4.1.1",
+  "version": "4.1.2",
   "repository": {
     "url": "https://github.com/Esolang-NET/Funge",
     "source": "github"
@@ -13,7 +13,7 @@
       "registryType": "nuget",
       "registryBaseUrl": "https://api.nuget.org/v3/index.json",
       "identifier": "dotnet-funge-mcp",
-      "version": "4.1.1",
+      "version": "4.1.2",
       "runtimeHint": "dnx",
       "transport": {
         "type": "stdio"

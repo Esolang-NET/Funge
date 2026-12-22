@@ -6,6 +6,12 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.1.2] - 2026-12-22
+
+### Changed
+
+- Version set to `4.1.2`, aligned with the shared Abstractions 4.1.2 release. The `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies are updated to `4.1.2`, which escapes keyword names in binder expressions and fixes logger auto-detection accessibility.
+
 ### Added
 
 - `dotnet-funge-mcp`: `.mcpb` (MCP Bundle) distribution. The release workflow now packs one bundle per RID (`dotnet-funge-mcp-<tag>-<rid>.mcpb` for win-x64/linux-x64/osx-x64/osx-arm64) from the same standalone Native AOT executable extracted for the release assets — the executable is self-contained (the fingerprint `.pdb`/`.xml` files and `Esolang.Generator.Abstractions.dll` riding along in the RID packages are not read by the AOT binary, and the portable `any` package's DLLs belong to the non-AOT build), so each bundle ships `server/dotnet-funge-mcp[.exe]` alone with a `manifest.json` (manifest_version 0.3, binary server, per-RID `compatibility.platforms`, tools list, and `initialize`/`tools/list` static responses captured from the linux-x64 executable), a 512x512 icon, and the LICENSE. Bundles are built with the pinned, hash-verified `mcpb.cli` 0.3.5 before build-provenance attestation (the standalone executables and bundles are now attestation subjects too) and before NuGet staging, and the packed linux-x64 bundle is unpacked and smoke-tested against its static responses; the win-x64 executable is smoke-tested in the Native AOT CI Windows job. The MCP Registry submission (`publish-mcp.yml`) now injects the four bundles from the GitHub Release (asset URL + SHA-256, `registryType: "mcpb"`) into a generated `server.json` copy next to the NuGet package and fails clearly when the assets are missing; the repository `server.json` stays NuGet-only so hashes are never committed stale. On platforms without a bundle, `dnx dotnet-funge-mcp` remains the fallback and is named as such in the bundle manifest. No API or behavior change.
@@ -315,7 +321,8 @@ The format is based on Keep a Changelog.
 - `Esolang.Funge.Generator`: `FG0008` / `FG0009` severity changed from Warning to Info.
 - `Esolang.Funge.Generator`: runtime now throws when input/output instructions are executed without a declared input/output interface.
 
-[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v4.1.1...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Funge/compare/v4.1.2...HEAD
+[4.1.2]: https://github.com/Esolang-NET/Funge/compare/v4.1.1...v4.1.2
 [4.1.1]: https://github.com/Esolang-NET/Funge/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/Esolang-NET/Funge/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/Esolang-NET/Funge/compare/v4.0.0...v4.0.1
