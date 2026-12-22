@@ -243,6 +243,72 @@ built-in fingerprint instructions, 322/322 declare descriptors and
 319/322 use this parameter-injection form; the remaining three (FING)
 register through `FingerprintBuilder` with explicit descriptors.
 
+## Fingerprint autoload (`FungeAutoload`)
+
+A fingerprint class that is public, non-generic, and declares a public
+constant `NAME` (for example `public const string NAME = "MYFP";`, with
+`Handprint` computed from it) also gets a generated assembly-level
+`[assembly: FingerprintExport(typeof(MyFingerprint), "MYFP")]`
+declaration, marking the host-access built-ins (`DIRF`, `EVAR`, `FILE`,
+`SOCK`, `TURT`) with `RequiresHostAccess = true`. All 36 built-in
+fingerprint packages carry such a declaration (hand-written for `FING`,
+which declares its instructions through `FingerprintBuilder`, and for
+`NULL` in `Esolang.Funge.Abstractions`). A fingerprint without a `NAME`
+constant or without any `[FingerprintInstruction]` method declares the
+attribute by hand instead; a hand-written declaration suppresses the
+generated one for that type.
+
+A consuming project opts in to compile-time autoload with the
+`FungeAutoload` MSBuild property:
+
+```xml
+<PropertyGroup>
+  <FungeAutoload>true</FungeAutoload>
+  <!-- Optional: drop discovered names from both factories. -->
+  <FungeAutoloadExclude>FILE;SOCK</FungeAutoloadExclude>
+</PropertyGroup>
+```
+
+The generator then collects the `FingerprintExport` declarations from
+the referenced assemblies (and hand-written ones in the consuming
+assembly itself) — declaration-based discovery only, undeclared types
+are never scanned for — and generates
+`Esolang.Funge.Fingerprints.Autoload.AutoLoadFingerprintCollection` in
+the consuming assembly: an `IReadOnlyList<IFingerprint>` +
+`IDisposable` collection whose static `CreateAll()` /
+`CreateSandboxSafe()` factories construct fresh instances on every
+call (no shared instances, so fingerprint state cannot leak between
+executions), with `CreateSandboxSafe()` excluding declarations marked
+`RequiresHostAccess`. Dispose the collection after execution to
+release members holding host resources (such as `FILE` or `SOCK`).
+Use it directly as `FungeProcessorOptions.Fingerprints`, or from a
+`FingerprintsProvider`:
+
+```csharp
+using Esolang.Funge.Fingerprints.Autoload;
+
+public static IEnumerable<IFingerprint> GetFingerprints()
+    => AutoLoadFingerprintCollection.CreateSandboxSafe();
+```
+
+The discovered set is reported as the Info diagnostic FG0024, so what
+a transitive dependency brings in is visible instead of silent
+(raise its severity with `dotnet_diagnostic.FG0024.severity` to
+surface it in command-line build output); a
+duplicate handprint is the compile-time error FG0025, an unusable
+declaration (not an `IFingerprint`, abstract, generic, inaccessible,
+or no accessible all-optional-parameter constructor) is FG0026, and a
+`FungeAutoloadExclude` name that was not discovered is the warning
+FG0027. Exclusion is applied before validation and the duplicate
+check, so excluding a broken or duplicate declaration by name is a
+working remedy. Autoload constructs fingerprints under their default
+names only; renamed instances (for example `new FileFingerprint("FLE2")`)
+are registered manually alongside it. Referencing this generator
+without `FungeAutoload=true` generates no collection and registers
+nothing. A fingerprint assembly referenced only under a non-`global`
+extern alias is not supported: the generated factory names types
+through `global::`, so reference fingerprint packages normally.
+
 ## Diagnostics
 
 | ID | Severity | Description |
@@ -270,6 +336,10 @@ register through `FingerprintBuilder` with explicit descriptors.
 | [FG0021](Rules/FG0021.md) | Hidden | `args`/`envs` parameter declared but program never uses `y` |
 | [FG0022](Rules/FG0022.md) | Hidden | `FingerprintsProvider` specified but program never loads/unloads a fingerprint |
 | [FG0023](Rules/FG0023.md) | Info | `[FingerprintInstruction]` method declares no `Description`; hosts presenting the fingerprint have no explanation to show for that instruction |
+| [FG0024](Rules/FG0024.md) | Info | Fingerprints discovered by autoload (`FungeAutoload=true`); lists the registered names and the host-access exclusions of `CreateSandboxSafe()` |
+| [FG0025](Rules/FG0025.md) | Error | Duplicate fingerprint handprint in autoload |
+| [FG0026](Rules/FG0026.md) | Error | Invalid fingerprint export declaration (cannot be constructed by autoload) |
+| [FG0027](Rules/FG0027.md) | Warning | `FungeAutoloadExclude` names an undiscovered fingerprint |
 
 ## Funge-98 Compliance
 

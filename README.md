@@ -78,7 +78,7 @@ Details:
 
 ## Fingerprint Support
 
-Install all built-in fingerprints at once with the [`Esolang.Funge.Fingerprints`](./Fingerprints/README.md) meta-package, or reference individual packages below. To see which fingerprints a host can enable and what their instructions do, use `dotnet-funge fingerprints [NAME] [--json]` (all 37) or the MCP `funge_fingerprints` tool (the sandbox-safe 32); the explanations come from each instruction's descriptor `Description`, declared with `[FingerprintInstruction(Description = ...)]`.
+Install all built-in fingerprints at once with the [`Esolang.Funge.Fingerprints`](./Fingerprints/README.md) meta-package, or reference individual packages below. Every built-in fingerprint assembly also carries a `FingerprintExport` declaration, so a project referencing the individual packages can opt in to compile-time autoload (`<FungeAutoload>true</FungeAutoload>` with `Esolang.Funge.Generator`) and get a generated `AutoLoadFingerprintCollection.CreateAll()` / `CreateSandboxSafe()` over exactly the referenced fingerprints; see the [Generator README](./Generator/README.md#fingerprint-autoload-fungeautoload). To see which fingerprints a host can enable and what their instructions do, use `dotnet-funge fingerprints [NAME] [--json]` (all 37) or the MCP `funge_fingerprints` tool (the sandbox-safe 32); the explanations come from each instruction's descriptor `Description`, declared with `[FingerprintInstruction(Description = ...)]`.
 
 | Fingerprint | Handprint | Package | Status |
 |---|---|---|---|

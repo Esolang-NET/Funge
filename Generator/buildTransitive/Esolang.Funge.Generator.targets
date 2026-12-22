@@ -6,6 +6,17 @@
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="FungeLogicalPath" />
   </ItemGroup>
 
+  <!-- Fingerprint autoload is opt-in: FungeAutoload=true makes the
+       generator collect FingerprintExport declarations from the
+       referenced assemblies and emit AutoLoadFingerprintCollection;
+       FungeAutoloadExclude drops names (for example FILE;SOCK) from
+       the generated factories. Both must be visible to the compiler
+       as analyzer config options. -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="FungeAutoload" />
+    <CompilerVisibleProperty Include="FungeAutoloadExclude" />
+  </ItemGroup>
+
   <!-- Item preparation runs on every build (no Inputs/Outputs) so the
        AdditionalFiles items and their FungeLogicalPath metadata are
        always present for editorconfig generation and compilation,

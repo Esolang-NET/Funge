@@ -1,4 +1,14 @@
 
+using Esolang.Funge;
+
+// FING declares its instructions by hand (FingerprintBuilder)
+// instead of [FingerprintInstruction] methods, so the generator
+// never sees it and cannot embed the autoload catalog declaration
+// from the NAME constant; this one is written by hand, like NULL's.
+[assembly: FingerprintExport(
+    typeof(Esolang.Funge.Fingerprints.Fing.FingerprintSemanticsFingerprint),
+    Esolang.Funge.Fingerprints.Fing.FingerprintSemanticsFingerprint.NAME)]
+
 namespace Esolang.Funge.Fingerprints.Fing;
 
 /// <summary>
