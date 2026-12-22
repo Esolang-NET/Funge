@@ -426,7 +426,7 @@ public class StepCommandTests
 
         // BASE I reads a line: unterminated input waits unless closed.
         var (lineWaitingExitCode, lineWaitingStdout, lineWaitingStderr) = await Execute(Root(
-            source: "\"ESAB\"4(I,@@",
+            source: "\"ESAB\"4(2I,@@",
             input: "ab",
             fingerprints: [new Fingerprints.Base.BaseFingerprint()],
             fingerprintNames: ["BASE"]));
@@ -434,7 +434,7 @@ public class StepCommandTests
         await Assert.That(lineWaitingStderr).Contains("waiting for input: line");
 
         var (lineClosedExitCode, lineClosedStdout, lineClosedStderr) = await Execute(Root(
-            source: "\"ESAB\"4(I,@@",
+            source: "\"ESAB\"4(2I,@@",
             input: "ab",
             inputClosed: true,
             fingerprints: [new Fingerprints.Base.BaseFingerprint()],

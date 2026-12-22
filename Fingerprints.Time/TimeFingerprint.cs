@@ -14,14 +14,25 @@ public sealed partial class TimeFingerprint(string? name = null) : IFingerprint,
     /// <inheritdoc/>
     public int Handprint { get; } = FingerprintHandprint.Compute(name ?? NAME);
 
-    DateTime CurrentTime(IFungeExecutionContext ctx)
-        => GetUseGmt(ctx) ? DateTime.UtcNow : DateTime.Now;
+    // The GMT/local mode is per instruction pointer. Without an
+    // instruction-pointer context the getter cannot know which
+    // clock to read, so it reflects and pushes nothing, exactly
+    // like the G/L mode switches.
+    void PushField(IFungeExecutionContext ctx, Func<DateTime, int> field)
+    {
+        if (!TryGetInstructionPointerId(ctx, out var instructionPointerId))
+            return;
+
+        var useGmt = _useGmtByInstructionPointer.TryGetValue(instructionPointerId, out var flag)
+            && flag;
+        ctx.Push(field(useGmt ? DateTime.UtcNow : DateTime.Now));
+    }
 
     [FingerprintInstruction('D', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current day of month.")]
-    void GetDayOfMonth(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Day);
+    void GetDayOfMonth(IFungeExecutionContext ctx) => PushField(ctx, static now => now.Day);
 
     [FingerprintInstruction('F', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current day of year, zero-based.")]
-    void GetDayOfYear(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).DayOfYear - 1);
+    void GetDayOfYear(IFungeExecutionContext ctx) => PushField(ctx, static now => now.DayOfYear - 1);
 
     [FingerprintInstruction('G', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect, Description = "Switch subsequent reads to GMT/UTC.")]
     void UseGmt(IFungeExecutionContext ctx)
@@ -33,7 +44,7 @@ public sealed partial class TimeFingerprint(string? name = null) : IFingerprint,
     }
 
     [FingerprintInstruction('H', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current hour.")]
-    void GetHour(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Hour);
+    void GetHour(IFungeExecutionContext ctx) => PushField(ctx, static now => now.Hour);
 
     [FingerprintInstruction('L', Effects = FingerprintEffects.Mode | FingerprintEffects.MayReflect, Description = "Switch subsequent reads to local time.")]
     void UseLocalTime(IFungeExecutionContext ctx)
@@ -45,25 +56,20 @@ public sealed partial class TimeFingerprint(string? name = null) : IFingerprint,
     }
 
     [FingerprintInstruction('M', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current minute.")]
-    void GetMinute(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Minute);
+    void GetMinute(IFungeExecutionContext ctx) => PushField(ctx, static now => now.Minute);
 
     [FingerprintInstruction('O', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current month.")]
-    void GetMonth(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Month);
+    void GetMonth(IFungeExecutionContext ctx) => PushField(ctx, static now => now.Month);
 
     [FingerprintInstruction('S', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current second.")]
-    void GetSecond(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Second);
+    void GetSecond(IFungeExecutionContext ctx) => PushField(ctx, static now => now.Second);
 
     [FingerprintInstruction('W', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect,
         Description = "Push the current day of week (1 = Sunday).")]
-    void GetDayOfWeek(IFungeExecutionContext ctx) => ctx.Push((int)CurrentTime(ctx).DayOfWeek + 1);
+    void GetDayOfWeek(IFungeExecutionContext ctx) => PushField(ctx, static now => (int)now.DayOfWeek + 1);
 
     [FingerprintInstruction('Y', Effects = FingerprintEffects.Clock | FingerprintEffects.MayReflect, Description = "Push the current year.")]
-    void GetYear(IFungeExecutionContext ctx) => ctx.Push(CurrentTime(ctx).Year);
-
-    bool GetUseGmt(IFungeExecutionContext ctx)
-        => TryGetInstructionPointerId(ctx, out var instructionPointerId)
-            && _useGmtByInstructionPointer.TryGetValue(instructionPointerId, out var useGmt)
-            && useGmt;
+    void GetYear(IFungeExecutionContext ctx) => PushField(ctx, static now => now.Year);
 
     static bool TryGetInstructionPointerId(IFungeExecutionContext ctx, out int instructionPointerId)
     {
