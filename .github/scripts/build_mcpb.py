@@ -69,8 +69,16 @@ def asset_tag(tag):
 
 
 def version_of(tag):
-    version = tag[1:] if tag.startswith("v") else tag
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z-.+]+)?", version):
+    # Tags are v-prefixed (the release workflow triggers on v*), matching
+    # inject_mcpb_packages.py, which derives the tag as v<server.json
+    # version>. Build metadata (+) is rejected: GitHub sanitizes it in
+    # asset names, which would break the expected asset names/URLs.
+    if not tag.startswith("v"):
+        raise SystemExit(f"error: tag {tag!r} does not start with 'v'")
+    version = tag[1:]
+    if not re.fullmatch(
+        r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version
+    ):
         raise SystemExit(f"error: cannot derive a version from tag {tag!r}")
     return version
 
@@ -99,23 +107,41 @@ def decode_png(data):
     pos = 8
     width = height = bit_depth = color_type = interlace = None
     idat = bytearray()
-    while pos < len(data):
-        (length,) = struct.unpack(">I", data[pos : pos + 4])
-        chunk_type = data[pos + 4 : pos + 8]
-        chunk = data[pos + 8 : pos + 8 + length]
-        pos += 12 + length
-        if chunk_type == b"IHDR":
-            width, height, bit_depth, color_type, _, _, interlace = struct.unpack(
-                ">IIBBBBB", chunk
-            )
-        elif chunk_type == b"IDAT":
-            idat += chunk
-        elif chunk_type == b"IEND":
-            break
-    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color_type)
-    if channels is None or bit_depth != 8 or interlace != 0:
+    try:
+        while pos < len(data):
+            (length,) = struct.unpack(">I", data[pos : pos + 4])
+            chunk_type = data[pos + 4 : pos + 8]
+            chunk = data[pos + 8 : pos + 8 + length]
+            if len(chunk) != length:
+                return None
+            pos += 12 + length
+            if chunk_type == b"IHDR":
+                width, height, bit_depth, color_type, _, _, interlace = (
+                    struct.unpack(">IIBBBBB", chunk)
+                )
+            elif chunk_type == b"tRNS":
+                # Transparency this decoder would silently drop; let the
+                # caller bundle the original icon instead.
+                return None
+            elif chunk_type == b"IDAT":
+                idat += chunk
+            elif chunk_type == b"IEND":
+                break
+    except struct.error:
         return None
-    raw = zlib.decompress(bytes(idat))
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color_type)
+    if (
+        channels is None
+        or bit_depth != 8
+        or interlace != 0
+        or not width
+        or not height
+    ):
+        return None
+    try:
+        raw = zlib.decompress(bytes(idat))
+    except zlib.error:
+        return None
     stride = width * channels
     if len(raw) != height * (stride + 1):
         return None
@@ -204,13 +230,34 @@ def resized_icon(source_path, destination_path, size=ICON_SIZE):
             x0 = out_x * width // size
             x1 = max(x0 + 1, (out_x + 1) * width // size)
             count = (x1 - x0) * (y1 - y0)
+            # Alpha-premultiplied averaging for gray+alpha / RGBA, so
+            # transparent pixels do not fringe the visible edges with
+            # their (invisible) color values.
+            has_alpha = channels in (2, 4)
+            alpha_total = 0
+            if has_alpha:
+                for y in range(y0, y1):
+                    row = rows[y]
+                    for x in range(x0, x1):
+                        alpha_total += row[x * channels + channels - 1]
             for channel in range(channels):
                 total = 0
                 for y in range(y0, y1):
                     row = rows[y]
                     for x in range(x0, x1):
-                        total += row[x * channels + channel]
-                out_row[out_x * channels + channel] = (total + count // 2) // count
+                        value = row[x * channels + channel]
+                        if has_alpha and channel < channels - 1:
+                            value *= row[x * channels + channels - 1]
+                        total += value
+                if has_alpha and channel < channels - 1:
+                    averaged = (
+                        (total + alpha_total // 2) // alpha_total
+                        if alpha_total
+                        else 0
+                    )
+                else:
+                    averaged = (total + count // 2) // count
+                out_row[out_x * channels + channel] = averaged
         out_rows.append(out_row)
     with open(destination_path, "wb") as handle:
         handle.write(encode_png(size, size, channels, out_rows))
@@ -224,9 +271,12 @@ def build_manifest(rid, version, static_responses):
     platform, suffix = RIDS[rid]
     entry_point = f"server/dotnet-funge-mcp{suffix}"
     initialize = static_responses["initialize"]
+    listed_tools = static_responses["tools/list"].get("tools") or []
+    if not listed_tools:
+        raise SystemExit("error: tools/list returned no tools")
     tools = [
-        {"name": tool["name"], "description": tool["description"]}
-        for tool in static_responses["tools/list"]["tools"]
+        {"name": tool["name"], "description": tool.get("description", "")}
+        for tool in listed_tools
     ]
     instructions = initialize.get("instructions", "")
     long_description = (
@@ -280,18 +330,28 @@ def fix_executable_bit(bundle, entry_point):
     entry byte-identical.
     """
     rewritten = bundle + ".tmp"
+    found = False
     with zipfile.ZipFile(bundle) as source, zipfile.ZipFile(
         rewritten, "w", zipfile.ZIP_DEFLATED
     ) as destination:
+        destination.comment = source.comment
         for info in source.infolist():
             data = source.read(info.filename)
             new_info = zipfile.ZipInfo(info.filename, info.date_time)
             new_info.compress_type = info.compress_type
-            new_info.create_system = 3  # unix, so external_attr modes apply
+            new_info.create_system = info.create_system
             new_info.external_attr = info.external_attr
+            new_info.internal_attr = info.internal_attr
+            new_info.extra = info.extra
+            new_info.comment = info.comment
             if info.filename == entry_point:
+                found = True
+                new_info.create_system = 3  # unix, so external_attr modes apply
                 new_info.external_attr = 0o100755 << 16
             destination.writestr(new_info, data)
+    if not found:
+        os.remove(rewritten)
+        raise SystemExit(f"error: {bundle} has no entry point {entry_point!r}")
     os.replace(rewritten, bundle)
 
 
@@ -299,7 +359,7 @@ def run_mcpb(mcpb, arguments):
     env = dict(os.environ)
     # mcpb.cli targets net8.0; the publish job installs only .NET 10/11, so
     # allow rolling forward to the installed major version.
-    env.setdefault("DOTNET_ROLL_FORWARD", "LatestMajor")
+    env["DOTNET_ROLL_FORWARD"] = "LatestMajor"
     print("+", mcpb, *arguments)
     completed = subprocess.run([mcpb, *arguments], env=env)
     if completed.returncode != 0:
@@ -395,22 +455,30 @@ def main(argv=None):
             f"error: expected {len(RIDS)} .mcpb bundles, built {len(bundles)}"
         )
 
-    # The executable inside a unix bundle must keep its executable bit, or
-    # the host cannot launch it after unpacking.
+    # Every bundle must contain exactly the staged files, and the
+    # executable inside a unix bundle must keep its executable bit, or the
+    # host cannot launch it after unpacking.
     for rid, (_, suffix) in RIDS.items():
-        if suffix:
-            continue
         bundle = os.path.join(
             args.output_dir, f"dotnet-funge-mcp-{tag}-{rid}.mcpb"
         )
+        entry_point = f"server/dotnet-funge-mcp{suffix}"
         with zipfile.ZipFile(bundle) as archive:
-            info = archive.getinfo("server/dotnet-funge-mcp")
-            mode = info.external_attr >> 16
-            if not mode & 0o111:
+            names = set(archive.namelist())
+            expected = {"manifest.json", "icon.png", "LICENSE", entry_point}
+            if names != expected:
                 raise SystemExit(
-                    f"error: {bundle} stores server/dotnet-funge-mcp without "
-                    f"an executable bit (mode {mode:o})"
+                    f"error: {bundle} contains {sorted(names)}, "
+                    f"expected {sorted(expected)}"
                 )
+            if suffix == "":
+                info = archive.getinfo(entry_point)
+                mode = info.external_attr >> 16
+                if not mode & 0o111:
+                    raise SystemExit(
+                        f"error: {bundle} stores {entry_point} without "
+                        f"an executable bit (mode {mode:o})"
+                    )
 
     # Smoke-test the packed host-RID bundle exactly as a host would unpack
     # it, comparing live responses with the embedded static responses.

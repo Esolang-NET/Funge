@@ -212,10 +212,12 @@ jobs:
       # attestation and NuGet staging so a bundle failure blocks the whole
       # release instead of stranding staged packages without assets.
       - name: Extract standalone executables and build .mcpb bundles
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
-          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          tag="$RELEASE_TAG"
           shopt -s nullglob
           # Asset names cannot contain '/', and gh parses '#' in a file
           # argument as a display-label separator, so flatten both in the tag.
@@ -250,7 +252,7 @@ jobs:
           # (--source restricts resolution to that local directory).
           mkdir -p artifacts/mcpb-tools
           mcpb_pkg="artifacts/mcpb-tools/mcpb.cli.${MCPB_CLI_VERSION}.nupkg"
-          curl --fail -sSLo "$mcpb_pkg" \
+          curl --fail --retry 3 --max-time 300 -sSLo "$mcpb_pkg" \
             "https://api.nuget.org/v3-flatcontainer/mcpb.cli/${MCPB_CLI_VERSION}/mcpb.cli.${MCPB_CLI_VERSION}.nupkg"
           echo "${MCPB_CLI_SHA256}  ${mcpb_pkg}" | sha256sum --check -
           dotnet tool install --tool-path artifacts/mcpb-tools/tool mcpb.cli \

@@ -75,27 +75,58 @@ def probe(executable, *, smoke_call=False):
     # Interactive request/response, not one bulk write followed by EOF: the
     # stdio transport treats EOF as shutdown and may drop queued requests
     # before answering them, so each request waits for its response.
+    # encoding is explicit: MCP JSON-RPC is UTF-8, while text mode on
+    # Windows would otherwise use the active code page and corrupt or fail
+    # on non-ASCII tool descriptions.
     process = subprocess.Popen(
         [executable],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
     )
     lines = queue.Queue()
+    stderr_chunks = []
 
     def read_stdout():
-        for line in process.stdout:
-            lines.put(line)
-        lines.put(None)
+        try:
+            for line in process.stdout:
+                lines.put(line)
+        except Exception as error:  # surfaced to the main thread below
+            lines.put(error)
+        finally:
+            lines.put(None)
+
+    def read_stderr():
+        # Drain stderr continuously so a chatty server cannot deadlock on a
+        # full pipe buffer while requests are in flight.
+        try:
+            for chunk in process.stderr:
+                stderr_chunks.append(chunk)
+        except Exception:
+            pass
 
     threading.Thread(target=read_stdout, daemon=True).start()
+    stderr_thread = threading.Thread(target=read_stderr, daemon=True)
+    stderr_thread.start()
+
+    def stderr_text():
+        stderr_thread.join(timeout=5)
+        return "".join(stderr_chunks)
 
     results = {}
+    failure = None
     try:
         for request in requests:
-            process.stdin.write(json.dumps(request) + "\n")
-            process.stdin.flush()
+            try:
+                process.stdin.write(json.dumps(request) + "\n")
+                process.stdin.flush()
+            except (BrokenPipeError, OSError) as error:
+                raise SystemExit(
+                    f"error: could not write {request['method']} to "
+                    f"{executable}: {error}"
+                )
             if "id" not in request:
                 continue
             while True:
@@ -107,13 +138,22 @@ def probe(executable, *, smoke_call=False):
                         f"{request['id']} ({request['method']}) within "
                         f"{TIMEOUT_SECONDS}s"
                     )
+                if isinstance(line, Exception):
+                    raise SystemExit(
+                        f"error: reading stdout of {executable} failed: {line}"
+                    )
                 if line is None:
                     raise SystemExit(
                         f"error: {executable} closed stdout before answering "
-                        f"request id {request['id']} ({request['method']}); "
-                        f"stderr:\n{process.stderr.read()}"
+                        f"request id {request['id']} ({request['method']})"
                     )
-                message = json.loads(line)
+                try:
+                    message = json.loads(line)
+                except json.JSONDecodeError:
+                    raise SystemExit(
+                        f"error: {executable} wrote a non-JSON line to "
+                        f"stdout: {line.strip()!r}"
+                    )
                 if message.get("id") != request["id"]:
                     continue  # server notification; not a response
                 if "error" in message:
@@ -121,23 +161,40 @@ def probe(executable, *, smoke_call=False):
                         f"error: {request['method']} returned a JSON-RPC error: "
                         f"{json.dumps(message['error'])}"
                     )
+                if "result" not in message:
+                    raise SystemExit(
+                        f"error: {request['method']} response has no result: "
+                        f"{line.strip()!r}"
+                    )
                 results[request["id"]] = message["result"]
                 break
+    except BaseException as error:
+        failure = error
     finally:
-        if process.stdin and not process.stdin.closed:
-            process.stdin.close()
+        try:
+            if process.stdin and not process.stdin.closed:
+                process.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
         try:
             returncode = process.wait(timeout=TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
             process.kill()
-            raise SystemExit(
-                f"error: {executable} did not exit within {TIMEOUT_SECONDS}s "
-                "after stdin closed"
-            )
+            returncode = process.wait()
+            if failure is None:
+                failure = SystemExit(
+                    f"error: {executable} did not exit within "
+                    f"{TIMEOUT_SECONDS}s after stdin closed"
+                )
+    if failure is not None:
+        # Attach captured stderr without masking the original failure.
+        if isinstance(failure, SystemExit) and stderr_chunks:
+            raise SystemExit(f"{failure}\nstderr:\n{stderr_text()}")
+        raise failure
     if returncode != 0:
         raise SystemExit(
             f"error: {executable} exited with {returncode}\n"
-            f"stderr:\n{process.stderr.read()}"
+            f"stderr:\n{stderr_text()}"
         )
     return results
 
