@@ -6,56 +6,141 @@ namespace Esolang.Funge.Processor;
 /// Represents the execution context for a Funge program, providing access to the instruction pointer, stack, vector, space, storage offset, and random contexts.
 /// </summary>
 /// <param name="Function">The fingerprint instruction definition being executed (handler plus descriptor).</param>
-/// <param name="ExecutionContext">The core execution context (stack and reflection) for the current instruction pointer.</param>
-/// <param name="InstructionPointerContext">The instruction-pointer context (identity and lifecycle) for the current instruction pointer.</param>
-/// <param name="StackContext">The stack context exposing the current top-stack depth.</param>
-/// <param name="VectorContext">The vector context for popping and pushing three-cell vectors.</param>
+/// <param name="Ip">The instruction pointer whose contexts are exposed to the fingerprint instruction. Every capability except space and random is the instruction pointer itself, so the context carries it once instead of one interface reference per capability.</param>
 /// <param name="SpaceContext">The funge-space context for reading and writing cells.</param>
-/// <param name="StorageOffsetContext">The storage-offset context for the current instruction pointer.</param>
 /// <param name="RandomContext">The shared random-number context.</param>
-/// <param name="PositionContext">The position context for the current instruction pointer.</param>
-/// <param name="SemanticsContext">The semantics-stack context for loading, unloading, and moving fingerprint semantics.</param>
-/// <param name="ModeContext">The execution-mode context (hover/invert/queue/switch modes).</param>
 abstract partial class FungeFingerprintExecutionContext(
     FingerprintInstructionDefinition Function,
-    IFungeExecutionContext ExecutionContext,
-    IFungeInstructionPointerContext InstructionPointerContext,
-    IFungeStackContext StackContext,
-    IFungeVectorContext VectorContext,
+    InstructionPointer Ip,
     IFungeSpaceContext SpaceContext,
-    IFungeStorageOffsetContext StorageOffsetContext,
-    IFungeRandomContext RandomContext,
-    IFungePositionContext PositionContext,
-    IFungeSemanticsContext SemanticsContext,
-    IFungeModeContext ModeContext
+    IFungeRandomContext RandomContext
 )
 {
 
     public static FungeFingerprintExecutionContext Create(
         FingerprintInstructionDefinition function,
-        IFungeExecutionContext executionContext,
-        IFungeInstructionPointerContext instructionPointerContext,
-        IFungeStackContext stackContext,
-        IFungeVectorContext vectorContext,
+        InstructionPointer ip,
         IFungeSpaceContext spaceContext,
-        IFungeStorageOffsetContext storageOffsetContext,
         IFungeRandomContext randomContext,
-        IFungePositionContext positionContext,
-        IFungeSemanticsContext semanticsContext,
-        IFungeModeContext modeContext,
         bool disabledOutput = false, bool disabledInput = false
     )
         => (disabledOutput, disabledInput) switch
         {
-            (false, false) => new FungeIoExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext, modeContext),
-            (_, false) => new FungeInputExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext, modeContext),
-            (false, _) => new FungeOutputExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext, modeContext),
-            _ => new FungeCoreExecutionContext(function, executionContext, instructionPointerContext, stackContext, vectorContext, spaceContext, storageOffsetContext, randomContext, positionContext, semanticsContext, modeContext)
+            (false, false) => new FungeIoExecutionContext(function, ip, spaceContext, randomContext),
+            (_, false) => new FungeInputExecutionContext(function, ip, spaceContext, randomContext),
+            (false, _) => new FungeOutputExecutionContext(function, ip, spaceContext, randomContext),
+            _ => new FungeCoreExecutionContext(function, ip, spaceContext, randomContext)
         };
 
-    readonly List<TaskCompletionSource<IOEvent>> ioEventRequestWaiters = [new TaskCompletionSource<IOEvent>(TaskCreationOptions.RunContinuationsAsynchronously)];
-    readonly List<TaskCompletionSource> ioEventResponseWaiters = [];
+    // The I/O event plumbing is allocated lazily on the first emitted
+    // event (or when the enumerator has to wait for one): most
+    // fingerprint instructions emit nothing and complete
+    // synchronously, and they should not pay for waiter lists and a
+    // task completion source. The gate object is likewise created on
+    // first use; Emit may run on a handler continuation thread while
+    // the consumer thread inspects the waiters, so list creation and
+    // appends are serialized through it.
+    object? ioGate;
+    List<TaskCompletionSource<IOEvent>>? ioEventRequestWaiters;
+    List<TaskCompletionSource>? ioEventResponseWaiters;
+
+    internal FingerprintInstructionDefinition Definition => Function;
+
+    internal object IoGate
+    {
+        get
+        {
+            var gate = Volatile.Read(ref ioGate);
+            if (gate is not null)
+                return gate;
+            var created = new object();
+            return Interlocked.CompareExchange(ref ioGate, created, null) ?? created;
+        }
+    }
+
+    // Whether the handler has emitted events the consumer has not
+    // relayed yet. The first request waiter is the initial slot the
+    // first Emit completes, so more than one waiter means at least
+    // one event is pending.
+    internal bool HasPendingEvents
+    {
+        get
+        {
+            // No gate yet means Emit has not run: report no pending
+            // events without allocating the gate on the synchronous
+            // path this check exists for.
+            var gate = Volatile.Read(ref ioGate);
+            if (gate is null)
+                return false;
+            lock (gate)
+                return ioEventRequestWaiters is { Count: > 1 };
+        }
+    }
+
+    // Creates the waiter lists if needed and returns them. The
+    // enumerator calls this before waiting; Emit calls it before
+    // signalling.
+    internal (List<TaskCompletionSource<IOEvent>> RequestWaiters,
+        List<TaskCompletionSource> ResponseWaiters) EnsureWaiters()
+    {
+        lock (IoGate)
+        {
+            ioEventRequestWaiters ??=
+                [new TaskCompletionSource<IOEvent>(TaskCreationOptions.RunContinuationsAsynchronously)];
+            ioEventResponseWaiters ??= [];
+            return (ioEventRequestWaiters, ioEventResponseWaiters);
+        }
+    }
+
+    // The request/response waiter at an index, read under the gate
+    // so a concurrent Emit appending to the lists cannot race the
+    // enumerator's index access.
+    internal TaskCompletionSource<IOEvent> RequestWaiterAt(int index)
+    {
+        var (requestWaiters, _) = EnsureWaiters();
+        lock (IoGate)
+            return requestWaiters[index];
+    }
+
+    internal TaskCompletionSource ResponseWaiterAt(int index)
+    {
+        var (_, responseWaiters) = EnsureWaiters();
+        lock (IoGate)
+            return responseWaiters[index];
+    }
+
+    // Cancels any waiters, for enumerator disposal under cancellation.
+    internal void CancelWaiters(CancellationToken cancellationToken)
+    {
+        var gate = Volatile.Read(ref ioGate);
+        if (gate is null)
+            return;
+        TaskCompletionSource<IOEvent>[] requestWaiters;
+        TaskCompletionSource[] responseWaiters;
+        lock (gate)
+        {
+            requestWaiters = ioEventRequestWaiters is null
+                ? []
+                : [.. ioEventRequestWaiters];
+            responseWaiters = ioEventResponseWaiters is null
+                ? []
+                : [.. ioEventResponseWaiters];
+        }
+        foreach (var waiter in requestWaiters)
+            waiter.TrySetCanceled(cancellationToken);
+        foreach (var waiter in responseWaiters)
+            waiter.TrySetCanceled(cancellationToken);
+    }
 
     public FungeFingerprintExecutionContextAsyncEnumerator GetAsyncEnumerator(CancellationToken cancellationToken = default)
-         => new(Function, ioEventRequestWaiters, ioEventResponseWaiters, this, cancellationToken);
+         => new(this, null, cancellationToken);
+
+    // Adopts a handler the processor already started synchronously
+    // (the synchronous fast path in FungeProcessor.StartInstruction)
+    // when it did not complete without events, so its emitted events
+    // and completion are relayed exactly as if the enumerator had
+    // started it.
+    internal FungeFingerprintExecutionContextAsyncEnumerator GetAsyncEnumerator(
+        ValueTask startedHandler, CancellationToken cancellationToken = default)
+         => new(this, startedHandler, cancellationToken);
 }

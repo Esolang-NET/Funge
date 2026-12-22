@@ -4,9 +4,9 @@ abstract partial class FungeFingerprintExecutionContext : IFungeVectorContext
 {
 
     /// <inheritdoc/>
-    public (int X, int Y, int Z) PopVector() => VectorContext.PopVector();
+    public (int X, int Y, int Z) PopVector() => ((IFungeVectorContext)Ip).PopVector();
 
     /// <inheritdoc/>
-    public void PushVector(int x, int y, int z) => VectorContext.PushVector(x, y, z);
+    public void PushVector(int x, int y, int z) => ((IFungeVectorContext)Ip).PushVector(x, y, z);
 
 }

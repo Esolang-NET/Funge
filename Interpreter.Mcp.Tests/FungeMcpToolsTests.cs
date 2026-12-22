@@ -106,6 +106,10 @@ public class FungeMcpToolsTests
     [Test]
     public async Task RunAsync_InfiniteLoop_TimesOut()
     {
+        // Real timeout by design: the program never terminates, so
+        // the timer must fire and the outcome does not depend on
+        // execution speed; token issuance at the cancelled boundary
+        // is what is being verified.
         var result = await FungeMcpTools.RunAsync(">", timeoutMs: 300);
 
         await Assert.That(result.Status).IsEqualTo("timeout");

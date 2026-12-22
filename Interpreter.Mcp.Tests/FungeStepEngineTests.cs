@@ -300,10 +300,39 @@ public class FungeStepEngineTests
         await Assert.That(cappedUnavailable[0].Reason).Contains("in total");
     }
 
+    // A fingerprint whose only instruction exhausts the timeout
+    // budget from inside the handler and then emits output.
+    sealed class CancellingFingerprint(CancellationTokenSource timeout)
+        : IFingerprint
+    {
+        public int Handprint => FingerprintHandprint.Compute("CNCL");
+        public IReadOnlyDictionary<char, FingerprintInstructionDefinition>
+            Instructions { get; } =
+            new Dictionary<char, FingerprintInstructionDefinition>
+            {
+                ['A'] = new(async ctx =>
+                {
+                    await timeout.CancelAsync();
+                    if (ctx is IFungeOutputContext output)
+                        await output.WriteCharAsync('x');
+                }),
+            };
+    }
+
     [Test]
     public async Task Run_TimeoutWithOutput_ReportsTimeout()
     {
-        var result = await FungeMcpTools.RunAsync("1.v", timeoutMs: 50);
+        // The budget is exhausted inside the handler, before its
+        // output event is acted on, so the timeout outcome does not
+        // race a short timer against an output-producing loop (and
+        // its output limit).
+        using var timeout = new CancellationTokenSource();
+        var result = await FungeMcpTools.RunCore(
+            "\"LCNC\"4($$A@", string.Empty,
+            [new CancellingFingerprint(timeout)],
+            timeoutMs: 1234, maxOutputBytes: 1024, maxSteps: 1000,
+            cancellationToken: CancellationToken.None,
+            timeoutToken: timeout.Token);
         await Assert.That(result.Status).IsEqualTo("timeout");
     }
 

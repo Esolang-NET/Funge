@@ -231,12 +231,16 @@ public static class FungeInterpreterExtensions
     // runs using --state/--max-steps/--input/--fingerprint-state and
     // friends. Internal with explicit streams so tests do not race
     // on the global console.
+    // The timeout-token override lets tests pre-cancel the budget
+    // deterministically instead of racing a 1 ms timer against
+    // token decoding.
     internal static async Task<int> ExecuteAsync(
         CliExecution execution,
         TextReader stdin,
         TextWriter stdout,
         TextWriter stderr,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        CancellationToken? timeoutTokenOverride = null)
     {
         var suppliedFingerprints = execution.Fingerprints ?? [];
         var engineOwnsSupplied = false;
@@ -283,9 +287,11 @@ public static class FungeInterpreterExtensions
                 fingerprintState = parsed;
             }
 
-            using var timeoutSource = execution.TimeoutMs is { } timeoutMs
+            using var timeoutSource = timeoutTokenOverride is null
+                && execution.TimeoutMs is { } timeoutMs
                 ? new CancellationTokenSource(timeoutMs)
                 : null;
+            var timeoutToken = timeoutTokenOverride ?? timeoutSource?.Token;
 
             FungeStateTokenData? resume = null;
             var fingerprintNames = execution.FingerprintNames;
@@ -301,7 +307,7 @@ public static class FungeInterpreterExtensions
                     state, source, input, execution.FingerprintNames,
                     execution.InputClosed ? true : null,
                     Policy, validateSource: static source => source.Length == 0 ? "source must not be empty." : null,
-                    timeoutSource?.Token ?? CancellationToken.None, cancellationToken,
+                    timeoutToken ?? CancellationToken.None, cancellationToken,
                     execution.TimeoutMs);
                 if (resolved.TimedOut)
                 {
@@ -335,7 +341,7 @@ public static class FungeInterpreterExtensions
                 execution.TimeoutMs, execution.MaxOutputBytes,
                 IncludeStateSource: true, resume, fingerprintState,
                 [inputArgument], env, Policy, cancellationToken,
-                timeoutSource?.Token);
+                timeoutToken);
 
             if (execution.StepMode)
             {

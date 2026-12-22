@@ -267,6 +267,35 @@ jobs:
             ! -path "./.artifacts/*" \
             ! -path "./Generator.CoverageProbe/*" | sort)
 
+      # Symbol packages are configured in Directory.Build.props
+      # (IncludeSymbols + SymbolPackageFormat=snupkg), but nothing
+      # failed if they stopped being generated. Every package
+      # packed above, tool packages included, must have its
+      # .snupkg sibling.
+      - name: Assert symbol packages
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          nupkgs=(artifacts/*.nupkg)
+          if [ "${#nupkgs[@]}" -eq 0 ]; then
+            echo "::error::no .nupkg files in artifacts to check for symbol packages"
+            exit 1
+          fi
+          missing=0
+          for nupkg in "${nupkgs[@]}"; do
+            snupkg="${nupkg%.nupkg}.snupkg"
+            if [ ! -s "$snupkg" ]; then
+              echo "::error::missing symbol package: $snupkg"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+          echo "symbol packages present for all ${#nupkgs[@]} packages"
+
       - uses: actions/upload-artifact@v7
         if: ${{ matrix.os == 'ubuntu-latest' }}
         with:

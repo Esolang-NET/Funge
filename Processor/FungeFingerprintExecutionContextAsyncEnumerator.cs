@@ -3,17 +3,15 @@ using Esolang.Processor;
 namespace Esolang.Funge.Processor;
 
 /// <summary>
-/// Implements the async enumerator returned by <see cref="FungeFingerprintExecutionContext.GetAsyncEnumerator"/>.
+/// Implements the async enumerator returned by the fingerprint
+/// execution context's GetAsyncEnumerator methods.
 /// </summary>
-/// <param name="function">The fingerprint instruction definition to execute.</param>
-/// <param name="ioEventRequestWaiters">Waiters completed with each I/O event the handler emits, for the enumerating consumer.</param>
-/// <param name="ioEventResponseWaiters">Waiters completed when the consumer has answered an emitted I/O event.</param>
-/// <param name="context">The execution context the handler runs against.</param>
+/// <param name="context">The execution context the handler runs against; it owns the I/O event waiters, allocated lazily on the first emitted event.</param>
+/// <param name="startedHandler">A handler the processor already started synchronously, to adopt instead of invoking it here; null to invoke the handler on the first <see cref="MoveNextAsync"/>.</param>
 /// <param name="cancellationToken">Token that cancels the enumeration.</param>
-class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefinition function,
-    List<TaskCompletionSource<IOEvent>> ioEventRequestWaiters,
-    List<TaskCompletionSource> ioEventResponseWaiters,
+class FungeFingerprintExecutionContextAsyncEnumerator(
     FungeFingerprintExecutionContext context,
+    ValueTask? startedHandler,
     CancellationToken cancellationToken) : IDisposable
 {
     /// <summary>
@@ -98,9 +96,9 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
                 return false;
             case State.Initial:
                 // initial
-                var task = function.Handler(context);
+                var task = startedHandler ?? context.Definition.Handler(context);
 
-                if (task.IsCompleted && ioEventRequestWaiters.Count <= 1)
+                if (task.IsCompleted && !context.HasPendingEvents)
                 {
                     state = State.Finished;
                     return false;
@@ -109,10 +107,7 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
                 (cancelTask, cancellationTokenRegistration) = AsTaskWithRegistration(cancellationToken);
                 functionTask = task.AsTask();
 
-                lock (ioEventRequestWaiters)
-                {
-                    request = ioEventRequestWaiters[i++];
-                }
+                request = context.RequestWaiterAt(i++);
 
                 await Task.WhenAny(functionTask, request.Task, cancelTask);
 
@@ -124,7 +119,7 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
 
                 if (request.Task.IsCompletedSuccessfully)
                 {
-                    response = ioEventResponseWaiters[i - 1];
+                    response = context.ResponseWaiterAt(i - 1);
                     current = await request.Task;
                     state = State.WaitingForEvent;
                     return true;
@@ -136,10 +131,7 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
                 // waiting for next event
                 response.TrySetResult();
 
-                lock (ioEventRequestWaiters)
-                {
-                    request = ioEventRequestWaiters[i++];
-                }
+                request = context.RequestWaiterAt(i++);
 
                 await Task.WhenAny(functionTask, request.Task, cancelTask);
 
@@ -151,7 +143,7 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
 
                 if (request.Task.IsCompletedSuccessfully)
                 {
-                    response = ioEventResponseWaiters[i - 1];
+                    response = context.ResponseWaiterAt(i - 1);
                     current = await request.Task;
                     state = State.WaitingForEvent;
                     return true;
@@ -167,12 +159,7 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
         cancellationTokenRegistration?.Dispose();
         cancellationTokenRegistration = null;
         if (cancellationToken.IsCancellationRequested)
-        {
-            foreach (var waiter in ioEventRequestWaiters)
-                waiter.TrySetCanceled(cancellationToken);
-            foreach (var waiter in ioEventResponseWaiters)
-                waiter.TrySetCanceled(cancellationToken);
-        }
+            context.CancelWaiters(cancellationToken);
     }
 
     public ValueTask DisposeAsync()

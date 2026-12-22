@@ -185,15 +185,21 @@ public sealed partial class FungeProcessor
     // Execution is split by whether the instruction can yield events:
     // instructions that produce no I/O run synchronously in
     // TryExecuteCoreSynchronously, allocating no async iterator, and
-    // only I/O instructions, loaded fingerprint instructions, and k
-    // forms that may relay events go through the single async iterator
-    // ExecuteStepAsync. A fingerprint descriptor is never trusted to
-    // predict I/O (a handler may emit events its descriptor does not
-    // declare), so every loaded fingerprint instruction takes the
-    // async path; likewise a k operand is predicted only from its
-    // cell, which is fixed for every iteration, and only when no step
-    // events are emitted, because operand step events must reach the
-    // consumer between iterations. Both paths share the step-boundary
+    // only I/O instructions and k forms that may relay events go
+    // through the single async iterator ExecuteStepAsync. A
+    // fingerprint descriptor is never trusted to predict I/O (a
+    // handler may emit events its descriptor does not declare), so a
+    // loaded fingerprint instruction is instead started
+    // synchronously and only relayed through ExecuteStepAsync when
+    // the handler did not complete without events; a handler that
+    // completes synchronously with no events therefore allocates no
+    // async iterator either. Likewise a k operand is predicted only
+    // from its cell, which is fixed for every iteration, and only
+    // when no step events are emitted, because operand step events
+    // must reach the consumer between iterations; a fingerprint
+    // operand is attempted synchronously per iteration and the k
+    // falls back to the async relay from the first iteration that
+    // needs it. Both paths share the step-boundary
     // bookkeeping below, in the original order: waiting-token and
     // pre-wait cleanup and the _stepDepth decrement complete before
     // the step is counted complete, the boundary is recorded, and any
@@ -276,10 +282,13 @@ public sealed partial class FungeProcessor
             {
                 var plan = PrepareIterate(frame, cancellationToken);
                 if (plan.Count <= 0
-                    || !emitStepEvents && IsSynchronousOperand(plan.Operand, ip))
+                    || !emitStepEvents && IsSynchronousOperand(plan.Operand))
                 {
-                    ExecuteIterateSynchronously(frame, plan, cancellationToken);
+                    var iterateStart = ExecuteIterateSynchronously(
+                        frame, plan, cancellationToken);
                     frameOwned = false;
+                    if (iterateStart.Enumerator is not null)
+                        return iterateStart;
                     CleanupStepFrame(frame);
                     return new InstructionStart(null, CompleteStep(frame));
                 }
@@ -287,6 +296,15 @@ public sealed partial class FungeProcessor
                     .GetAsyncEnumerator(CancellationToken.None);
                 frameOwned = false;
                 return new InstructionStart(iterateEnumerator, null);
+            }
+            if (!ip.StringMode && cell is >= 'A' and <= 'Z'
+                && ip.Semantics.TryGetValue((char)cell, out var semStack)
+                && semStack.Count > 0)
+            {
+                var fingerprintStart = StartFingerprintInstruction(
+                    frame, semStack.Peek(), cancellationToken);
+                frameOwned = false;
+                return fingerprintStart;
             }
             if (!TryExecuteCoreSynchronously(frame, cancellationToken))
             {
@@ -307,19 +325,69 @@ public sealed partial class FungeProcessor
         }
     }
 
-    // Whether every iteration of a k operand cell runs synchronously.
-    // The operand cell is an override, fixed across iterations, and
-    // the only state that can change an operand's routing between
+    // Whether a k operand cell may be attempted synchronously. The
+    // operand cell is an override, fixed across iterations, and the
+    // only state that can change an operand's routing between
     // iterations is string mode (toggled only by a '"' operand, which
-    // is synchronous in both modes) and loaded semantics (an unloaded
-    // A-Z operand reflects and cannot load itself; a loaded one is
-    // excluded here). A nested k operand is excluded because its own
-    // operand is searched from the then-current position and delta.
-    static bool IsSynchronousOperand(int operand, InstructionPointer ip)
-        => operand is not ('.' or ',' or '&' or '~' or 'k')
-            && !(operand is >= 'A' and <= 'Z'
-                && ip.Semantics.TryGetValue((char)operand, out var semStack)
-                && semStack.Count > 0);
+    // is synchronous in both modes) and loaded semantics (an A-Z
+    // operand reflects while unloaded and cannot load itself; once
+    // loaded, each iteration is attempted synchronously and the k
+    // falls back to the async relay from the first iteration whose
+    // handler does not complete without events). Core I/O operands
+    // always yield events, and a nested k operand is excluded
+    // because its own operand is searched from the then-current
+    // position and delta.
+    static bool IsSynchronousOperand(int operand)
+        => operand is not ('.' or ',' or '&' or '~' or 'k');
+
+    // Starts a loaded fingerprint instruction. The handler is
+    // invoked here, at the point the caller would first advance an
+    // enumerator, under a fresh operation budget. A handler that
+    // completes synchronously without emitting events finishes the
+    // step synchronously, allocating no async iterator; its fault
+    // or cancellation is observed exactly as the relay enumerator
+    // observed it (a completed handler with no events ends the
+    // instruction, whatever its outcome), while a synchronous throw
+    // from the handler delegate itself propagates. Otherwise the
+    // started handler is handed to ExecuteStepAsync, which relays
+    // its events and ends the budget in its finally; as with every
+    // enumerator StartInstruction returns, the caller must advance
+    // it immediately so that finally runs.
+    InstructionStart StartFingerprintInstruction(
+        StepFrame frame,
+        FingerprintInstructionDefinition definition,
+        CancellationToken cancellationToken)
+    {
+        var ip = frame.Ip;
+        var context = (ip.ExecutionContextFactory ??= new(
+            ip, _space, _random,
+            !_options.EnableOutput, !_options.EnableInput,
+            _options.MaxSpaceCells, RecordSpaceChange))
+            .CreateContext(definition);
+        _operationBudget.Begin();
+        ValueTask handlerTask;
+        try
+        {
+            handlerTask = definition.Handler(context);
+        }
+        catch
+        {
+            _operationBudget.End();
+            throw;
+        }
+        if (handlerTask.IsCompleted && !context.HasPendingEvents)
+        {
+            _operationBudget.End();
+            CleanupStepFrame(frame);
+            return new InstructionStart(null, CompleteStep(frame));
+        }
+        var enumerator = ExecuteStepAsync(
+                frame, null, cancellationToken,
+                fingerprintContext: context,
+                fingerprintHandlerTask: handlerTask)
+            .GetAsyncEnumerator(CancellationToken.None);
+        return new InstructionStart(enumerator, null);
+    }
 
     // Starts a step: depth and boundary bookkeeping, the step-limit
     // check and waiting-for-input publication in BeginStep, and the
@@ -473,13 +541,20 @@ public sealed partial class FungeProcessor
         return new IteratePlan(n, instrPos, _space[instrPos]);
     }
 
-    // Runs a k whose operand iterations are all synchronous and emit
-    // no step events, so nothing needs to reach the consumer between
-    // iterations. Each operand is still a full step through
-    // StartInstruction. The operand's SuppressAdvance is discarded
-    // and its ExitCode/Quit propagate only on completion, matching
-    // the sub-state the async path used to allocate per iteration.
-    void ExecuteIterateSynchronously(
+    // Runs a k whose operand iterations emit no step events,
+    // attempting each iteration synchronously so nothing needs to
+    // reach the consumer between iterations. Each operand is still
+    // a full step through StartInstruction. The operand's
+    // SuppressAdvance is discarded and its ExitCode/Quit propagate
+    // only on completion, matching the sub-state the async path
+    // used to allocate per iteration. When an iteration needs the
+    // async relay (a fingerprint handler that did not complete
+    // without events), the remaining iterations continue through
+    // ExecuteStepAsync from that iteration, whose enumerator is
+    // returned; a null enumerator means the k completed
+    // synchronously and the caller cleans up and completes the
+    // frame.
+    InstructionStart ExecuteIterateSynchronously(
         StepFrame frame, IteratePlan plan, CancellationToken cancellationToken)
     {
         var ip = frame.Ip;
@@ -489,7 +564,7 @@ public sealed partial class FungeProcessor
             // n=0: skip the operand. IP moves to the position AFTER the operand.
             ip.Position = _space.Advance(plan.OperandPosition, ip.Delta);
             state.SuppressAdvance = true;
-            return;
+            return default;
         }
         // n>0: execute the discovered operand n times, but execute it AT k.
         // The operand is only searched for; its semantics apply at the current IP position.
@@ -506,40 +581,64 @@ public sealed partial class FungeProcessor
             var savedQuit = state.Quit;
             var savedSuppressAdvance = state.SuppressAdvance;
             state.SuppressAdvance = false;
+            InstructionStart start;
             try
             {
-                var start = StartInstruction(
+                start = StartInstruction(
                     ip, frame.Ips, frame.IpNode, state,
                     frame.EmitStepEvents, plan.Operand, cancellationToken);
-                Debug.Assert(start.Enumerator is null && start.StepEvent is null);
-                _atStepBoundary = false;
             }
             catch
             {
                 state.ExitCode = savedExitCode;
                 state.Quit = savedQuit;
+                state.SuppressAdvance = savedSuppressAdvance;
                 throw;
             }
-            finally
+            if (start.Enumerator is not null)
             {
+                // This iteration needs the async relay. Restore the
+                // enclosing state the async k branch saves and
+                // restores around the relay itself, then hand it
+                // the operand enumerator and the remaining count.
                 state.SuppressAdvance = savedSuppressAdvance;
+                var enumerator = ExecuteStepAsync(
+                        frame, plan, cancellationToken,
+                        iterateStartIndex: i,
+                        firstOperandEnumerator: start.Enumerator)
+                    .GetAsyncEnumerator(CancellationToken.None);
+                return new InstructionStart(enumerator, null);
             }
+            Debug.Assert(start.StepEvent is null);
+            _atStepBoundary = false;
+            state.SuppressAdvance = savedSuppressAdvance;
         }
+        return default;
     }
 
     // The async path: I/O instructions, loaded fingerprint
-    // instructions, and k forms that relay operand events. Every
-    // yielded event is tracked the same way the former outer relay
-    // tracked it: the pre-wait snapshot is resumable only while
-    // stopped at the instruction's first input event at the top
-    // level, because after any output or answered input, resuming
-    // from before the instruction would duplicate it. _stepDepth
-    // still counts this frame (and any operand frame relayed
-    // through k) at each yield, exactly as the nested iterators did.
+    // instructions whose handler did not complete without events,
+    // and k forms that relay operand events. A k that fell back
+    // from the synchronous attempt enters at iterateStartIndex with
+    // that iteration's operand enumerator already started; a
+    // fingerprint instruction enters with its context and started
+    // handler, and this iterator ends the operation budget the
+    // synchronous start began. Every yielded event is tracked the
+    // same way the former outer relay tracked it: the pre-wait
+    // snapshot is resumable only while stopped at the instruction's
+    // first input event at the top level, because after any output
+    // or answered input, resuming from before the instruction would
+    // duplicate it. _stepDepth still counts this frame (and any
+    // operand frame relayed through k) at each yield, exactly as
+    // the nested iterators did.
     async IAsyncEnumerable<IOEvent> ExecuteStepAsync(
         StepFrame frame,
         IteratePlan? iteratePlan,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken = default,
+        int iterateStartIndex = 0,
+        IAsyncEnumerator<IOEvent>? firstOperandEnumerator = null,
+        FungeFingerprintExecutionContext? fingerprintContext = null,
+        ValueTask fingerprintHandlerTask = default)
     {
         var ip = frame.Ip;
         var state = frame.State;
@@ -612,13 +711,23 @@ public sealed partial class FungeProcessor
                         // counts above zero here; zero and negative
                         // counts complete synchronously.
                         var plan = iteratePlan!.Value;
-                        for (var i = 0; i < plan.Count && !ip.IsStopped && !state.Quit; i++)
+                        for (var i = iterateStartIndex; i < plan.Count && !ip.IsStopped && !state.Quit; i++)
                         {
+                            // An operand enumerator handed over from
+                            // the synchronous attempt is already
+                            // started: relay it without a cancellation
+                            // check first, exactly as the iteration
+                            // that started it would have, so events
+                            // it already emitted are not dropped.
+                            var enumerator = i == iterateStartIndex
+                                ? firstOperandEnumerator
+                                : null;
                             // Each iteration is a full step; check every
                             // time so cancellation during an operand's
                             // I/O or step event stops the iteration
                             // instead of running up to 4095 more steps.
-                            cancellationToken.ThrowIfCancellationRequested();
+                            if (enumerator is null)
+                                cancellationToken.ThrowIfCancellationRequested();
                             var savedExitCode = state.ExitCode;
                             var savedQuit = state.Quit;
                             var savedSuppressAdvance = state.SuppressAdvance;
@@ -626,22 +735,28 @@ public sealed partial class FungeProcessor
                             var operandCompleted = false;
                             try
                             {
-                                var start = StartInstruction(
-                                    ip, frame.Ips, frame.IpNode, state,
-                                    frame.EmitStepEvents, plan.Operand,
-                                    cancellationToken);
-                                if (start.Enumerator is null)
+                                if (enumerator is null)
                                 {
-                                    if (start.StepEvent is { } stepEvent)
+                                    var start = StartInstruction(
+                                        ip, frame.Ips, frame.IpNode, state,
+                                        frame.EmitStepEvents, plan.Operand,
+                                        cancellationToken);
+                                    if (start.Enumerator is null)
                                     {
-                                        TrackEvent(stepEvent);
-                                        yield return stepEvent;
-                                        _atInputEvent = false;
+                                        if (start.StepEvent is { } stepEvent)
+                                        {
+                                            TrackEvent(stepEvent);
+                                            yield return stepEvent;
+                                            _atInputEvent = false;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        enumerator = start.Enumerator;
                                     }
                                 }
-                                else
+                                if (enumerator is not null)
                                 {
-                                    var enumerator = start.Enumerator;
                                     try
                                     {
                                         while (await enumerator.MoveNextAsync())
@@ -681,18 +796,19 @@ public sealed partial class FungeProcessor
                     }
 
                 default:
-                    // A loaded fingerprint instruction: routing sends
-                    // only I/O, k, and loaded A-Z here, and nothing
-                    // between routing and dispatch can unload it.
+                    // A loaded fingerprint instruction whose handler
+                    // was started synchronously and did not complete
+                    // without events: relay the started handler. The
+                    // operation budget begun at dispatch ends in the
+                    // finally below.
                     {
-                        var letter = (char)cell;
-                        var semStack = ip.Semantics[letter];
-                        var context = (ip.ExecutionContextFactory ??= new(ip, _space, _random, !_options.EnableOutput, !_options.EnableInput, _options.MaxSpaceCells, RecordSpaceChange)).CreateContext(semStack.Peek());
-                        _operationBudget.Begin();
+                        var enumerator = fingerprintContext!
+                            .GetAsyncEnumerator(fingerprintHandlerTask);
                         try
                         {
-                            await foreach (var ev in context)
+                            while (await enumerator.MoveNextAsync())
                             {
+                                var ev = enumerator.Current;
                                 TrackEvent(ev);
                                 yield return ev;
                                 _atInputEvent = false;
@@ -700,7 +816,7 @@ public sealed partial class FungeProcessor
                         }
                         finally
                         {
-                            _operationBudget.End();
+                            await enumerator.DisposeAsync();
                         }
                         break;
                     }
@@ -710,6 +826,8 @@ public sealed partial class FungeProcessor
         finally
         {
             CleanupStepFrame(frame);
+            if (fingerprintContext is not null)
+                _operationBudget.End();
         }
 
         if (completed)
@@ -1328,8 +1446,10 @@ public sealed partial class FungeProcessor
                 }
 
             default:
-                // A-Z with loaded semantics yields through the async
-                // path; unloaded A-Z reflects, and all other
+                // A-Z with loaded semantics is dispatched by
+                // StartInstruction before this core runs and never
+                // reaches here; the return below only guards that
+                // routing. Unloaded A-Z reflects, and all other
                 // characters are no-ops.
                 if (cell is >= 'A' and <= 'Z')
                 {

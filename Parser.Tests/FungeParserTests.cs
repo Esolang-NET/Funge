@@ -159,4 +159,37 @@ public class FungeSpaceTests
         var next = space.Advance(new FungeVector(0, 0, 1), FungeVector.Low);
         await Assert.That(next).IsEqualTo(new FungeVector(0, 0, 0));
     }
+
+    [Test]
+    public async Task ParseSpan_MatchesStringOverload()
+    {
+        // A sliced span (not a whole string) parses the same cells,
+        // including newline and form-feed layer handling.
+        char[] buffer = [.. "xxAB\nCD\fExx"];
+        var space = FungeParser.Parse(buffer.AsSpan(2, 7));
+        await Assert.That(space[new FungeVector(0, 0)]).IsEqualTo('A');
+        await Assert.That(space[new FungeVector(1, 0)]).IsEqualTo('B');
+        await Assert.That(space[new FungeVector(0, 1)]).IsEqualTo('C');
+        await Assert.That(space[new FungeVector(1, 1)]).IsEqualTo('D');
+        await Assert.That(space[new FungeVector(0, 0, 1)]).IsEqualTo('E');
+        await Assert.That(space.MaxZ).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ParseSpan_EmptyAndPreCancelled()
+    {
+        var space = FungeParser.Parse([]);
+        await Assert.That(space.HasBounds).IsFalse();
+
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        Assert.Throws<OperationCanceledException>(
+            () => FungeParser.Parse("AB".AsSpan(), cancellation.Token));
+    }
+
+    [Test]
+    public async Task ParseNull_ThrowsArgumentNull()
+        => await Assert.That(
+            () => FungeParser.Parse((string)null!))
+            .Throws<ArgumentNullException>();
 }
