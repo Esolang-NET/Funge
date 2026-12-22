@@ -542,24 +542,27 @@ public class FungeMcpStateTokenTests
     [Test]
     public async Task Step_Timeout_MidInstruction_NoTokenWithReason()
     {
-        // A single k instruction iterates its operand a million
-        // times inside the processor, so the timeout surfaces
-        // mid-instruction (inside nested k iteration), where no
-        // resumable state exists.
+        // A single string-mode whitespace step skips a hundred
+        // million sparse cells inside the processor, so the timeout
+        // surfaces mid-instruction, where no resumable state exists.
+        // (A k loop no longer works for this: synchronous operand
+        // execution can reach the stack-cell limit before a short
+        // timer fires, reporting runtime_error instead of timeout.)
         var ip = InitialExecutionState().InstructionPointers[0] with
         {
-            StackStack = [[1_000_000]],
+            Position = new FungeVector(2, 0, 0),
+            StringMode = true,
         };
         var resume = new FungeStateTokenData(
-            "k1@", null, [], 0, 0, false, FungeStateTokenGates.None,
+            "\"@", null, [], 0, 0, false, FungeStateTokenGates.None,
             InitialExecutionState() with
             {
                 InstructionPointers = [ip],
-                SpaceMax = new FungeVector(2, 0, 0),
+                SpaceMax = new FungeVector(100_000_000, 0, 0),
             });
         using var timeout = new CancellationTokenSource(5);
         var result = await FungeMcpTools.StepCore(
-            "k1@", string.Empty, [], requestedSteps: 10_000_000, inputClosed: false,
+            "\"@", string.Empty, [], requestedSteps: 10_000_000, inputClosed: false,
             timeoutMs: 5, maxOutputBytes: 1024,
             cancellationToken: CancellationToken.None,
             timeoutToken: timeout.Token, resume: resume);

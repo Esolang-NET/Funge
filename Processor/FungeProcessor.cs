@@ -181,14 +181,159 @@ public sealed partial class FungeProcessor
     // runs so the exceeding step produces no output; Steps counts
     // completed steps, so the step event carries the completion ordinal
     // and consecutive step events increase by one even for nested k.
-    async IAsyncEnumerable<IOEvent> ExecuteInstructionAsync(
+    //
+    // Execution is split by whether the instruction can yield events:
+    // instructions that produce no I/O run synchronously in
+    // TryExecuteCoreSynchronously, allocating no async iterator, and
+    // only I/O instructions, loaded fingerprint instructions, and k
+    // forms that may relay events go through the single async iterator
+    // ExecuteStepAsync. A fingerprint descriptor is never trusted to
+    // predict I/O (a handler may emit events its descriptor does not
+    // declare), so every loaded fingerprint instruction takes the
+    // async path; likewise a k operand is predicted only from its
+    // cell, which is fixed for every iteration, and only when no step
+    // events are emitted, because operand step events must reach the
+    // consumer between iterations. Both paths share the step-boundary
+    // bookkeeping below, in the original order: waiting-token and
+    // pre-wait cleanup and the _stepDepth decrement complete before
+    // the step is counted complete, the boundary is recorded, and any
+    // step event is yielded, so a consumer stopped at a step event or
+    // an input event observes the same state as before the split.
+
+    // Bookkeeping for one started step, handed from StartInstruction
+    // to whichever path executes it. The executing path owns cleanup
+    // (CleanupStepFrame) exactly once; a frame handed to the async
+    // iterator is cleaned up by that iterator, including on disposal.
+    readonly struct StepFrame(
         InstructionPointer ip,
         LinkedList<InstructionPointer> ips,
         LinkedListNode<InstructionPointer> ipNode,
         FungeState state,
         bool emitStepEvents,
-        int? overrideCell = null,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        int? overrideCell,
+        bool isTopLevel,
+        FungeStepInfo info,
+        object? waitingToken)
+    {
+        public InstructionPointer Ip { get; } = ip;
+        public LinkedList<InstructionPointer> Ips { get; } = ips;
+        public LinkedListNode<InstructionPointer> IpNode { get; } = ipNode;
+        public FungeState State { get; } = state;
+        public bool EmitStepEvents { get; } = emitStepEvents;
+        public int? OverrideCell { get; } = overrideCell;
+        public bool IsTopLevel { get; } = isTopLevel;
+        public FungeStepInfo Info { get; } = info;
+        public object? WaitingToken { get; } = waitingToken;
+    }
+
+    // A k instruction after its count has been popped and its operand
+    // located: preparation happens before routing because whether the
+    // operand may yield events decides the path, and popping/searching
+    // must keep their original position after BeginStep (step-limit
+    // and cancellation ordering, stack state on cancellation).
+    readonly struct IteratePlan(int count, FungeVector operandPosition, int operand)
+    {
+        public int Count { get; } = count;
+        public FungeVector OperandPosition { get; } = operandPosition;
+        public int Operand { get; } = operand;
+    }
+
+    // The result of starting one instruction: either it already ran
+    // synchronously to completion (Enumerator is null; StepEvent is
+    // the step event to yield, when step events are emitted) or it is
+    // running as an async iterator the caller relays event by event.
+    // The caller must advance that enumerator immediately: the step
+    // frame is already begun, and disposing an async iterator before
+    // its first MoveNextAsync would not run its cleanup finally.
+    readonly struct InstructionStart(
+        IAsyncEnumerator<IOEvent>? enumerator, IOEvent? stepEvent)
+    {
+        public IAsyncEnumerator<IOEvent>? Enumerator { get; } = enumerator;
+        public IOEvent? StepEvent { get; } = stepEvent;
+    }
+
+    // Begins one step and routes it to the synchronous or async path.
+    // Synchronous execution happens here, at the point the caller
+    // would first advance an enumerator, so no consumer-visible
+    // timing changes; the async path's frame is begun here too and
+    // the caller enumerates it immediately, with no yield in between.
+    InstructionStart StartInstruction(
+        InstructionPointer ip,
+        LinkedList<InstructionPointer> ips,
+        LinkedListNode<InstructionPointer> ipNode,
+        FungeState state,
+        bool emitStepEvents,
+        int? overrideCell,
+        CancellationToken cancellationToken)
+    {
+        var frame = BeginStepFrame(
+            ip, ips, ipNode, state, emitStepEvents, overrideCell);
+        var frameOwned = true;
+        try
+        {
+            var cell = overrideCell ?? _space[ip.Position];
+            if (!ip.StringMode && cell == 'k')
+            {
+                var plan = PrepareIterate(frame, cancellationToken);
+                if (plan.Count <= 0
+                    || !emitStepEvents && IsSynchronousOperand(plan.Operand, ip))
+                {
+                    ExecuteIterateSynchronously(frame, plan, cancellationToken);
+                    frameOwned = false;
+                    CleanupStepFrame(frame);
+                    return new InstructionStart(null, CompleteStep(frame));
+                }
+                var iterateEnumerator = ExecuteStepAsync(frame, plan, cancellationToken)
+                    .GetAsyncEnumerator(CancellationToken.None);
+                frameOwned = false;
+                return new InstructionStart(iterateEnumerator, null);
+            }
+            if (!TryExecuteCoreSynchronously(frame, cancellationToken))
+            {
+                var enumerator = ExecuteStepAsync(frame, null, cancellationToken)
+                    .GetAsyncEnumerator(CancellationToken.None);
+                frameOwned = false;
+                return new InstructionStart(enumerator, null);
+            }
+            frameOwned = false;
+            CleanupStepFrame(frame);
+            return new InstructionStart(null, CompleteStep(frame));
+        }
+        catch
+        {
+            if (frameOwned)
+                CleanupStepFrame(frame);
+            throw;
+        }
+    }
+
+    // Whether every iteration of a k operand cell runs synchronously.
+    // The operand cell is an override, fixed across iterations, and
+    // the only state that can change an operand's routing between
+    // iterations is string mode (toggled only by a '"' operand, which
+    // is synchronous in both modes) and loaded semantics (an unloaded
+    // A-Z operand reflects and cannot load itself; a loaded one is
+    // excluded here). A nested k operand is excluded because its own
+    // operand is searched from the then-current position and delta.
+    static bool IsSynchronousOperand(int operand, InstructionPointer ip)
+        => operand is not ('.' or ',' or '&' or '~' or 'k')
+            && !(operand is >= 'A' and <= 'Z'
+                && ip.Semantics.TryGetValue((char)operand, out var semStack)
+                && semStack.Count > 0);
+
+    // Starts a step: depth and boundary bookkeeping, the step-limit
+    // check and waiting-for-input publication in BeginStep, and the
+    // pre-wait snapshot for an instruction that may wait for input.
+    // On failure the depth is restored and no frame is handed out;
+    // a published waiting entry is left in place, as before, when
+    // the pre-wait snapshot itself throws.
+    StepFrame BeginStepFrame(
+        InstructionPointer ip,
+        LinkedList<InstructionPointer> ips,
+        LinkedListNode<InstructionPointer> ipNode,
+        FungeState state,
+        bool emitStepEvents,
+        int? overrideCell)
     {
         _stepDepth++;
         var isTopLevel = _stepDepth == 1;
@@ -198,10 +343,9 @@ public sealed partial class FungeProcessor
             _boundaryNextInstructionPointerId = ipNode.Next?.Value.Id;
         }
         _pausedInsideNestedStep = false;
-        var info = default(FungeStepInfo);
-        var completed = false;
         try
         {
+            FungeStepInfo info;
             object? waitingToken;
             try
             {
@@ -226,71 +370,353 @@ public sealed partial class FungeProcessor
             if (isTopLevel && info.MayWaitForInput
                 && _options.EnableExecutionStateCapture)
                 CapturePreWaitState(ip, ips);
+            return new StepFrame(
+                ip, ips, ipNode, state, emitStepEvents, overrideCell,
+                isTopLevel, info, waitingToken);
+        }
+        catch
+        {
+            _stepDepth--;
+            throw;
+        }
+    }
+
+    // Ends a started step that did not complete, or whose core has
+    // finished: clear the waiting entry if it is still this step's,
+    // drop the pre-wait snapshot at the top level, and leave the
+    // step depth. Runs before completion handling on success, and
+    // from the async iterator's finally on exception or disposal,
+    // so a disposed or cancelled step is never counted complete.
+    void CleanupStepFrame(StepFrame frame)
+    {
+        if (frame.WaitingToken is not null
+            && Context.WaitingToken == frame.WaitingToken)
+        {
+            Context.WaitingToken = null;
+            Context.WaitingForInput = [];
+        }
+        if (frame.IsTopLevel)
+        {
+            _inMayWaitStep = false;
+            _atInputEvent = false;
+            _preWaitState = null;
+            _preWaitUnavailableReason = null;
+        }
+        _stepDepth--;
+    }
+
+    // Counts a completed step and records its boundary, returning
+    // the step event to yield when step events are emitted. The
+    // caller yields it and then clears _atStepBoundary; recording
+    // the boundary before the yield lets a consumer stopped there
+    // capture the resumable state (see TryCaptureExecutionState).
+    // A nested (k operand) completion instead marks the pause as
+    // inside nested iteration, which capture declines.
+    IOEvent? CompleteStep(StepFrame frame)
+    {
+        Context.Steps++;
+        Context.LastStep = frame.Info;
+        if (frame.IsTopLevel)
+        {
+            _boundaryInstructionPointerId = frame.Ip.Id;
+            _boundarySuppressAdvance =
+                frame.State.SuppressAdvance
+                || frame.Ip.SuppressAdvanceRequested;
+            _boundaryQuit = frame.State.Quit;
+            _boundaryExitCode = frame.State.ExitCode;
+            _atStepBoundary = true;
+            _boundaryPending = true;
+        }
+        else
+        {
+            _atStepBoundary = false;
+            _pausedInsideNestedStep = true;
+        }
+        return frame.EmitStepEvents ? Step(Context.Steps) : null;
+    }
+
+    // Pops the k count and locates the operand, skipping spaces and
+    // semicolon-delimited sections just as normal execution would.
+    IteratePlan PrepareIterate(StepFrame frame, CancellationToken cancellationToken)
+    {
+        var ip = frame.Ip;
+        var n = ip.StackStack.Pop();
+        if (n > 0)
+            CheckInstructionCount(n);
+
+        var instrPos = _space.Advance(ip.Position, ip.Delta);
+        var searchCounter = 0;
+        while (true)
+        {
+            CheckCancellationPeriodic(ref searchCounter, cancellationToken);
+            var c = _space[instrPos];
+            if (c is ' ' or '\t' or '\f' or '\v')
+            {
+                instrPos = _space.Advance(instrPos, ip.Delta);
+            }
+            else if (c == ';')
+            {
+                // skip the semicolon section entirely (same as the ';' instruction)
+                instrPos = _space.Advance(instrPos, ip.Delta);
+                while (_space[instrPos] != ';')
+                {
+                    CheckCancellationPeriodic(ref searchCounter, cancellationToken);
+                    instrPos = _space.Advance(instrPos, ip.Delta);
+                }
+                instrPos = _space.Advance(instrPos, ip.Delta);
+            }
+            else
+            {
+                break;
+            }
+        }
+        return new IteratePlan(n, instrPos, _space[instrPos]);
+    }
+
+    // Runs a k whose operand iterations are all synchronous and emit
+    // no step events, so nothing needs to reach the consumer between
+    // iterations. Each operand is still a full step through
+    // StartInstruction. The operand's SuppressAdvance is discarded
+    // and its ExitCode/Quit propagate only on completion, matching
+    // the sub-state the async path used to allocate per iteration.
+    void ExecuteIterateSynchronously(
+        StepFrame frame, IteratePlan plan, CancellationToken cancellationToken)
+    {
+        var ip = frame.Ip;
+        var state = frame.State;
+        if (plan.Count == 0)
+        {
+            // n=0: skip the operand. IP moves to the position AFTER the operand.
+            ip.Position = _space.Advance(plan.OperandPosition, ip.Delta);
+            state.SuppressAdvance = true;
+            return;
+        }
+        // n>0: execute the discovered operand n times, but execute it AT k.
+        // The operand is only searched for; its semantics apply at the current IP position.
+        // After k finishes, normal advancement continues from the IP's current position,
+        // so position-changing operands such as [ and # behave "from k".
+        // A negative count runs no iterations and leaves the position.
+        for (var i = 0; i < plan.Count && !ip.IsStopped && !state.Quit; i++)
+        {
+            // Each iteration is a full step; check every time so
+            // cancellation stops the iteration instead of running
+            // up to 4095 more steps.
+            cancellationToken.ThrowIfCancellationRequested();
+            var savedExitCode = state.ExitCode;
+            var savedQuit = state.Quit;
+            var savedSuppressAdvance = state.SuppressAdvance;
+            state.SuppressAdvance = false;
             try
             {
-                var sawIoEvent = false;
-                await foreach (var ev in ExecuteInstructionCoreAsync(
-                    ip, ips, ipNode, state, emitStepEvents, overrideCell, cancellationToken).ConfigureAwait(false))
-                {
-                    // The pre-wait snapshot is resumable only while
-                    // stopped at the instruction's first input event:
-                    // after any output or answered input, resuming
-                    // from before the instruction would duplicate it.
-                    _atInputEvent = _stepDepth == 1 && !sawIoEvent
-                        && ev is IOEvent.InputCharEvent
-                            or IOEvent.InputIntEvent
-                            or IOEvent.InputLineEvent;
-                    sawIoEvent = true;
-                    yield return ev;
-                    _atInputEvent = false;
-                }
-                completed = true;
+                var start = StartInstruction(
+                    ip, frame.Ips, frame.IpNode, state,
+                    frame.EmitStepEvents, plan.Operand, cancellationToken);
+                Debug.Assert(start.Enumerator is null && start.StepEvent is null);
+                _atStepBoundary = false;
+            }
+            catch
+            {
+                state.ExitCode = savedExitCode;
+                state.Quit = savedQuit;
+                throw;
             }
             finally
             {
-                if (waitingToken is not null && Context.WaitingToken == waitingToken)
-                {
-                    Context.WaitingToken = null;
-                    Context.WaitingForInput = [];
-                }
-                if (isTopLevel)
-                {
-                    _inMayWaitStep = false;
-                    _atInputEvent = false;
-                    _preWaitState = null;
-                    _preWaitUnavailableReason = null;
-                }
+                state.SuppressAdvance = savedSuppressAdvance;
             }
+        }
+    }
+
+    // The async path: I/O instructions, loaded fingerprint
+    // instructions, and k forms that relay operand events. Every
+    // yielded event is tracked the same way the former outer relay
+    // tracked it: the pre-wait snapshot is resumable only while
+    // stopped at the instruction's first input event at the top
+    // level, because after any output or answered input, resuming
+    // from before the instruction would duplicate it. _stepDepth
+    // still counts this frame (and any operand frame relayed
+    // through k) at each yield, exactly as the nested iterators did.
+    async IAsyncEnumerable<IOEvent> ExecuteStepAsync(
+        StepFrame frame,
+        IteratePlan? iteratePlan,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var ip = frame.Ip;
+        var state = frame.State;
+        var sawIoEvent = false;
+        var completed = false;
+
+        void TrackEvent(IOEvent ev)
+        {
+            _atInputEvent = _stepDepth == 1 && !sawIoEvent
+                && ev is IOEvent.InputCharEvent
+                    or IOEvent.InputIntEvent
+                    or IOEvent.InputLineEvent;
+            sawIoEvent = true;
+        }
+
+        try
+        {
+            var cell = frame.OverrideCell ?? _space[ip.Position];
+            switch (cell)
+            {
+                case '.': // Output Integer
+                    {
+                        IOEvent ev = OutputInt(ip.StackStack.Pop());
+                        TrackEvent(ev);
+                        yield return ev;
+                        _atInputEvent = false;
+                        ev = OutputChar(' ');
+                        TrackEvent(ev);
+                        yield return ev;
+                        _atInputEvent = false;
+                        break;
+                    }
+
+                case ',': // Output Character
+                    {
+                        var ev = OutputChar((char)ip.StackStack.Pop());
+                        TrackEvent(ev);
+                        yield return ev;
+                        _atInputEvent = false;
+                        break;
+                    }
+
+                case '&': // Input Integer
+                    {
+                        int? input = null;
+                        var ev = InputInt(value => input = value);
+                        TrackEvent(ev);
+                        yield return ev;
+                        _atInputEvent = false;
+                        if (input.HasValue) ip.StackStack.Push(input.Value);
+                        else ip.Delta = ip.Delta.Reflect();
+                        break;
+                    }
+
+                case '~': // Input Character
+                    {
+                        char? input = null;
+                        var ev = InputChar(value => input = value);
+                        TrackEvent(ev);
+                        yield return ev;
+                        _atInputEvent = false;
+                        if (input.HasValue) ip.StackStack.Push(input.Value);
+                        else ip.Delta = ip.Delta.Reflect();
+                        break;
+                    }
+
+                case 'k': // Iterate: execute next instruction n times
+                    {
+                        // Routing prepared the plan and sent only
+                        // counts above zero here; zero and negative
+                        // counts complete synchronously.
+                        var plan = iteratePlan!.Value;
+                        for (var i = 0; i < plan.Count && !ip.IsStopped && !state.Quit; i++)
+                        {
+                            // Each iteration is a full step; check every
+                            // time so cancellation during an operand's
+                            // I/O or step event stops the iteration
+                            // instead of running up to 4095 more steps.
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var savedExitCode = state.ExitCode;
+                            var savedQuit = state.Quit;
+                            var savedSuppressAdvance = state.SuppressAdvance;
+                            state.SuppressAdvance = false;
+                            var operandCompleted = false;
+                            try
+                            {
+                                var start = StartInstruction(
+                                    ip, frame.Ips, frame.IpNode, state,
+                                    frame.EmitStepEvents, plan.Operand,
+                                    cancellationToken);
+                                if (start.Enumerator is null)
+                                {
+                                    if (start.StepEvent is { } stepEvent)
+                                    {
+                                        TrackEvent(stepEvent);
+                                        yield return stepEvent;
+                                        _atInputEvent = false;
+                                    }
+                                }
+                                else
+                                {
+                                    var enumerator = start.Enumerator;
+                                    try
+                                    {
+                                        while (await enumerator.MoveNextAsync())
+                                        {
+                                            var ev = enumerator.Current;
+                                            TrackEvent(ev);
+                                            yield return ev;
+                                            _atInputEvent = false;
+                                        }
+                                    }
+                                    finally
+                                    {
+                                        await enumerator.DisposeAsync();
+                                    }
+                                }
+                                _atStepBoundary = false;
+                                operandCompleted = true;
+                            }
+                            finally
+                            {
+                                // The operand's SuppressAdvance is
+                                // discarded; its ExitCode/Quit
+                                // propagate only on completion, as
+                                // with the former per-iteration
+                                // sub-state. Disposal at a relayed
+                                // event therefore leaves the
+                                // enclosing state untouched.
+                                state.SuppressAdvance = savedSuppressAdvance;
+                                if (!operandCompleted)
+                                {
+                                    state.ExitCode = savedExitCode;
+                                    state.Quit = savedQuit;
+                                }
+                            }
+                        }
+                        break;
+                    }
+
+                default:
+                    // A loaded fingerprint instruction: routing sends
+                    // only I/O, k, and loaded A-Z here, and nothing
+                    // between routing and dispatch can unload it.
+                    {
+                        var letter = (char)cell;
+                        var semStack = ip.Semantics[letter];
+                        var context = (ip.ExecutionContextFactory ??= new(ip, _space, _random, !_options.EnableOutput, !_options.EnableInput, _options.MaxSpaceCells, RecordSpaceChange)).CreateContext(semStack.Peek());
+                        _operationBudget.Begin();
+                        try
+                        {
+                            await foreach (var ev in context)
+                            {
+                                TrackEvent(ev);
+                                yield return ev;
+                                _atInputEvent = false;
+                            }
+                        }
+                        finally
+                        {
+                            _operationBudget.End();
+                        }
+                        break;
+                    }
+            }
+            completed = true;
         }
         finally
         {
-            _stepDepth--;
+            CleanupStepFrame(frame);
         }
 
         if (completed)
         {
-            Context.Steps++;
-            Context.LastStep = info;
-            if (isTopLevel)
-            {
-                // Record the boundary before yielding the step event:
-                // a consumer stopped there can capture the resumable
-                // state (see TryCaptureExecutionState).
-                _boundaryInstructionPointerId = ip.Id;
-                _boundarySuppressAdvance =
-                    state.SuppressAdvance || ip.SuppressAdvanceRequested;
-                _boundaryQuit = state.Quit;
-                _boundaryExitCode = state.ExitCode;
-                _atStepBoundary = true;
-                _boundaryPending = true;
-            }
-            else
-            {
-                _atStepBoundary = false;
-                _pausedInsideNestedStep = true;
-            }
-            if (emitStepEvents)
-                yield return Step(Context.Steps);
+            var stepEvent = CompleteStep(frame);
+            if (stepEvent is not null)
+                yield return stepEvent;
             _atStepBoundary = false;
         }
     }
@@ -336,15 +762,20 @@ public sealed partial class FungeProcessor
         return info;
     }
 
-    async IAsyncEnumerable<IOEvent> ExecuteInstructionCoreAsync(
-        InstructionPointer ip,
-        LinkedList<InstructionPointer> ips,
-        LinkedListNode<InstructionPointer> ipNode,
-        FungeState state,
-        bool emitStepEvents,
-        int? overrideCell = null,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    // The synchronous core: every instruction that cannot yield an
+    // event. Returns false, before mutating anything, for the
+    // instructions that can (core I/O, k, and loaded fingerprint
+    // instructions), which StartInstruction then runs through
+    // ExecuteStepAsync with the same begun frame. String-mode cells
+    // are always synchronous, whatever character they push.
+    bool TryExecuteCoreSynchronously(
+        StepFrame frame, CancellationToken cancellationToken)
     {
+        var ip = frame.Ip;
+        var ips = frame.Ips;
+        var ipNode = frame.IpNode;
+        var state = frame.State;
+        var overrideCell = frame.OverrideCell;
         var cell = overrideCell ?? _space[ip.Position];
 
         // String mode: push each character until closing "
@@ -379,7 +810,7 @@ public sealed partial class FungeProcessor
             {
                 ip.StackStack.Push(cell);
             }
-            yield break;
+            return true;
         }
 
         switch (cell)
@@ -610,34 +1041,13 @@ public sealed partial class FungeProcessor
                 }
 
             // ── I/O ──────────────────────────────────────────────────────────
-            case '.': // Output Integer
-                yield return OutputInt(ip.StackStack.Pop());
-                yield return OutputChar(' ');
-                break;
-
-            case ',': // Output Character
-                yield return OutputChar((char)ip.StackStack.Pop());
-                break;
-
-            case '&': // Input Integer
-                {
-                    int? input = null;
-                    var ev = InputInt(value => input = value);
-                    yield return ev;
-                    if (input.HasValue) ip.StackStack.Push(input.Value);
-                    else ip.Delta = ip.Delta.Reflect();
-                    break;
-                }
-
-            case '~': // Input Character
-                {
-                    char? input = null;
-                    var ev = InputChar(value => input = value);
-                    yield return ev;
-                    if (input.HasValue) ip.StackStack.Push(input.Value);
-                    else ip.Delta = ip.Delta.Reflect();
-                    break;
-                }
+            // ── I/O that yields events: async path ─────────────────────────
+            // Returning false here mutates nothing; the begun frame is
+            // handed to ExecuteStepAsync. 'k' is intercepted by
+            // StartInstruction before this core runs and is listed
+            // only so it can never fall through to the default.
+            case '.' or ',' or '&' or '~' or 'k':
+                return false;
 
             case 'i': // Input File
                 {
@@ -693,71 +1103,6 @@ public sealed partial class FungeProcessor
                 state.ExitCode = ip.StackStack.Pop();
                 state.Quit = true;
                 break;
-
-            case 'k': // Iterate: execute next instruction n times
-                {
-                    var n = ip.StackStack.Pop();
-                    if (n > 0)
-                        CheckInstructionCount(n);
-
-                    // Advance past spaces AND semicolon-delimited sections to find the operand.
-                    // Per spec, k skips spaces and ';'-enclosed regions just as normal execution would.
-                    var instrPos = _space.Advance(ip.Position, ip.Delta);
-                    var searchCounter = 0;
-                    while (true)
-                    {
-                        CheckCancellationPeriodic(ref searchCounter, cancellationToken);
-                        var c = _space[instrPos];
-                        if (c is ' ' or '\t' or '\f' or '\v')
-                        {
-                            instrPos = _space.Advance(instrPos, ip.Delta);
-                        }
-                        else if (c == ';')
-                        {
-                            // skip the semicolon section entirely (same as the ';' instruction)
-                            instrPos = _space.Advance(instrPos, ip.Delta);
-                            while (_space[instrPos] != ';')
-                            {
-                                CheckCancellationPeriodic(ref searchCounter, cancellationToken);
-                                instrPos = _space.Advance(instrPos, ip.Delta);
-                            }
-                            instrPos = _space.Advance(instrPos, ip.Delta);
-                        }
-                        else
-                        {
-                            break;
-                        }
-                    }
-
-                    if (n == 0)
-                    {
-                        // n=0: skip the operand. IP moves to the position AFTER the operand.
-                        ip.Position = _space.Advance(instrPos, ip.Delta);
-                        state.SuppressAdvance = true;
-                    }
-                    else
-                    {
-                        // n>0: execute the discovered operand n times, but execute it AT k.
-                        // The operand is only searched for; its semantics apply at the current IP position.
-                        // After k finishes, normal advancement continues from the IP's current position,
-                        // so position-changing operands such as [ and # behave "from k".
-                        var operand = _space[instrPos];
-                        for (var i = 0; i < n && !ip.IsStopped && !state.Quit; i++)
-                        {
-                            // Each iteration is a full step; check every
-                            // time so cancellation during an operand's
-                            // I/O or step event stops the iteration
-                            // instead of running up to 4095 more steps.
-                            cancellationToken.ThrowIfCancellationRequested();
-                            var subState = new FungeState { ExitCode = state.ExitCode, Quit = state.Quit, SuppressAdvance = false };
-                            await foreach (var ev in ExecuteInstructionAsync(ip, ips, ipNode, subState, emitStepEvents, operand, cancellationToken))
-                                yield return ev;
-                            state.ExitCode = subState.ExitCode;
-                            state.Quit = subState.Quit;
-                        }
-                    }
-                    break;
-                }
 
             // ── Concurrency ──────────────────────────────────────────────────
             case 't': // Split: create child IP with reflected delta
@@ -983,30 +1328,19 @@ public sealed partial class FungeProcessor
                 }
 
             default:
-                // A-Z: dispatch loaded fingerprint instruction, reflect if not loaded
+                // A-Z with loaded semantics yields through the async
+                // path; unloaded A-Z reflects, and all other
+                // characters are no-ops.
                 if (cell is >= 'A' and <= 'Z')
                 {
-                    var letter = (char)cell;
-                    if (ip.Semantics.TryGetValue(letter, out var semStack) && semStack.Count > 0)
-                    {
-                        var context = (ip.ExecutionContextFactory ??= new(ip, _space, _random, !_options.EnableOutput, !_options.EnableInput, _options.MaxSpaceCells, RecordSpaceChange)).CreateContext(semStack.Peek());
-                        _operationBudget.Begin();
-                        try
-                        {
-                            await foreach (var ioEvent in context)
-                                yield return ioEvent;
-                        }
-                        finally
-                        {
-                            _operationBudget.End();
-                        }
-                    }
-                    else
-                        ip.Delta = ip.Delta.Reflect();
+                    if (ip.Semantics.TryGetValue((char)cell, out var semStack)
+                        && semStack.Count > 0)
+                        return false;
+                    ip.Delta = ip.Delta.Reflect();
                 }
-                // All other characters: no-op
                 break;
         }
+        return true;
     }
 
     static FungeVector PopVector(StackStack stack)
