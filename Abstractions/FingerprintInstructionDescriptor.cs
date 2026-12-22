@@ -287,7 +287,9 @@ public readonly struct FingerprintInstructionDefinition : IEquatable<Fingerprint
     /// from a cancellation-aware handler this is a stable adapter that
     /// passes <see cref="CancellationToken.None"/>; prefer
     /// <see cref="InvokeAsync(IFungeExecutionContext, CancellationToken)"/>
-    /// when a token is available.
+    /// when a token is available. The adapter is per-definition:
+    /// two equal definitions do not share one, so compare
+    /// definitions, not their adapters.
     /// </summary>
     public Func<IFungeExecutionContext, ValueTask> Handler =>
         _handler ?? ReflectHandler;
@@ -296,7 +298,9 @@ public readonly struct FingerprintInstructionDefinition : IEquatable<Fingerprint
     /// Gets the cancellation-aware instruction handler. A definition
     /// created from a token-less handler yields a stable adapter that
     /// ignores the token, and a <see langword="default"/> definition
-    /// reflects, so it is safe to dispatch either way.
+    /// reflects, so it is safe to dispatch either way. The adapter
+    /// is per-definition: two equal definitions do not share one,
+    /// so compare definitions, not their adapters.
     /// </summary>
     public Func<IFungeExecutionContext, CancellationToken, ValueTask>
         CancellableHandler =>

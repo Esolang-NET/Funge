@@ -196,6 +196,15 @@ public class FingerprintCancellationTests
         await Assert.That(() => new FingerprintBuilder().Add(
                 'A', (Action<IFungeExecutionContext, CancellationToken>)null!))
             .Throws<ArgumentNullException>();
+        var nullInstruction = await Assert.ThrowsAsync<ArgumentNullException>(
+            async () =>
+            {
+                new FingerprintBuilder().Add(
+                    'A',
+                    (Func<IFungeExecutionContext, CancellationToken, ValueTask>)null!);
+                await Task.CompletedTask;
+            });
+        await Assert.That(nullInstruction!.ParamName).IsEqualTo("instruction");
     }
 
     sealed class PlainInputContext : IFungeInputContext
@@ -360,25 +369,58 @@ public class FingerprintCancellationTests
     }
 
     [Test]
-    public async Task IoExtensions_AlreadyCancelledThrowsBeforeEmitting()
+    public async Task IoExtensions_PlainContextAsyncCompletionAndFault()
+    {
+        // Pending waits that complete (or fault) before the token
+        // is cancelled take the WhenAny path, not the completed-task
+        // fast path.
+        var line = new TaskCompletionSource<string?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var input = new PlainInputContext { LineTask = line.Task };
+        using var cts = new CancellationTokenSource();
+        var wait = input.ReadLineAsync(cts.Token);
+        line.SetResult("async line");
+        await Assert.That(await wait).IsEqualTo("async line");
+
+        var fault = new TaskCompletionSource<string?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        input.LineTask = fault.Task;
+        var faultWait = input.ReadLineAsync(cts.Token);
+        fault.SetException(new InvalidOperationException("async boom"));
+        await Assert.That(async () => await faultWait)
+            .Throws<InvalidOperationException>()
+            .WithMessage("async boom");
+
+        var write = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var output = new PlainOutputContext { WriteTask = write.Task };
+        var writeWait = output.WriteStringAsync("a", cts.Token);
+        write.SetResult();
+        await writeWait;
+    }
+
+    [Test]
+    public async Task IoExtensions_AlreadyCancelledReturnsCancelledTask()
     {
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         var input = new PlainInputContext();
         var output = new PlainOutputContext();
-        await Assert.That(() => input.ReadCharAsync(cts.Token))
+        // A cancelled task, not a synchronous throw, and no event
+        // is emitted to the underlying context.
+        await Assert.That(async () => await input.ReadCharAsync(cts.Token))
             .Throws<OperationCanceledException>();
-        await Assert.That(() => input.ReadIntAsync(cts.Token))
+        await Assert.That(async () => await input.ReadIntAsync(cts.Token))
             .Throws<OperationCanceledException>();
-        await Assert.That(() => input.ReadLineAsync(cts.Token))
+        await Assert.That(async () => await input.ReadLineAsync(cts.Token))
             .Throws<OperationCanceledException>();
-        await Assert.That(() => output.WriteStringAsync("a", cts.Token))
+        await Assert.That(async () => await output.WriteStringAsync("a", cts.Token))
             .Throws<OperationCanceledException>();
-        await Assert.That(() => output.WriteLineAsync("a", cts.Token))
+        await Assert.That(async () => await output.WriteLineAsync("a", cts.Token))
             .Throws<OperationCanceledException>();
-        await Assert.That(() => output.WriteCharAsync('a', cts.Token))
+        await Assert.That(async () => await output.WriteCharAsync('a', cts.Token))
             .Throws<OperationCanceledException>();
-        await Assert.That(() => output.WriteIntAsync(1, cts.Token))
+        await Assert.That(async () => await output.WriteIntAsync(1, cts.Token))
             .Throws<OperationCanceledException>();
         await Assert.That(input.Calls).IsEqualTo(0);
         await Assert.That(output.Calls).IsEqualTo(0);

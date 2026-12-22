@@ -3165,6 +3165,11 @@ public class FungeMethodGeneratorTests
             await Assert.That(runtime).DoesNotContain("global::Esolang.Funge.IFungeSpaceContext");
             await Assert.That(runtime).DoesNotContain("global::Esolang.Funge.IFungeStorageOffsetContext");
             await Assert.That(runtime).DoesNotContain("global::Esolang.Funge.IFungeRandomContext");
+            // No cancellation-aware definition in the referenced
+            // (stub) Abstractions: dispatch stays token-less instead
+            // of generating a call to a missing InvokeAsync.
+            await Assert.That(runtime).Contains(".Handler(__ctx)");
+            await Assert.That(runtime).DoesNotContain(".InvokeAsync(__ctx, ct)");
         }
         catch (Exception e) when (e is AssertionException or TargetInvocationException)
         {
@@ -3279,6 +3284,74 @@ public class FungeMethodGeneratorTests
                 var result = (string?)m.Invoke(null, [CancellationToken]);
                 await Assert.That(result).IsEqualTo("42 42 ");
             }, CancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+        }
+        catch (Exception e) when (e is AssertionException or TargetInvocationException)
+        {
+            LogDiagnostics(diag, comp, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task FingerprintsProvider_Functional_WaitingHandlerStopsOnCancellation(CancellationToken CancellationToken)
+    {
+        // A cancellation-aware handler waiting without I/O in the
+        // generated runtime stops when the run token is cancelled.
+        // The handler never completes on its own, so the outcome
+        // does not depend on when exactly the cancellation lands
+        // (before dispatch the runtime's round check throws, during
+        // the wait the handler's own await throws).
+        var source = """
+            using Esolang.Funge;
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace TestProject;
+            partial class TestClass
+            {
+                public static IEnumerable<IFingerprint> GetFingerprints()
+                    => new IFingerprint[] { new PestFingerprint() };
+
+                [GenerateFungeMethod(InlineSource = "\"TSEP\"4(A@", FingerprintsProvider = "GetFingerprints")]
+                public static partial string Run(System.Threading.CancellationToken cancellationToken);
+
+                sealed class PestFingerprint : IFingerprint
+                {
+                    public int Handprint => FingerprintHandprint.Compute("PEST");
+                    public IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                        = new Dictionary<char, FingerprintInstructionDefinition>
+                        {
+                            ['A'] = new FingerprintInstructionDefinition(
+                                async (ctx, cancellationToken) =>
+                                    await Task.Delay(
+                                        Timeout.InfiniteTimeSpan,
+                                        cancellationToken)),
+                        };
+                }
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(source, out var comp, out var diag, cancellationToken: CancellationToken);
+        try
+        {
+            AssertNoErrors(
+                [.. diag.Where(v => v.Severity != DiagnosticSeverity.Hidden)], comp);
+
+            var asm = await EmitAsync(comp, CancellationToken);
+            var t = asm.GetType("TestProject.TestClass")!;
+            var m = t.GetMethod("Run")!;
+            using var cancellation = CancellationTokenSource
+                .CreateLinkedTokenSource(CancellationToken);
+            var run = Task.Run(
+                () => m.Invoke(null, [cancellation.Token]), CancellationToken);
+            cancellation.CancelAfter(TimeSpan.FromMilliseconds(300));
+            var exception = await Assert.ThrowsAsync<Exception>(
+                async () => await run.WaitAsync(CancellationToken));
+            var inner = exception is System.Reflection.TargetInvocationException
+                ? exception.InnerException
+                : exception;
+            await Assert.That(inner).IsTypeOf<OperationCanceledException>();
         }
         catch (Exception e) when (e is AssertionException or TargetInvocationException)
         {

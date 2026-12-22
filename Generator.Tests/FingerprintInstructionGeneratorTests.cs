@@ -354,6 +354,9 @@ public class FingerprintInstructionGeneratorTests
                 [FingerprintInstruction('B', Description = "Pushes 1 when the token can be cancelled.")]
                 static int Probe(CancellationToken cancellationToken)
                     => cancellationToken.CanBeCanceled ? 1 : 0;
+                [FingerprintInstruction('C', Description = "Pops b, pops a, pushes a - b.")]
+                static int Subtract(
+                    CancellationToken cancellationToken, int b, int a) => a - b;
             }
             """);
         await Assert.That(diagnostics.Where(
@@ -364,6 +367,8 @@ public class FingerprintInstructionGeneratorTests
         await Assert.That(generated).Contains("(ctx, ct) =>");
         await Assert.That(generated).Contains("Wait(__arg0, ctx, ct)");
         await Assert.That(generated).Contains("Probe(ct)");
+        // A leading token does not disturb operand pop order.
+        await Assert.That(generated).Contains("Subtract(ct, __arg1, __arg2)");
         await Assert.That(output.GetDiagnostics()
             .Where(static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
 
@@ -391,6 +396,14 @@ public class FingerprintInstructionGeneratorTests
         cts.Cancel();
         await Assert.That(async () => await wait)
             .Throws<OperationCanceledException>();
+        await Assert.That(fingerprint.Instructions['C'].Descriptor.Operands.Count)
+            .IsEqualTo(2);
+        ctx.Stack.Clear();
+        ctx.Stack.Add(10);
+        ctx.Stack.Add(3);
+        await fingerprint.Instructions['C']
+            .InvokeAsync(ctx, CancellationToken.None);
+        await Assert.That(ctx.Stack).IsEquivalentTo([7]);
     }
 
     [Test]
@@ -411,6 +424,114 @@ public class FingerprintInstructionGeneratorTests
         var reported = diagnostics.Where(static d => d.Id == "FG0015").ToList();
         await Assert.That(reported.Count).IsEqualTo(1);
         await Assert.That(reported[0].GetMessage()).Contains("duplicate");
+    }
+
+    static (Compilation Output, ImmutableArray<Diagnostic> Diagnostics)
+        RunWithOlderAbstractions(string handler)
+    {
+        // Stub types standing in for an Abstractions version
+        // predating the cancellation-aware handler shape (no
+        // InvokeAsync on the definition), with no real Abstractions
+        // reference.
+        var source = $$"""
+            namespace Esolang.Funge
+            {
+                public interface IFingerprint
+                {
+                    int Handprint { get; }
+                    System.Collections.Generic.IReadOnlyDictionary<char, FingerprintInstructionDefinition> Instructions { get; }
+                }
+                public interface IFungeExecutionContext
+                {
+                    void Push(int value);
+                    int Pop();
+                    int Peek();
+                    void Reflect();
+                }
+                public sealed class FingerprintInstructionAttribute(char letter)
+                    : System.Attribute
+                {
+                    public char Letter { get; } = letter;
+                    public FingerprintEffects Effects { get; set; }
+                    public string? Description { get; set; }
+                }
+                public enum FingerprintEffects { None = 0 }
+                public enum FingerprintOperand { Cell }
+                public sealed class FingerprintInstructionDescriptor(
+                    FingerprintOperand[] operands, FingerprintEffects effects,
+                    string? description = null)
+                {
+                }
+                public sealed class FingerprintInstructionDefinition(
+                    System.Func<IFungeExecutionContext, System.Threading.Tasks.ValueTask> handler,
+                    FingerprintInstructionDescriptor descriptor)
+                {
+                }
+            }
+            namespace Sample
+            {
+                public sealed partial class OlderFingerprint
+                    : Esolang.Funge.IFingerprint
+                {
+                    public int Handprint => 0;
+                    {{handler}}
+                }
+            }
+            """;
+        var references = new List<PortableExecutableReference>(
+#if NET11_0_OR_GREATER
+            Net110.References.All
+#elif NET10_0_OR_GREATER
+            Net100.References.All
+#else
+            Net472.References.All
+#endif
+        );
+#if !NET10_0_OR_GREATER
+        references.Add(MetadataReference.CreateFromFile(
+            typeof(ValueTask).Assembly.Location));
+#endif
+        var compilation = CSharpCompilation.Create(
+            "OlderAbstractionsConsumer_" + Guid.NewGuid().ToString("N"),
+            [CSharpSyntaxTree.ParseText(source)],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var driver = CSharpGeneratorDriver.Create(
+            new FingerprintInstructionGenerator());
+        driver.RunGeneratorsAndUpdateCompilation(
+            compilation, out var output, out var diagnostics);
+        return (output, diagnostics);
+    }
+
+    [Test]
+    public async Task OlderAbstractions_TokenlessAdapterStillGenerated()
+    {
+        var (output, diagnostics) = RunWithOlderAbstractions("""
+            [Esolang.Funge.FingerprintInstruction('A',
+                Description = "Does nothing.")]
+            static void A() { }
+            """);
+        await Assert.That(diagnostics.Where(
+            static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = GeneratedSource(output);
+        await Assert.That(generated).Contains("ctx =>");
+        await Assert.That(generated).DoesNotContain("(ctx, ct)");
+        await Assert.That(output.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    public async Task OlderAbstractions_CancellationTokenParameterReportsFG0015()
+    {
+        var (_, diagnostics) = RunWithOlderAbstractions("""
+            [Esolang.Funge.FingerprintInstruction('A',
+                Description = "Waits.")]
+            static void A(System.Threading.CancellationToken cancellationToken) { }
+            """);
+        var reported = diagnostics.Where(static d => d.Id == "FG0015").ToList();
+        await Assert.That(reported.Count).IsEqualTo(1);
+        await Assert.That(reported[0].GetMessage())
+            .Contains("newer Esolang.Funge.Abstractions");
     }
 
     sealed class StubContext : IFungeExecutionContext

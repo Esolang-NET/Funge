@@ -168,6 +168,17 @@ class FungeFingerprintExecutionContextAsyncEnumerator(
         cancellationTokenRegistration = null;
         if (cancellationToken.IsCancellationRequested)
             context.CancelWaiters(cancellationToken);
+        // A handler abandoned while still running (it ignored
+        // cancellation) cannot be stopped, but its eventual fault
+        // is observed here so it cannot surface as an unobserved
+        // task exception.
+        if (functionTask is { IsCompleted: false })
+            _ = functionTask.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted
+                    | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
     }
 
     public ValueTask DisposeAsync()

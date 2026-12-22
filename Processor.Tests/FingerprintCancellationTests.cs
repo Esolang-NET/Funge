@@ -114,7 +114,10 @@ public class FingerprintCancellationTests
                 {
                     started.TrySetResult();
                     await release.Task;
-                    ctx.Push(42);
+                    // Faulting after abandonment must be observed by
+                    // the relay disposal, not surface as an
+                    // unobserved task exception.
+                    throw new InvalidOperationException("late fault");
                 }),
             });
         var (context, processor) = Create(
@@ -129,8 +132,9 @@ public class FingerprintCancellationTests
         await Assert.That(events[^1]).IsTypeOf<EndEvent>();
         await Assert.That(events.OfType<OutputIntEvent>().Count()).IsEqualTo(0);
         await Assert.That(context.Steps).IsEqualTo(8);
-        // Let the abandoned handler finish so nothing outlives the test.
+        // Let the abandoned handler fault so nothing outlives the test.
         release.TrySetResult();
+        await Task.Yield();
     }
 
     [Test]
@@ -271,7 +275,7 @@ public class FingerprintCancellationTests
                             Timeout.InfiniteTimeSpan, cancellationToken);
                     }),
                 });
-            var (_, processor) = Create(
+            var (context, processor) = Create(
                 "\"TSEP\"4($$3kA@", fingerprint, CancellationToken);
             using var cancellation = CancellationTokenSource
                 .CreateLinkedTokenSource(CancellationToken);
@@ -280,6 +284,10 @@ public class FingerprintCancellationTests
             cancellation.Cancel();
             var events = await run.WaitAsync(CancellationToken);
             await Assert.That(events[^1]).IsTypeOf<EndEvent>();
+            // Neither k nor its waiting operand completes: the 11
+            // steps before k (" T S E P " 4 ( $ $ 3) are counted.
+            await Assert.That(context.Steps).IsEqualTo(11);
+            await Assert.That(context.LastStep?.Cell).IsEqualTo('3');
         }
     }
 
@@ -364,5 +372,43 @@ public class FingerprintCancellationTests
             var expected = enableOutput ? "x42 line\nstr1  " : "1  ";
             await Assert.That(output.ToString()).IsEqualTo(expected);
         }
+    }
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task CancellationAtOutputEvent_StopsHandlerBeforeNextOutput(
+        CancellationToken CancellationToken)
+    {
+        // Output-limit style: the consumer cancels on the first
+        // output event instead of consuming further. The handler is
+        // not released to emit its second event, and the
+        // instruction does not count as a completed step.
+        var fingerprint = new TestFingerprint("PEST",
+            new Dictionary<char, FingerprintInstructionDefinition>
+            {
+                ['A'] = new(async (ctx, cancellationToken) =>
+                {
+                    if (ctx is not IFungeOutputContext output)
+                        return;
+                    await output.WriteCharAsync('x', cancellationToken);
+                    await output.WriteCharAsync('y', cancellationToken);
+                }),
+            });
+        var (context, processor) = Create(
+            "\"TSEP\"4(A@", fingerprint, CancellationToken);
+        using var cancellation = CancellationTokenSource
+            .CreateLinkedTokenSource(CancellationToken);
+        var output = new System.Text.StringBuilder();
+        await foreach (var ev in processor.RunAsyncEnumerable(
+            cancellationToken: cancellation.Token))
+        {
+            if (ev is OutputCharEvent outputChar)
+            {
+                output.Append(outputChar.Output);
+                cancellation.Cancel();
+            }
+        }
+        await Assert.That(output.ToString()).IsEqualTo("x");
+        await Assert.That(context.Steps).IsEqualTo(8);
+        await Assert.That(context.LastStep?.Cell).IsEqualTo('(');
     }
 }

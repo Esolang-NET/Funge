@@ -12,7 +12,8 @@ sealed class FungeOutputContext(IFungeEventEmitter emitEvent)
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Task WriteCharAsync(char value, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
         return emitEvent.Emit(IOEvent.OutputChar(value), cancellationToken);
     }
 
@@ -22,7 +23,8 @@ sealed class FungeOutputContext(IFungeEventEmitter emitEvent)
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Task WriteIntAsync(int value, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
         return emitEvent.Emit(IOEvent.OutputInt(value), cancellationToken);
     }
 
@@ -32,7 +34,8 @@ sealed class FungeOutputContext(IFungeEventEmitter emitEvent)
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Task WriteLineAsync(string value, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
         return emitEvent.Emit(IOEvent.OutputLine(value), cancellationToken);
     }
 
@@ -43,7 +46,8 @@ sealed class FungeOutputContext(IFungeEventEmitter emitEvent)
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Task WriteStringAsync(string value, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
         return emitEvent.Emit(IOEvent.OutputString(value), cancellationToken);
     }
 }

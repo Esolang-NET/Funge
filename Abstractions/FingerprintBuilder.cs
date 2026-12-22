@@ -112,7 +112,8 @@ public sealed class FingerprintBuilder
     /// <param name="instruction">The handler delegate.</param>
     /// <returns>This builder, for chaining.</returns>
     public FingerprintBuilder Add(char letter, FingerprintInstruction instruction)
-        => Add(letter, new FingerprintInstructionDefinition(instruction));
+        => Add(letter, new FingerprintInstructionDefinition(
+            instruction ?? throw new ArgumentNullException(nameof(instruction))));
 
     /// <summary>
     /// Adds or replaces an instruction handler for the given letter.
@@ -141,7 +142,8 @@ public sealed class FingerprintBuilder
     /// <returns>This builder, for chaining.</returns>
     public FingerprintBuilder Add(
         char letter, CancellableFingerprintInstruction instruction)
-        => Add(letter, new FingerprintInstructionDefinition(instruction));
+        => Add(letter, new FingerprintInstructionDefinition(
+            instruction ?? throw new ArgumentNullException(nameof(instruction))));
 
     /// <summary>
     /// Adds or replaces a cancellation-aware instruction handler for

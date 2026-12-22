@@ -421,6 +421,9 @@ partial class MethodGenerator
                                      """,
         };
 
+        var fingerprintDispatch = fungeTypes.FingerprintDefinitionHasInvokeAsync
+            ? "__semStack.Peek().InvokeAsync(__ctx, ct)"
+            : "__semStack.Peek().Handler(__ctx)";
         var fingerprintAZDispatch = fingerprintSupport
             ? $$"""
                                      if (cell >= 'A' && cell <= 'Z')
@@ -429,7 +432,7 @@ partial class MethodGenerator
                                          {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>? __semStack;
                                          if (ip.Semantics.TryGetValue(__letter, out __semStack) && __semStack.Count > 0) {
                                             var __ctx = CreateRuntimeFungeExecutionContext(ip, input, hasInput, hasOutput, writeOutputChar, GetCell, SetCell, rng);
-                                            var task = __semStack.Peek().InvokeAsync(__ctx, ct);
+                                            var task = {{fingerprintDispatch}};
                                             task.AsTask().GetAwaiter().GetResult();
                                             if (__ctx.SuppressAdvanceRequested)
                                                 suppressAdvance = true;
@@ -588,17 +591,17 @@ partial class MethodGenerator
                     // interrupted until it returns.
                     public {{Names.Task}}<string?> ReadLineAsync({{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<string?>(cancellationToken);
                         return ReadLineAsync();
                     }
                     public {{Names.Task}}<char> ReadCharAsync({{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<char>(cancellationToken);
                         return ReadCharAsync();
                     }
                     public {{Names.Task}}<int> ReadIntAsync({{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<int>(cancellationToken);
                         return ReadIntAsync();
                     }
                 }
@@ -623,22 +626,22 @@ partial class MethodGenerator
                     public {{Names.Task}} WriteIntAsync(int value) => WriteStringAsync(value.ToString());
                     public {{Names.Task}} WriteStringAsync(string value, {{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
                         return WriteStringAsync(value);
                     }
                     public {{Names.Task}} WriteLineAsync(string value, {{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
                         return WriteLineAsync(value);
                     }
                     public {{Names.Task}} WriteCharAsync(char value, {{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
                         return WriteCharAsync(value);
                     }
                     public {{Names.Task}} WriteIntAsync(int value, {{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
                         return WriteIntAsync(value);
                     }
                 }
@@ -671,17 +674,17 @@ partial class MethodGenerator
                     // interrupted until it returns.
                     public {{Names.Task}}<string?> ReadLineAsync({{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<string?>(cancellationToken);
                         return ReadLineAsync();
                     }
                     public {{Names.Task}}<char> ReadCharAsync({{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<char>(cancellationToken);
                         return ReadCharAsync();
                     }
                     public {{Names.Task}}<int> ReadIntAsync({{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<int>(cancellationToken);
                         return ReadIntAsync();
                     }
 
@@ -700,22 +703,22 @@ partial class MethodGenerator
                     public {{Names.Task}} WriteIntAsync(int value) => WriteStringAsync(value.ToString());
                     public {{Names.Task}} WriteStringAsync(string value, {{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
                         return WriteStringAsync(value);
                     }
                     public {{Names.Task}} WriteLineAsync(string value, {{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
                         return WriteLineAsync(value);
                     }
                     public {{Names.Task}} WriteCharAsync(char value, {{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
                         return WriteCharAsync(value);
                     }
                     public {{Names.Task}} WriteIntAsync(int value, {{Names.CancellationToken}} cancellationToken)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
                         return WriteIntAsync(value);
                     }
                 }

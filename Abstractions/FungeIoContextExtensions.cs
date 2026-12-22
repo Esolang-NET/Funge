@@ -8,7 +8,8 @@ namespace Esolang.Funge;
 /// token-less wait against the token, so a handler waiting on a
 /// third-party context still stops on cancellation even though the
 /// underlying wait is abandoned rather than cancelled. A token that
-/// is already cancelled throws before any event is emitted.
+/// is already cancelled returns a cancelled task before any event
+/// is emitted.
 /// </summary>
 public static class FungeIoContextExtensions
 {
@@ -19,7 +20,8 @@ public static class FungeIoContextExtensions
         this IFungeInputContext context, CancellationToken cancellationToken)
     {
         if (context is null) throw new ArgumentNullException(nameof(context));
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled<char>(cancellationToken);
         return context is IFungeCancellableInputContext cancellable
             ? cancellable.ReadCharAsync(cancellationToken)
             : WithCancellation(context.ReadCharAsync(), cancellationToken);
@@ -32,7 +34,8 @@ public static class FungeIoContextExtensions
         this IFungeInputContext context, CancellationToken cancellationToken)
     {
         if (context is null) throw new ArgumentNullException(nameof(context));
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled<int>(cancellationToken);
         return context is IFungeCancellableInputContext cancellable
             ? cancellable.ReadIntAsync(cancellationToken)
             : WithCancellation(context.ReadIntAsync(), cancellationToken);
@@ -45,7 +48,8 @@ public static class FungeIoContextExtensions
         this IFungeInputContext context, CancellationToken cancellationToken)
     {
         if (context is null) throw new ArgumentNullException(nameof(context));
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled<string?>(cancellationToken);
         return context is IFungeCancellableInputContext cancellable
             ? cancellable.ReadLineAsync(cancellationToken)
             : WithCancellation(context.ReadLineAsync(), cancellationToken);
@@ -60,7 +64,8 @@ public static class FungeIoContextExtensions
         CancellationToken cancellationToken)
     {
         if (context is null) throw new ArgumentNullException(nameof(context));
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
         return context is IFungeCancellableOutputContext cancellable
             ? cancellable.WriteStringAsync(value, cancellationToken)
             : WithCancellation(context.WriteStringAsync(value), cancellationToken);
@@ -78,7 +83,8 @@ public static class FungeIoContextExtensions
         CancellationToken cancellationToken)
     {
         if (context is null) throw new ArgumentNullException(nameof(context));
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
         return context is IFungeCancellableOutputContext cancellable
             ? cancellable.WriteLineAsync(value, cancellationToken)
             : WithCancellation(context.WriteLineAsync(value), cancellationToken);
@@ -93,7 +99,8 @@ public static class FungeIoContextExtensions
         CancellationToken cancellationToken)
     {
         if (context is null) throw new ArgumentNullException(nameof(context));
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
         return context is IFungeCancellableOutputContext cancellable
             ? cancellable.WriteCharAsync(value, cancellationToken)
             : WithCancellation(context.WriteCharAsync(value), cancellationToken);
@@ -108,7 +115,8 @@ public static class FungeIoContextExtensions
         CancellationToken cancellationToken)
     {
         if (context is null) throw new ArgumentNullException(nameof(context));
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
         return context is IFungeCancellableOutputContext cancellable
             ? cancellable.WriteIntAsync(value, cancellationToken)
             : WithCancellation(context.WriteIntAsync(value), cancellationToken);
@@ -117,7 +125,7 @@ public static class FungeIoContextExtensions
     static async Task<T> WithCancellation<T>(
         Task<T> task, CancellationToken cancellationToken)
     {
-        await Race(task, cancellationToken);
+        await Race(task, cancellationToken).ConfigureAwait(false);
         return task.Result;
     }
 
@@ -129,7 +137,7 @@ public static class FungeIoContextExtensions
     {
         if (!cancellationToken.CanBeCanceled || task.IsCompleted)
         {
-            await task;
+            await task.ConfigureAwait(false);
             return;
         }
         // Observe a fault of the abandoned wait so it cannot surface
@@ -144,6 +152,7 @@ public static class FungeIoContextExtensions
             TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = cancellationToken.Register(
             () => cancelled.TrySetCanceled(cancellationToken));
-        await await Task.WhenAny(task, cancelled.Task);
+        await (await Task.WhenAny(task, cancelled.Task).ConfigureAwait(false))
+            .ConfigureAwait(false);
     }
 }
