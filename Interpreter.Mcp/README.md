@@ -19,6 +19,15 @@ Or run it without installing, via `dnx`:
 dnx dotnet-funge-mcp --yes
 ```
 
+Each GitHub Release also carries `.mcpb` (MCP Bundle) assets —
+`dotnet-funge-mcp-<tag>-<rid>.mcpb` for `win-x64`, `linux-x64`, `osx-x64`,
+and `osx-arm64` — for MCP hosts that install bundles directly. A bundle
+contains the same Native AOT executable as the RID tool package for that
+platform (no .NET SDK needed), and the MCP Registry entry lists the bundles
+next to the NuGet package. On any other platform or architecture, use
+`dnx dotnet-funge-mcp` above instead, which selects the matching Native AOT
+package or falls back to the portable build.
+
 ## Usage
 
 The executable is an MCP server: it speaks JSON-RPC on stdin/stdout and takes no

@@ -117,6 +117,28 @@ jobs:
           dotnet pack ${{ env.PROJECT_PATH }} -r ${{ matrix.rid }} -c Release -o artifacts/
           dotnet pack Interpreter.Mcp/Esolang.Funge.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/
 
+      # The release publish job (Linux) smoke-tests the packed linux-x64
+      # .mcpb bundle, but it cannot run the win-x64 executable that ships
+      # in the win-x64 bundle. Smoke-test that exact binary here instead:
+      # initialize, tools/list, and one funge_run / funge_fingerprints call
+      # over stdio, extracted from the RID package the same way the
+      # release workflow extracts it.
+      - name: Smoke-test win-x64 MCP executable
+        if: matrix.rid == 'win-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pkgs=(artifacts/dotnet-funge-mcp.win-x64.*.nupkg)
+          if [ "${#pkgs[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one dotnet-funge-mcp.win-x64.*.nupkg in artifacts, found ${#pkgs[@]}"
+            exit 1
+          fi
+          # No unzip on the Windows runner's Git Bash; extract with
+          # Python's zipfile instead (same as Brainfuck/Piet).
+          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/win-x64/dotnet-funge-mcp.exe', 'artifacts-smoke')" "${pkgs[0]}"
+          python .github/scripts/mcp_probe.py smoke artifacts-smoke/tools/any/win-x64/dotnet-funge-mcp.exe
+
       # The RID-less pack produces the top-level pointer packages that
       # dnx / dotnet tool install resolve to a RID package. It needs
       # the host RID's restore assets for the SDK's inner RID pack,

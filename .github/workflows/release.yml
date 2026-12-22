@@ -19,6 +19,11 @@ permissions:
 
 env:
   DOTNET_VERSION: '11.0.x'
+  # Pinned deliberately; bump by hand. mcpb.cli (asklar/mcpb) packs the
+  # .mcpb bundles, so the publish job installs it only from the
+  # hash-verified .nupkg below, never straight from a floating feed.
+  MCPB_CLI_VERSION: '0.3.5'
+  MCPB_CLI_SHA256: '5a62d83e8f87582024871d413de020ced8603a1c15f185f831b6b448629e975f'
 
 jobs:
   build-aot:
@@ -195,6 +200,78 @@ jobs:
           done
           .github/scripts/verify-pointer-packages.sh artifacts/meta
 
+      # Standalone Native AOT executables, extracted from the RID tool
+      # packages so the release assets are byte-identical to the binaries
+      # shipped in the packages, plus the per-RID .mcpb (MCP Bundle) assets
+      # built from the dotnet-funge-mcp executables. Only the executable
+      # itself is taken: the RID packages also carry fingerprint .pdb/.xml
+      # files and Esolang.Generator.Abstractions.dll, none of which the AOT
+      # binary reads (all fingerprint code is linked in), and the portable
+      # 'any' package's DLLs belong to the non-AOT build, so each bundle
+      # ships server/dotnet-funge-mcp[.exe] alone. This runs before
+      # attestation and NuGet staging so a bundle failure blocks the whole
+      # release instead of stranding staged packages without assets.
+      - name: Extract standalone executables and build .mcpb bundles
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          shopt -s nullglob
+          # Asset names cannot contain '/', and gh parses '#' in a file
+          # argument as a display-label separator, so flatten both in the tag.
+          asset_tag="${tag//[\/#]/-}"
+          mkdir -p artifacts/executables
+          for tool in dotnet-funge dotnet-funge-mcp; do
+            for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+              ext=""
+              if [ "$rid" = "win-x64" ]; then
+                ext=".exe"
+              fi
+              pkgs=(artifacts/aot/${tool}.${rid}.*.nupkg)
+              if [ "${#pkgs[@]}" -ne 1 ]; then
+                echo "::error::expected exactly one ${tool}.${rid}.*.nupkg in artifacts/aot, found ${#pkgs[@]}"
+                exit 1
+              fi
+              asset="artifacts/executables/${tool}-${asset_tag}-${rid}${ext}"
+              unzip -p "${pkgs[0]}" "tools/any/${rid}/${tool}${ext}" > "$asset"
+              if [ ! -s "$asset" ]; then
+                echo "::error::extracted executable is empty: $asset"
+                exit 1
+              fi
+            done
+          done
+          executable_assets=(artifacts/executables/*)
+          if [ "${#executable_assets[@]}" -ne 8 ]; then
+            echo "::error::expected 8 standalone executables, found ${#executable_assets[@]}"
+            exit 1
+          fi
+
+          # Install the pinned mcpb CLI from its hash-verified package only
+          # (--source restricts resolution to that local directory).
+          mkdir -p artifacts/mcpb-tools
+          mcpb_pkg="artifacts/mcpb-tools/mcpb.cli.${MCPB_CLI_VERSION}.nupkg"
+          curl --fail --retry 3 --max-time 300 -sSLo "$mcpb_pkg" \
+            "https://api.nuget.org/v3-flatcontainer/mcpb.cli/${MCPB_CLI_VERSION}/mcpb.cli.${MCPB_CLI_VERSION}.nupkg"
+          echo "${MCPB_CLI_SHA256}  ${mcpb_pkg}" | sha256sum --check -
+          dotnet tool install --tool-path artifacts/mcpb-tools/tool mcpb.cli \
+            --version "$MCPB_CLI_VERSION" --source artifacts/mcpb-tools
+
+          python3 .github/scripts/build_mcpb.py \
+            --tag "$tag" \
+            --executables-dir artifacts/executables \
+            --output-dir artifacts/mcpb \
+            --staging-dir artifacts/mcpb-staging \
+            --icon icon.png \
+            --license LICENSE \
+            --mcpb artifacts/mcpb-tools/tool/mcpb
+          mcpb_assets=(artifacts/mcpb/*.mcpb)
+          if [ "${#mcpb_assets[@]}" -ne 4 ]; then
+            echo "::error::expected 4 .mcpb bundles, found ${#mcpb_assets[@]}"
+            exit 1
+          fi
+
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
         with:
@@ -202,6 +279,8 @@ jobs:
             artifacts/meta/*.nupkg
             artifacts/nuget/*.nupkg
             artifacts/nuget/*.snupkg
+            artifacts/executables/*
+            artifacts/mcpb/*.mcpb
 
       - name: NuGet login
         id: nuget-login
@@ -284,41 +363,23 @@ jobs:
             fi
           done
 
-          # Standalone Native AOT executables, extracted from the RID tool
-          # packages so the release assets are byte-identical to the binaries
-          # shipped in the packages. Only the executable itself is taken; the
-          # Esolang.Generator.Abstractions.dll that rides along in the RID
-          # packages is not read by the AOT binary and is left out.
-          mkdir -p artifacts/executables
-          shopt -s nullglob
-          # Asset names cannot contain '/', and gh parses '#' in a file
-          # argument as a display-label separator, so flatten both in the tag.
-          asset_tag="${tag//[\/#]/-}"
-          executable_assets=()
-          for tool in dotnet-funge dotnet-funge-mcp; do
-            for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
-              ext=""
-              if [ "$rid" = "win-x64" ]; then
-                ext=".exe"
-              fi
-              pkgs=(artifacts/aot/${tool}.${rid}.*.nupkg)
-              if [ "${#pkgs[@]}" -ne 1 ]; then
-                echo "::error::expected exactly one ${tool}.${rid}.*.nupkg in artifacts/aot, found ${#pkgs[@]}"
-                exit 1
-              fi
-              asset="artifacts/executables/${tool}-${asset_tag}-${rid}${ext}"
-              unzip -p "${pkgs[0]}" "tools/any/${rid}/${tool}${ext}" > "$asset"
-              if [ ! -s "$asset" ]; then
-                echo "::error::extracted executable is empty: $asset"
-                exit 1
-              fi
-              executable_assets+=("$asset")
-            done
-          done
+          # Standalone executables and .mcpb bundles were extracted/built
+          # (and attested) in the earlier step; assert the counts again so a
+          # partial asset set can never reach the release.
+          executable_assets=(artifacts/executables/*)
+          if [ "${#executable_assets[@]}" -ne 8 ]; then
+            echo "::error::expected 8 standalone executables, found ${#executable_assets[@]}"
+            exit 1
+          fi
+          mcpb_assets=(artifacts/mcpb/*.mcpb)
+          if [ "${#mcpb_assets[@]}" -ne 4 ]; then
+            echo "::error::expected 4 .mcpb bundles, found ${#mcpb_assets[@]}"
+            exit 1
+          fi
 
-          # Order: standalone executables → native RID packages → library
-          # packages → any/portable package
-          upload_files=("${executable_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
+          # Order: standalone executables → .mcpb bundles → native RID
+          # packages → library packages → any/portable package
+          upload_files=("${executable_assets[@]}" "${mcpb_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
 
           prerelease_flag=""
           if [[ "$tag" == *-* ]]; then

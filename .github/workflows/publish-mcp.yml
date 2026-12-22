@@ -5,6 +5,14 @@
 # and fail package validation. Run this after approving the staged
 # packages on NuGet.org; the wait step below absorbs indexing lag.
 #
+# The repository server.json stays NuGet-only. Before validating, this
+# workflow generates a submission copy with the four .mcpb packages from
+# the GitHub Release (asset URL + SHA-256) injected next to the NuGet
+# package, because those hashes only exist after the release upload and
+# must never be committed stale. The GitHub Release for the server.json
+# version must therefore already carry the .mcpb assets; the injection
+# step fails clearly when they are missing.
+#
 # Authentication is GitHub Actions OIDC (no stored secret), which is the
 # path that can publish under the io.github.esolang-net/* organization
 # namespace. The interactive `mcp-publisher login github` device flow
@@ -30,6 +38,7 @@ jobs:
       # this binary runs with an OIDC token in scope.
       MCP_PUBLISHER_VERSION: v1.8.27
       SERVER_JSON: Interpreter.Mcp/.mcp/server.json
+      SERVER_SUBMISSION_JSON: server-submission.json
     steps:
       - uses: actions/checkout@v6
 
@@ -74,11 +83,22 @@ jobs:
             "$archive"
           tar xzf "$archive" mcp-publisher
 
+      - name: Inject .mcpb packages from the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/inject_mcpb_packages.py \
+            --server-json "$SERVER_JSON" \
+            --output "$SERVER_SUBMISSION_JSON" \
+            --repository "$GITHUB_REPOSITORY"
+          cat "$SERVER_SUBMISSION_JSON"
+
       - name: Validate server.json
-        run: ./mcp-publisher validate "$SERVER_JSON"
+        run: ./mcp-publisher validate "$SERVER_SUBMISSION_JSON"
 
       - name: Authenticate to MCP Registry (GitHub OIDC)
         run: ./mcp-publisher login github-oidc
 
       - name: Publish server to MCP Registry
-        run: ./mcp-publisher publish "$SERVER_JSON"
+        run: ./mcp-publisher publish "$SERVER_SUBMISSION_JSON"
