@@ -9,8 +9,9 @@ namespace Esolang.Funge.Interpreter;
 
 /// <summary>
 /// Extension methods that compose the dotnet-funge CLI commands:
-/// the root run command, the <c>step</c> subcommand, and the
-/// <c>fingerprints</c> catalog subcommand. The executing commands
+/// the root run command, the <c>step</c> subcommand, the
+/// <c>fingerprints</c> catalog subcommand, and the <c>state</c>
+/// subcommand (read-only state-token-to-JSON view). The executing commands
 /// through the shared engine in <c>Esolang.Funge.Interpreter.Step</c>
 /// (the same engine behind <c>dotnet-funge-mcp</c>) whenever state
 /// tokens, step limits, supplied input, or fingerprint state are
@@ -39,7 +40,8 @@ public static class FungeInterpreterExtensions
 
     /// <summary>
     /// Builds and returns the root command for the dotnet-funge tool,
-    /// including the <c>step</c> and <c>fingerprints</c> subcommands.
+    /// including the <c>step</c>, <c>fingerprints</c>, and
+    /// <c>state</c> subcommands.
     /// </summary>
     public static T AddFungeCommands<T>(this T rootCommand)
         where T : Command
@@ -48,8 +50,9 @@ public static class FungeInterpreterExtensions
         rootCommand.Description =
             "Run Funge-98 (Befunge-98) programs. Use the step subcommand to " +
             "execute up to a step count and inspect the interpreter state, " +
-            "and the fingerprints subcommand to list the fingerprints that " +
-            "can be enabled and what their instructions do.";
+            "the fingerprints subcommand to list the fingerprints that " +
+            "can be enabled and what their instructions do, and the state " +
+            "subcommand to print a state token as JSON.";
         root.AddTo(rootCommand);
         rootCommand.SetAction(async (parseResult, cancellationToken) =>
         {
@@ -95,6 +98,24 @@ public static class FungeInterpreterExtensions
                 parseResult.GetValue(fingerprintsJsonOption),
                 Console.Out, Console.Error));
         rootCommand.Add(fingerprintsCommand);
+
+        var stateTokenArgument = new Argument<string>("token")
+        {
+            Description = "State token from a previous step/run result (or MCP funge_step/funge_run) to print as JSON. Read-only: nothing is executed.",
+        };
+        var stateCommand = new Command("state",
+            "Print a state token as compact JSON (the same envelope as the " +
+            "MCP funge_state tool): short keys, null/false/0 omitted, the " +
+            "enabled fingerprints (fp) and host-access gates (gt) always " +
+            "shown for audit. Nothing is executed.")
+        {
+            stateTokenArgument,
+        };
+        stateCommand.SetAction(parseResult =>
+            ExecuteState(
+                parseResult.GetValue(stateTokenArgument)!,
+                Console.Out, Console.Error));
+        rootCommand.Add(stateCommand);
 
         return rootCommand;
     }
@@ -145,6 +166,27 @@ public static class FungeInterpreterExtensions
             }
         }
         return 0;
+    }
+
+    // Read-only state-token-to-JSON view. Internal with explicit
+    // writers so tests do not race on the global console. No host
+    // policy is applied: a token carrying host-access gates or
+    // fingerprints the MCP server would reject still prints, because
+    // seeing what a token carries is the point (nothing executes).
+    // Exit code 0 on success, 1 on a rejected token.
+    internal static int ExecuteState(string token, TextWriter stdout, TextWriter stderr)
+    {
+        try
+        {
+            stdout.WriteLine(FungeStateTokenJson.Serialize(
+                FungeStateTokenJson.FromToken(token)));
+            return 0;
+        }
+        catch (FungeStateTokenException ex)
+        {
+            stderr.WriteLine(ex.Message);
+            return 1;
+        }
     }
 
     // Historical root run: console-connected stdin/stdout, exactly

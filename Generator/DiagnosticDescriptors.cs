@@ -231,4 +231,28 @@ public static class DiagnosticDescriptors
         id: "FG0023", title: "Fingerprint instruction has no description",
         messageFormat: "The fingerprint instruction method '{0}' (letter '{1}') declares no Description; hosts presenting the fingerprint will have no explanation to show for this instruction",
         category: Category, defaultSeverity: DiagnosticSeverity.Info, isEnabledByDefault: true);
+
+    /// <summary>FG0024: Fingerprints discovered by autoload.</summary>
+    public static readonly DiagnosticDescriptor AutoloadDiscovered = new(
+        id: "FG0024", title: "Fingerprints discovered by autoload",
+        messageFormat: "Fingerprint autoload registers {0} (CreateSandboxSafe excludes host-access fingerprints: {1}); set FungeAutoloadExclude to drop names, or FungeAutoload to false to disable autoload",
+        category: Category, defaultSeverity: DiagnosticSeverity.Info, isEnabledByDefault: true);
+
+    /// <summary>FG0025: Duplicate fingerprint handprint in autoload.</summary>
+    public static readonly DiagnosticDescriptor AutoloadDuplicateHandprint = new(
+        id: "FG0025", title: "Duplicate fingerprint handprint in autoload",
+        messageFormat: "Fingerprint autoload found duplicate handprint '{0}' declared by both '{1}' and '{2}'; exclude the name with FungeAutoloadExclude (which drops both when they share a name) or remove one declaration",
+        category: Category, defaultSeverity: DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    /// <summary>FG0026: Invalid fingerprint export declaration.</summary>
+    public static readonly DiagnosticDescriptor AutoloadInvalidExport = new(
+        id: "FG0026", title: "Invalid fingerprint export declaration",
+        messageFormat: "The FingerprintExport declaration '{0}' ({1}) cannot be autoloaded: {2}",
+        category: Category, defaultSeverity: DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    /// <summary>FG0027: FungeAutoloadExclude names an undiscovered fingerprint.</summary>
+    public static readonly DiagnosticDescriptor AutoloadExcludeUnknown = new(
+        id: "FG0027", title: "FungeAutoloadExclude names an undiscovered fingerprint",
+        messageFormat: "FungeAutoloadExclude names '{0}', which fingerprint autoload did not discover; check the spelling (discovered: {1})",
+        category: Category, defaultSeverity: DiagnosticSeverity.Warning, isEnabledByDefault: true);
 }

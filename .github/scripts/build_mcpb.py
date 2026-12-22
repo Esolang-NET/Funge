@@ -50,9 +50,10 @@ HOST_RID = "linux-x64"
 ICON_SIZE = 512
 
 DESCRIPTION = (
-    "Run and debug Funge-98 programs via the funge_run, funge_step, and "
-    "funge_fingerprints MCP tools. On platforms without a bundle, run the "
-    "same server with `dnx dotnet-funge-mcp` instead."
+    "Run and debug Funge-98 programs via the funge_run, funge_step, "
+    "funge_fingerprints, and funge_state MCP tools. On platforms "
+    "without a bundle, run the same server with `dnx dotnet-funge-mcp` "
+    "instead."
 )
 FALLBACK_NOTE = (
     "This bundle contains a Native AOT build for one platform. On any other "

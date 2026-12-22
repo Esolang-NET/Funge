@@ -270,10 +270,15 @@ public class FungeMcpToolsTests
             await Assert.That(client.ServerInfo?.Version).DoesNotEndWith(".0.0.0");
 
             var tools = await client.ListToolsAsync(cancellationToken: cancellation.Token);
-            await Assert.That(tools.Count).IsEqualTo(3);
+            await Assert.That(tools.Count).IsEqualTo(4);
             await Assert.That(tools[0].Name).IsEqualTo("funge_run");
             await Assert.That(tools[1].Name).IsEqualTo("funge_step");
             await Assert.That(tools[2].Name).IsEqualTo("funge_fingerprints");
+            await Assert.That(tools[3].Name).IsEqualTo("funge_state");
+            var stateSchema = tools[3].ReturnJsonSchema?.GetRawText() ?? string.Empty;
+            await Assert.That(stateSchema).Contains("status");
+            await Assert.That(tools[3].ProtocolTool.InputSchema.GetRawText())
+                .Contains("state");
             var fingerprintsSchema = tools[2].ReturnJsonSchema?.GetRawText() ?? string.Empty;
             await Assert.That(fingerprintsSchema).Contains("fingerprints");
             await Assert.That(fingerprintsSchema).Contains("description");
@@ -293,6 +298,36 @@ public class FungeMcpToolsTests
             await Assert.That(catalogStructured.GetProperty("fingerprints")[0]
                 .GetProperty("instructions")[0].GetProperty("description")
                 .GetString()).Contains("Logical AND");
+
+            var steppedForState = await client.CallToolAsync(
+                "funge_step",
+                new Dictionary<string, object?>
+                {
+                    ["source"] = "12+.@",
+                    ["steps"] = 2,
+                },
+                cancellationToken: cancellation.Token);
+            var steppedStructured = steppedForState.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            var steppedToken = steppedStructured.GetProperty("stateToken")
+                .GetString();
+            await Assert.That(steppedToken).IsNotNull();
+            var stateResult = await client.CallToolAsync(
+                "funge_state",
+                new Dictionary<string, object?> { ["state"] = steppedToken },
+                cancellationToken: cancellation.Token);
+            var stateStructured = stateResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(stateStructured.GetProperty("status").GetString())
+                .IsEqualTo("completed");
+            var envelope = stateStructured.GetProperty("state");
+            await Assert.That(envelope.GetProperty("v").GetInt32()).IsEqualTo(1);
+            await Assert.That(envelope.GetProperty("lg").GetInt32()).IsEqualTo(3);
+            await Assert.That(envelope.GetProperty("sr").GetString())
+                .IsEqualTo("12+.@");
+            await Assert.That(envelope.GetProperty("fp").GetArrayLength())
+                .IsEqualTo(0);
+            await Assert.That(envelope.GetProperty("st").GetInt64()).IsEqualTo(2);
 
             var stepSchema = tools[1].ReturnJsonSchema?.GetRawText() ?? string.Empty;
             await Assert.That(stepSchema).Contains("paused");
@@ -350,12 +385,12 @@ public class FungeMcpToolsTests
             // State token round trip over the protocol: resume the
             // paused execution incrementally to completion.
             var stateToken = stepStructured.GetProperty("stateToken").GetString();
-            await Assert.That(stateToken).IsNotNull();
+            await Assert.That(steppedToken).IsNotNull();
             var resumeResult = await client.CallToolAsync(
                 "funge_step",
                 new Dictionary<string, object?>
                 {
-                    ["state"] = stateToken,
+                    ["state"] = steppedToken,
                     ["advanceSteps"] = 100,
                 },
                 cancellationToken: cancellation.Token);
@@ -398,7 +433,7 @@ public class FungeMcpToolsTests
                 "funge_step",
                 new Dictionary<string, object?>
                 {
-                    ["state"] = stateToken + "1",
+                    ["state"] = steppedToken + "1",
                     ["advanceSteps"] = 1,
                 },
                 cancellationToken: cancellation.Token);

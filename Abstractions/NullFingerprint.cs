@@ -1,4 +1,15 @@
 
+using Esolang.Funge;
+
+// NULL participates in autoload discovery like the 36 packaged
+// fingerprints, so an autoload consumer that references every
+// fingerprint package gets the same set as
+// StandardFingerprints.CreateAll() / CreateSandboxSafe() (NULL
+// included). Abstractions does not reference the generator, so this
+// one declaration is written by hand instead of generated from the
+// NAME constant.
+[assembly: FingerprintExport(typeof(NullFingerprint), NullFingerprint.NAME)]
+
 namespace Esolang.Funge;
 
 /// <summary>
