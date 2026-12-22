@@ -285,6 +285,12 @@ jobs:
           fi
           missing=0
           for nupkg in "${nupkgs[@]}"; do
+            # The generator is an analyzer package and sets
+            # IncludeSymbols=false deliberately; every other
+            # package must ship its symbol package.
+            case "$(basename "$nupkg")" in
+              Esolang.Funge.Generator.*.nupkg) continue ;;
+            esac
             snupkg="${nupkg%.nupkg}.snupkg"
             if [ ! -s "$snupkg" ]; then
               echo "::error::missing symbol package: $snupkg"
