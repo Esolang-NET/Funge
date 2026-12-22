@@ -79,11 +79,17 @@ abstract partial class FungeFingerprintExecutionContext(
             // path this check exists for. An emit in flight on a
             // handler continuation thread counts as pending either
             // way, so the completion check cannot miss it.
+            // Read the in-flight count before the gate: an emit
+            // that finishes between the two reads has published the
+            // gate and its waiter by the time the count drops, so
+            // one of the two checks always observes it.
+            var emitInFlight = Volatile.Read(ref emitsInProgress) > 0;
             var gate = Volatile.Read(ref ioGate);
             if (gate is null)
-                return Volatile.Read(ref emitsInProgress) > 0;
+                return emitInFlight;
             lock (gate)
-                return Volatile.Read(ref emitsInProgress) > 0
+                return emitInFlight
+                    || Volatile.Read(ref emitsInProgress) > 0
                     || ioEventRequestWaiters is { Count: > 1 };
         }
     }
