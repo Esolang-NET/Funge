@@ -380,6 +380,11 @@ public sealed partial class FungeProcessor
         }
         if (handlerTask.IsCompleted && !context.HasPendingEvents)
         {
+            // A faulted handler task ends the instruction (its
+            // fault is deliberately not propagated); observe it so
+            // it cannot surface as an unobserved task exception.
+            if (handlerTask.IsFaulted)
+                _ = handlerTask.AsTask().Exception;
             // Synchronous completion: the caller owns frame cleanup
             // and step completion, as on the core synchronous path,
             // so a throw there cannot clean the frame up twice.

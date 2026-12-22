@@ -172,7 +172,7 @@ class FungeFingerprintExecutionContextAsyncEnumerator(
         // cancellation) cannot be stopped, but its eventual fault
         // is observed here so it cannot surface as an unobserved
         // task exception.
-        if (functionTask is { IsCompleted: false })
+        if (functionTask is { IsCompletedSuccessfully: false })
             _ = functionTask.ContinueWith(
                 static t => _ = t.Exception,
                 CancellationToken.None,

@@ -411,4 +411,28 @@ public class FingerprintCancellationTests
         await Assert.That(context.Steps).IsEqualTo(8);
         await Assert.That(context.LastStep?.Cell).IsEqualTo('(');
     }
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task SynchronouslyFaultedHandler_EndsInstruction(
+        CancellationToken CancellationToken)
+    {
+        // An async handler that throws before its first await
+        // returns an already-faulted task: the instruction ends,
+        // execution continues, and the fault is observed.
+        var fingerprint = new TestFingerprint("PEST",
+            new Dictionary<char, FingerprintInstructionDefinition>
+            {
+                ['A'] = new(async (ctx, cancellationToken) =>
+                {
+                    await Task.CompletedTask;
+                    throw new InvalidOperationException("sync fault");
+                }),
+            });
+        var (_, processor) = Create(
+            "\"TSEP\"4($$A1.@", fingerprint, CancellationToken);
+        var events = await Collect(processor, CancellationToken);
+        await Assert.That(events.OfType<OutputIntEvent>()
+            .Select(static e => e.Output)).IsEquivalentTo([1]);
+        await Assert.That(events[^1]).IsTypeOf<EndEvent>();
+    }
 }
