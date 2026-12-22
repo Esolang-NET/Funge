@@ -134,9 +134,10 @@ jobs:
             echo "::error::expected exactly one dotnet-funge-mcp.win-x64.*.nupkg in artifacts, found ${#pkgs[@]}"
             exit 1
           fi
-          mkdir -p artifacts-smoke
-          unzip -p "${pkgs[0]}" 'tools/any/win-x64/dotnet-funge-mcp.exe' > artifacts-smoke/dotnet-funge-mcp.exe
-          python .github/scripts/mcp_probe.py smoke artifacts-smoke/dotnet-funge-mcp.exe
+          # No unzip on the Windows runner's Git Bash; extract with
+          # Python's zipfile instead (same as Brainfuck/Piet).
+          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/win-x64/dotnet-funge-mcp.exe', 'artifacts-smoke')" "${pkgs[0]}"
+          python .github/scripts/mcp_probe.py smoke artifacts-smoke/tools/any/win-x64/dotnet-funge-mcp.exe
 
       # The RID-less pack produces the top-level pointer packages that
       # dnx / dotnet tool install resolve to a RID package. It needs
