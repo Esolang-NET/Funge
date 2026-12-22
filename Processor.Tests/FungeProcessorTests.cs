@@ -587,7 +587,9 @@ public class FungeProcessorTests
     public async Task Cancellation_InterruptsSingleInstructionLoop(CancellationToken CancellationToken)
     {
         // ( with n = 9^9 * 5 pops ~1.9 billion times inside one instruction;
-        // cancellation must interrupt it even without a count limit.
+        // cancellation must interrupt it even without a count limit. The
+        // count cannot complete, so the outcome does not depend on
+        // execution speed, only on the timer firing.
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
         cts.CancelAfter(TimeSpan.FromMilliseconds(200));
         await RunWithOptions("999999999********5*(", new(), cts.Token);

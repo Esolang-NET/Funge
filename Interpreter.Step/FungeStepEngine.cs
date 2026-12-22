@@ -62,6 +62,14 @@ static class FungeStepEngine
         CancellationToken cancellationToken,
         int? timeoutMs = null)
     {
+        // A budget already exhausted before decoding starts reports
+        // timeout without depending on how far the decoder gets
+        // before its first cancellation check; this also lets tests
+        // pre-cancel the budget instead of racing a short timer
+        // against a huge crafted token.
+        if (timeoutToken.IsCancellationRequested
+            && !cancellationToken.IsCancellationRequested)
+            return new ResolvedStateToken(null, null, null, null, false, null, true);
         using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken, timeoutToken);
         // Timer resolution can lag the budget (notably on Windows),

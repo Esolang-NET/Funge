@@ -28,6 +28,9 @@ using Esolang.Funge.Parser;
 // Parse from a string
 FungeSpace space = FungeParser.Parse("64+\"!dlroW ,olleH\">:#,_@");
 
+// Parse from a span (added after 4.1.2, not yet released)
+FungeSpace spanSpace = FungeParser.Parse("12+.@".AsSpan());
+
 // Parse from a file
 FungeSpace fileSpace = FungeParser.ParseFile("hello.b98");
 

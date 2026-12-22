@@ -7,19 +7,21 @@ abstract partial class FungeFingerprintExecutionContext
 {
     Task IFungeEventEmitter.Emit(IOEvent ioEvent)
     {
-        TaskCompletionSource<IOEvent> last;
-        lock (ioEventRequestWaiters)
+        BeginEmit();
+        try
         {
-            last = ioEventRequestWaiters[^1];
-            ioEventRequestWaiters.Add(new());
+            return EmitCore(ioEvent);
         }
-        // Register the response waiter before signalling the request:
-        // the consumer wakes on the request and immediately looks the
-        // response waiter up by index, so signalling first races with
-        // this registration when an instruction emits several IO events.
-        TaskCompletionSource source = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        ioEventResponseWaiters.Add(source);
-        last.TrySetResult(ioEvent);
-        return source.Task;
+        finally
+        {
+            EndEmit();
+        }
+    }
+
+    Task EmitCore(IOEvent ioEvent)
+    {
+        var (request, response) = RegisterEmit();
+        request.TrySetResult(ioEvent);
+        return response;
     }
 }

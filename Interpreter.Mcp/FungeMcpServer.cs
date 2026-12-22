@@ -446,7 +446,10 @@ public static class FungeMcpTools
 
     // funge_step resume mode: resolve the token against the MCP
     // policy, then execute the increment through the shared engine.
-    static async Task<FungeStepResult> StepWithStateCore(
+    // Internal with a timeout-token override so tests can pre-cancel
+    // the budget deterministically instead of racing a 1 ms timer
+    // against token decoding or state restore.
+    internal static async Task<FungeStepResult> StepWithStateCore(
         string state,
         string? source,
         string input,
@@ -457,9 +460,13 @@ public static class FungeMcpTools
         int maxOutputBytes,
         bool includeStateSource,
         Dictionary<string, string>? fingerprintState,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken? timeoutTokenOverride = null)
     {
-        using var timeoutSource = new CancellationTokenSource(timeoutMs);
+        using var timeoutSource = timeoutTokenOverride is null
+            ? new CancellationTokenSource(timeoutMs)
+            : null;
+        var timeoutToken = timeoutTokenOverride ?? timeoutSource!.Token;
         // Normalize the supplied set for comparison, but report a
         // normalization failure only after token resolution, keeping
         // the original error precedence (token errors first).
@@ -467,7 +474,7 @@ public static class FungeMcpTools
             fingerprints, out var suppliedNames, out var suppliedError);
         var resolved = FungeStepEngine.ResolveStateToken(state, source, input,
             suppliedValid && fingerprints is not null ? suppliedNames : null,
-            inputClosed, Policy, ValidateSource, timeoutSource.Token, cancellationToken, timeoutMs);
+            inputClosed, Policy, ValidateSource, timeoutToken, cancellationToken, timeoutMs);
         if (resolved.TimedOut)
         {
             return new FungeStepResult(
@@ -501,7 +508,7 @@ public static class FungeMcpTools
             Request(resolved.Source!, input, resolved.Fingerprints!, resolved.FingerprintNames,
                 resolved.EffectiveInputClosed, timeoutMs, maxOutputBytes,
                 includeStateSource, resolved.Data, fingerprintState, cancellationToken,
-                timeoutSource.Token),
+                timeoutToken),
             FungeStepEngine.SaturatingAdd(resolved.Data!.Steps, advanceSteps))
             .ConfigureAwait(false);
     }
@@ -511,7 +518,9 @@ public static class FungeMcpTools
     // supplied to funge_run is always declared complete for the call;
     // the issued token stores inputClosed once the supplied input was
     // fully consumed.
-    static async Task<FungeRunResult> RunWithStateCore(
+    // Internal with a timeout-token override for tests, as in
+    // StepWithStateCore.
+    internal static async Task<FungeRunResult> RunWithStateCore(
         string state,
         string? source,
         string input,
@@ -521,14 +530,18 @@ public static class FungeMcpTools
         long maxSteps,
         bool includeStateSource,
         Dictionary<string, string>? fingerprintState,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken? timeoutTokenOverride = null)
     {
-        using var timeoutSource = new CancellationTokenSource(timeoutMs);
+        using var timeoutSource = timeoutTokenOverride is null
+            ? new CancellationTokenSource(timeoutMs)
+            : null;
+        var timeoutToken = timeoutTokenOverride ?? timeoutSource!.Token;
         var suppliedValid = TryNormalizeFingerprintNames(
             fingerprints, out var suppliedNames, out var suppliedError);
         var resolved = FungeStepEngine.ResolveStateToken(state, source, input,
             suppliedValid && fingerprints is not null ? suppliedNames : null,
-            inputClosed: null, Policy, ValidateSource, timeoutSource.Token, cancellationToken, timeoutMs);
+            inputClosed: null, Policy, ValidateSource, timeoutToken, cancellationToken, timeoutMs);
         if (resolved.TimedOut)
         {
             return new FungeRunResult(
@@ -557,7 +570,7 @@ public static class FungeMcpTools
             Request(resolved.Source!, input, resolved.Fingerprints!, resolved.FingerprintNames,
                 inputClosed: true, timeoutMs, maxOutputBytes,
                 includeStateSource, resolved.Data, fingerprintState, cancellationToken,
-                timeoutSource.Token),
+                timeoutToken),
             maxSteps)
             .ConfigureAwait(false);
     }
@@ -671,11 +684,12 @@ public static class FungeMcpTools
         int maxOutputBytes,
         long maxSteps,
         CancellationToken cancellationToken,
-        CancellationToken timeoutToken)
+        CancellationToken timeoutToken,
+        FungeStateTokenData? resume = null)
         => await FungeStepEngine.RunAsync(
             Request(source, input, fingerprints, fingerprintNames: null,
                 inputClosed: true, timeoutMs, maxOutputBytes,
-                includeStateSource: true, resume: null, fingerprintState: null,
+                includeStateSource: true, resume, fingerprintState: null,
                 cancellationToken, timeoutToken),
             maxSteps).ConfigureAwait(false);
 

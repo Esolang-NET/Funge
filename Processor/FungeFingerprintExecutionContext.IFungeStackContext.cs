@@ -4,5 +4,5 @@ abstract partial class FungeFingerprintExecutionContext
     : IFungeStackContext
 {
     /// <inheritdoc/>
-    public int StackDepth => StackContext.StackDepth;
+    public int StackDepth => ((IFungeStackContext)Ip).StackDepth;
 }

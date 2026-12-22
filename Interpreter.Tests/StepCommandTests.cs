@@ -41,12 +41,14 @@ public class StepCommandTests
             fingerprintStatePath, dumpFingerprintStatePath, fingerprints, fingerprintNames);
 
     static async Task<(int ExitCode, string Stdout, string Stderr)> Execute(
-        CliExecution execution, string stdin = "")
+        CliExecution execution, string stdin = "",
+        CancellationToken? timeoutTokenOverride = null)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
         var exitCode = await FungeInterpreterExtensions.ExecuteAsync(
-            execution, new StringReader(stdin), stdout, stderr);
+            execution, new StringReader(stdin), stdout, stderr,
+            timeoutTokenOverride: timeoutTokenOverride);
         return (exitCode, stdout.ToString(), stderr.ToString());
     }
 
@@ -186,6 +188,10 @@ public class StepCommandTests
     [Test]
     public async Task Step_Timeout_Exit124()
     {
+        // Real timeout by design: the program never terminates, so
+        // the timer must fire and the outcome does not depend on
+        // execution speed; token issuance at the cancelled boundary
+        // is what is being verified.
         var (exitCode, _, stderr) = await Execute(Step(source: ">", steps: 100_000_000, timeoutMs: 200));
 
         await Assert.That(exitCode).IsEqualTo(124);
@@ -307,6 +313,10 @@ public class StepCommandTests
     [Test]
     public async Task Root_Timeout_Exit124()
     {
+        // Real timeout by design: the program never terminates, so
+        // the timer must fire and the outcome does not depend on
+        // execution speed; token issuance at the cancelled boundary
+        // is what is being verified.
         var (exitCode, _, stderr) = await Execute(
             Root(source: ">", input: "", timeoutMs: 200));
 
@@ -540,14 +550,19 @@ public class StepCommandTests
     [Test]
     public async Task Step_TokenDecodeTimeout_Exit124()
     {
-        // Decoding a near-cap token takes far longer than 1 ms, so
-        // the timeout lands during token resolution.
-        var (exitCode, stdout, _) = await Execute(Step(
-            source: null,
-            state: new string('z', 900_000),
-            advanceSteps: 1,
-            json: true,
-            timeoutMs: 1));
+        // Pre-cancelling the timeout budget lands the timeout in
+        // token resolution deterministically, instead of racing a
+        // 1 ms timer against decoding a near-cap token.
+        using var timeout = new CancellationTokenSource();
+        await timeout.CancelAsync();
+        var (exitCode, stdout, _) = await Execute(
+            Step(
+                source: null,
+                state: new string('z', 900_000),
+                advanceSteps: 1,
+                json: true,
+                timeoutMs: 1234),
+            timeoutTokenOverride: timeout.Token);
         await Assert.That(exitCode).IsEqualTo(124);
         await Assert.That(stdout).Contains("\"status\":\"timeout\"");
     }

@@ -39,7 +39,7 @@ The generator reads the Funge-98 source (from a file or inline) and emits a comp
 | `System.IO.Pipelines.PipeReader` | Input as pipe |
 | `System.IO.TextWriter` | Explicit output sink for methods that do not return output text/bytes (including `void`, `int`, `Task`, `Task<int>`, `ValueTask`, `ValueTask<int>`) |
 | `System.IO.Pipelines.PipeWriter` | Explicit pipe output sink for methods that do not return output text/bytes (including `void`, `int`, `Task`, `Task<int>`, `ValueTask`, `ValueTask<int>`) |
-| `CancellationToken` | Cancellation (async methods) |
+| `CancellationToken` | Cancellation (any signature, synchronous or async; see the trust-boundary notes below) |
 | `Microsoft.Extensions.Logging.ILogger` / `ILogger<T>` | Optional logger for the generated runtime trace (see Logger Support below); nullable forms (`ILogger?` / `ILogger<T>?`) are also accepted |
 
 Input (`string`, `TextReader`, `PipeReader`) and output-sink
@@ -422,9 +422,14 @@ omission to be filled in later:
   `MaxSteps`, no `StepEvent` / `LastStep` / `WaitingForInput`
   observation, and no way to pause at a step boundary; the only
   observation hook is the optional `ILogger` trace. An infinite
-  loop is a bug in your own embedded program, debugged as such;
-  `CancellationToken` only interrupts I/O awaits, not a pure
-  computation loop.
+  loop is a bug in your own embedded program, debugged as such.
+  A declared `CancellationToken` parameter is honored on
+  synchronous and async signatures alike: the generated runtime
+  checks it once per instruction-pointer round
+  (`ThrowIfCancellationRequested`), so a pure computation loop
+  stops too, not only I/O awaits. A single long-running
+  instruction (for example `k` with an astronomical count) is
+  not interrupted until it returns to the round loop.
 - **No state capture or state tokens.** Execution state lives in
   local variables and cannot be captured, serialized, or resumed;
   generated methods neither issue nor accept the base58 state

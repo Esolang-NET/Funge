@@ -313,7 +313,9 @@ public class FungeSyncFastPathTests
     {
         // A synchronous k over '$' with an astronomical count:
         // cancellation must interrupt the operand loop and surface
-        // as the normal end event, with k itself not completed.
+        // as the normal end event, with k itself not completed. The
+        // count cannot complete, so the outcome does not depend on
+        // execution speed, only on the timer firing.
         using var cancellation = CancellationTokenSource
             .CreateLinkedTokenSource(CancellationToken);
         cancellation.CancelAfter(TimeSpan.FromMilliseconds(200));
@@ -396,5 +398,144 @@ public class FungeSyncFastPathTests
             out var captured, out var reason)).IsFalse();
         await Assert.That(captured).IsNull();
         await Assert.That(reason).Contains("nested k");
+    }
+
+    sealed class HandlerFingerprint(
+        Func<IFungeExecutionContext, ValueTask> handler) : IFingerprint
+    {
+        public int Handprint => FingerprintHandprint.Compute("TEST");
+        public IReadOnlyDictionary<char, FingerprintInstructionDefinition>
+            Instructions { get; } =
+            new Dictionary<char, FingerprintInstructionDefinition>
+            {
+                ['A'] = new(handler),
+            };
+    }
+
+    static FungeProcessorOptions WithHandler(
+        Func<IFungeExecutionContext, ValueTask> handler)
+        => new()
+        {
+            Fingerprints = [new HandlerFingerprint(handler)],
+            CommandLineArguments = [],
+            EnvironmentVariables = [],
+        };
+
+    static async Task AssertBothModesWithOptions(
+        string source, FungeProcessorOptions options,
+        string expectedOutput, long expectedSteps,
+        CancellationToken cancellationToken)
+    {
+        foreach (var emitStepEvents in new[] { false, true })
+        {
+            var result = await Collect(
+                source, emitStepEvents, options, cancellationToken);
+            await Assert.That(result.Output).IsEqualTo(expectedOutput);
+            await Assert.That(result.CompletedCells[^1])
+                .IsEqualTo(-(int)expectedSteps);
+        }
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task SynchronousFingerprintHandler_CompletesBothModes(
+        CancellationToken CancellationToken)
+        // The handler completes synchronously without events, so
+        // the step finishes on the synchronous path in both modes.
+        => await AssertBothModesWithOptions(
+            "\"TSET\"4($$A.@",
+            WithHandler(ctx => { ctx.Push(7); return default; }),
+            "7 ", 13, CancellationToken);
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task IterateSynchronousFingerprintOperand_BothModes(
+        CancellationToken CancellationToken)
+        // k over a synchronous fingerprint instruction: every
+        // iteration is attempted and completed synchronously. The
+        // operand cell also runs once normally after k advances
+        // onto it, hence four A steps in total.
+        => await AssertBothModesWithOptions(
+            "\"TSET\"4($$3kA.@",
+            WithHandler(ctx => { ctx.Push(7); return default; }),
+            "7 ", 18, CancellationToken);
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task IterateOutputFingerprintOperand_FallsBackToRelay(
+        CancellationToken CancellationToken)
+        // k over an output-emitting fingerprint instruction: the
+        // first iteration cannot complete without events, so the
+        // k falls back to the async relay for it and the remaining
+        // iterations, in both modes.
+        => await AssertBothModesWithOptions(
+            "\"TSET\"4($$3kA@",
+            WithHandler(async ctx =>
+            {
+                if (ctx is IFungeOutputContext output)
+                    await output.WriteCharAsync('x');
+            }),
+            "xxxx", 17, CancellationToken);
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task IterateAsyncFingerprintOperand_FallsBackToRelay(
+        CancellationToken CancellationToken)
+        // k over a handler that completes asynchronously without
+        // events: the relay waits for each completion.
+        => await AssertBothModesWithOptions(
+            "\"TSET\"4($$3kA.@",
+            WithHandler(async ctx =>
+            {
+                await Task.Yield();
+                ctx.Push(7);
+            }),
+            "7 ", 18, CancellationToken);
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task FingerprintHandlerEmitsWithoutAwaiting_Relayed(
+        CancellationToken CancellationToken)
+        // The handler emits output and completes without awaiting
+        // the response: the pending event is still relayed.
+        => await AssertBothModesWithOptions(
+            "\"TSET\"4($$A@",
+            WithHandler(ctx =>
+            {
+                if (ctx is IFungeOutputContext output)
+                    _ = output.WriteCharAsync('y');
+                return default;
+            }),
+            "y", 12, CancellationToken);
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task FingerprintHandlerFaultedTask_EndsInstruction(
+        CancellationToken CancellationToken)
+        // A handler whose returned task faults without emitting
+        // events ends the instruction and execution continues,
+        // exactly as the relay enumerator treated it.
+        => await AssertBothModesWithOptions(
+            "\"TSET\"4($$A1.@",
+            WithHandler(async _ =>
+            {
+                await Task.Yield();
+                throw new InvalidOperationException("handler fault");
+            }),
+            "1 ", 14, CancellationToken);
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task FingerprintHandlerSynchronousThrow_Propagates(
+        CancellationToken CancellationToken)
+    {
+        // A synchronous throw from the handler delegate itself is
+        // not a faulted task: it propagates to the consumer.
+        var options = WithHandler(
+            _ => throw new InvalidOperationException("sync throw"));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Collect(
+                "\"TSET\"4($$A@", emitStepEvents: false, options,
+                CancellationToken));
     }
 }
