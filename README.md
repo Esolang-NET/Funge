@@ -136,6 +136,12 @@ dotnet tool install -g dotnet-funge
 dotnet tool install -g dotnet-funge-mcp
 ```
 
+The MCP server is also distributed as `.mcpb` (MCP Bundle) assets on each
+GitHub Release (`dotnet-funge-mcp-<tag>-<rid>.mcpb` for win-x64, linux-x64,
+osx-x64, and osx-arm64) for MCP hosts that install bundles directly; see the
+[dotnet-funge-mcp README](./Interpreter.Mcp/README.md#install). On other
+platforms, `dnx dotnet-funge-mcp` runs the same server via NuGet.
+
 ## Choose Package
 
 | Want to do | Package |
