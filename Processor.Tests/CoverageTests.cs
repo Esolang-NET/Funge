@@ -553,6 +553,17 @@ public class CoverageTests
     }
 
     [Test]
+    public async Task Enumerator_SyncFunctionWithoutIoCompletes()
+    {
+        // Dispatch normally completes such handlers before an
+        // enumerator exists; the enumerator itself still ends
+        // immediately when handed one directly.
+        var enumerator = CreateEnumerator(_ => default);
+        await Assert.That(await enumerator.MoveNextAsync()).IsFalse();
+        enumerator.Dispose();
+    }
+
+    [Test]
     public async Task Enumerator_AsyncFunctionWithoutIoCompletes()
     {
         var enumerator = CreateEnumerator(async _ => await Task.Yield());

@@ -5,28 +5,28 @@ abstract partial class FungeFingerprintExecutionContext : IFungeModeContext
     /// <inheritdoc/>
     public bool HoverMode
     {
-        get => Ip.HoverMode;
-        set => Ip.HoverMode = value;
+        get => ((IFungeModeContext)Ip).HoverMode;
+        set => ((IFungeModeContext)Ip).HoverMode = value;
     }
 
     /// <inheritdoc/>
     public bool InvertMode
     {
-        get => Ip.InvertMode;
-        set => Ip.InvertMode = value;
+        get => ((IFungeModeContext)Ip).InvertMode;
+        set => ((IFungeModeContext)Ip).InvertMode = value;
     }
 
     /// <inheritdoc/>
     public bool QueueMode
     {
-        get => Ip.QueueMode;
-        set => Ip.QueueMode = value;
+        get => ((IFungeModeContext)Ip).QueueMode;
+        set => ((IFungeModeContext)Ip).QueueMode = value;
     }
 
     /// <inheritdoc/>
     public bool SwitchMode
     {
-        get => Ip.SwitchMode;
-        set => Ip.SwitchMode = value;
+        get => ((IFungeModeContext)Ip).SwitchMode;
+        set => ((IFungeModeContext)Ip).SwitchMode = value;
     }
 }

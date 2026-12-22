@@ -1,4 +1,5 @@
 using Esolang.Funge.Interpreter.Step;
+using Esolang.Funge.Processor;
 
 namespace Esolang.Funge.Interpreter.Mcp.Tests;
 
@@ -328,12 +329,34 @@ public class FungeStepEngineTests
         // its output limit).
         using var timeout = new CancellationTokenSource();
         var result = await FungeMcpTools.RunCore(
-            "\"LCNC\"4($$A@", string.Empty,
+            "\"LCNC\"4($$1.A@", string.Empty,
             [new CancellingFingerprint(timeout)],
             timeoutMs: 1234, maxOutputBytes: 1024, maxSteps: 1000,
             cancellationToken: CancellationToken.None,
             timeoutToken: timeout.Token);
         await Assert.That(result.Status).IsEqualTo("timeout");
+        // Output produced before the budget ran out is reported.
+        await Assert.That(result.OutputText).StartsWith("1 ");
+    }
+
+    [Test]
+    public async Task ResolveStateToken_CancelledDuringDecode_ReportsTimeout()
+    {
+        // The budget expires while a maximum-length token is still
+        // decoding (base58 conversion of that length runs far past
+        // the delay), so the decoder's cancellation check reports
+        // the timeout. The pre-cancelled tests cover the
+        // exhausted-before-decode path; this covers expiry
+        // mid-decode, which production timers produce.
+        using var timeout = new CancellationTokenSource(
+            TimeSpan.FromMilliseconds(100));
+        var resolved = FungeStepEngine.ResolveStateToken(
+            new string('z', FungeStateTokenCodec.MaxTokenLength),
+            source: null, input: "",
+            suppliedFingerprintNames: null, inputClosed: null,
+            Policy(), validateSource: null,
+            timeout.Token, CancellationToken.None, timeoutMs: 1234);
+        await Assert.That(resolved.TimedOut).IsTrue();
     }
 
     [Test]

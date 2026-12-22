@@ -304,7 +304,10 @@ public sealed partial class FungeProcessor
                 var fingerprintStart = StartFingerprintInstruction(
                     frame, semStack.Peek(), cancellationToken);
                 frameOwned = false;
-                return fingerprintStart;
+                if (fingerprintStart.Enumerator is not null)
+                    return fingerprintStart;
+                CleanupStepFrame(frame);
+                return new InstructionStart(null, CompleteStep(frame));
             }
             if (!TryExecuteCoreSynchronously(frame, cancellationToken))
             {
@@ -377,9 +380,11 @@ public sealed partial class FungeProcessor
         }
         if (handlerTask.IsCompleted && !context.HasPendingEvents)
         {
+            // Synchronous completion: the caller owns frame cleanup
+            // and step completion, as on the core synchronous path,
+            // so a throw there cannot clean the frame up twice.
             _operationBudget.End();
-            CleanupStepFrame(frame);
-            return new InstructionStart(null, CompleteStep(frame));
+            return new InstructionStart(null, null);
         }
         var enumerator = ExecuteStepAsync(
                 frame, null, cancellationToken,
@@ -1462,16 +1467,10 @@ public sealed partial class FungeProcessor
             default:
                 // A-Z with loaded semantics is dispatched by
                 // StartInstruction before this core runs and never
-                // reaches here; the return below only guards that
-                // routing. Unloaded A-Z reflects, and all other
+                // reaches here. Unloaded A-Z reflects, and all other
                 // characters are no-ops.
                 if (cell is >= 'A' and <= 'Z')
-                {
-                    if (ip.Semantics.TryGetValue((char)cell, out var semStack)
-                        && semStack.Count > 0)
-                        return false;
                     ip.Delta = ip.Delta.Reflect();
-                }
                 break;
         }
         return true;

@@ -89,17 +89,37 @@ abstract partial class FungeFingerprintExecutionContext(
     }
 
     // Creates the waiter lists if needed and returns them. The
-    // enumerator calls this before waiting; Emit calls it before
-    // signalling.
-    internal (List<TaskCompletionSource<IOEvent>> RequestWaiters,
+    // caller must hold IoGate: list creation, appends, and index
+    // reads are serialized through it.
+    (List<TaskCompletionSource<IOEvent>> RequestWaiters,
         List<TaskCompletionSource> ResponseWaiters) EnsureWaiters()
     {
+        ioEventRequestWaiters ??=
+            [new TaskCompletionSource<IOEvent>(TaskCreationOptions.RunContinuationsAsynchronously)];
+        ioEventResponseWaiters ??= [];
+        return (ioEventRequestWaiters, ioEventResponseWaiters);
+    }
+
+    // Registers one emitted event: appends the next request waiter
+    // and this event's response waiter, then returns the request
+    // waiter to signal and the response task to hand back. The
+    // response waiter is registered before the request is signalled:
+    // the consumer wakes on the request and immediately looks the
+    // response waiter up by index, so signalling first would race
+    // with this registration when an instruction emits several IO
+    // events.
+    internal (TaskCompletionSource<IOEvent> Request, Task Response) RegisterEmit()
+    {
+        var source = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
         lock (IoGate)
         {
-            ioEventRequestWaiters ??=
-                [new TaskCompletionSource<IOEvent>(TaskCreationOptions.RunContinuationsAsynchronously)];
-            ioEventResponseWaiters ??= [];
-            return (ioEventRequestWaiters, ioEventResponseWaiters);
+            var (requestWaiters, responseWaiters) = EnsureWaiters();
+            var last = requestWaiters[^1];
+            requestWaiters.Add(new TaskCompletionSource<IOEvent>(
+                TaskCreationOptions.RunContinuationsAsynchronously));
+            responseWaiters.Add(source);
+            return (last, source.Task);
         }
     }
 
@@ -108,16 +128,14 @@ abstract partial class FungeFingerprintExecutionContext(
     // enumerator's index access.
     internal TaskCompletionSource<IOEvent> RequestWaiterAt(int index)
     {
-        var (requestWaiters, _) = EnsureWaiters();
         lock (IoGate)
-            return requestWaiters[index];
+            return EnsureWaiters().RequestWaiters[index];
     }
 
     internal TaskCompletionSource ResponseWaiterAt(int index)
     {
-        var (_, responseWaiters) = EnsureWaiters();
         lock (IoGate)
-            return responseWaiters[index];
+            return EnsureWaiters().ResponseWaiters[index];
     }
 
     // Cancels any waiters, for enumerator disposal under cancellation.

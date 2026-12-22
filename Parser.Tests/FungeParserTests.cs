@@ -176,6 +176,15 @@ public class FungeSpaceTests
     }
 
     [Test]
+    public async Task ParseCharArray_BindsToSpanOverload()
+    {
+        char[] source = ['6', '4', '+', '@'];
+        var space = FungeParser.Parse(source);
+        await Assert.That(space[new FungeVector(0, 0)]).IsEqualTo('6');
+        await Assert.That(space[new FungeVector(3, 0)]).IsEqualTo('@');
+    }
+
+    [Test]
     public async Task ParseSpan_EmptyAndPreCancelled()
     {
         var space = FungeParser.Parse([]);
