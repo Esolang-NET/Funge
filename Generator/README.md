@@ -2,7 +2,7 @@
 
 Roslyn source generator that compiles [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown) programs into C# partial methods at build time.
 
-> **Version note:** This README describes **4.1.2**. The fingerprint descriptor /
+> **Version note:** This README describes **4.2.0**. The fingerprint descriptor /
 > parameter-injection form below is a 4.0.0 feature and is not available in 3.2.2.
 
 ## Overview
@@ -45,7 +45,7 @@ The generator reads the Funge-98 source (from a file or inline) and emits a comp
 Input (`string`, `TextReader`, `PipeReader`) and output-sink
 (`TextWriter` / `PipeWriter`) parameters may also be declared in nullable
 form (`string?`, `TextReader?`, `PipeWriter?`, and so on; `string?` input
-was added after 4.1.2 and is not yet released). Passing an actual `null` string is empty
+was added in 4.2.0). Passing an actual `null` string is empty
 input, and an actual `null` reader/writer is treated as `TextReader.Null` /
 `TextWriter.Null` (input reads as EOF, output is discarded). A scalar
 `string?` is always the input, even when named `args` or `envs`: the

@@ -2,7 +2,7 @@
 
 Shared abstractions and built-in fingerprint implementations for [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown).
 
-> **Version note:** This README describes **4.1.2**. The fingerprint descriptor /
+> **Version note:** This README describes **4.2.0**. The fingerprint descriptor /
 > parameter-injection form and the state-capture capabilities are 4.0.0 features
 > and are not available in 3.2.2.
 
