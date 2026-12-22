@@ -202,7 +202,17 @@ public class BaseFingerprintTests
 
     [Test]
     [Arguments("zz", 2)]
-    [Arguments("10", 3)]
+    [Arguments("2", 2)]
+    [Arguments("ZZZZZZZ", 36)]
+    [Arguments("", 36)]
+    [Arguments("-", 36)]
+    [Arguments("1.5", 36)]
+    [Arguments("8", 7)]
+    [Arguments("ZIK0ZK", 36)]
+    [Arguments("-ZIK0ZL", 36)]
+    [Arguments("+", 36)]
+    [Arguments("   ", 36)]
+    [Arguments("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ", 36)]
     public async Task Instruction_I_InvalidInput_PushesZero(string input, int baseVal)
     {
         var fp = new BaseFingerprint();
@@ -216,4 +226,97 @@ public class BaseFingerprintTests
         await Assert.That(ctx.Reflected).IsFalse();
     }
 
+
+    [Test]
+    [Arguments(5, 3, "12")]
+    [Arguments(35, 36, "Z")]
+    [Arguments(-35, 36, "-Z")]
+    [Arguments(255, 10, "255")]
+    [Arguments(0, 36, "0")]
+    [Arguments(int.MinValue, 36, "-ZIK0ZK")]
+    [Arguments(int.MaxValue, 36, "ZIK0ZJ")]
+    // Bases 2/8/16 keep the established two's-complement form.
+    [Arguments(-1, 16, "FFFFFFFF")]
+    public async Task Instruction_N_OutputInAnyBaseFrom2To36(
+        int number, int baseVal, string expected)
+    {
+        var fp = new BaseFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(number);
+        ctx.Push(baseVal);
+
+        await (await Instruction(fp, 'N'))(ctx);
+
+        await Assert.That(ctx.Output).IsEqualTo(expected);
+        await Assert.That(ctx.Reflected).IsFalse();
+    }
+
+    [Test]
+    [Arguments(37)]
+    [Arguments(1)]
+    [Arguments(0)]
+    [Arguments(-2)]
+    public async Task Instruction_N_InvalidBase_ReflectsWithoutOutput(int baseVal)
+    {
+        var fp = new BaseFingerprint();
+        var ctx = new TestContext();
+        ctx.Push(42);
+        ctx.Push(5);
+        ctx.Push(baseVal);
+
+        await (await Instruction(fp, 'N'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+        await Assert.That(ctx.Output).IsEqualTo(string.Empty);
+        // Both operands are consumed; the sentinel stays on top.
+        await Assert.That(ctx.Pop()).IsEqualTo(42);
+    }
+
+    [Test]
+    [Arguments("10", 3, 3)]
+    [Arguments("Z", 36, 35)]
+    [Arguments("z", 36, 35)]
+    [Arguments("-Z", 36, -35)]
+    [Arguments("+Z", 36, 35)]
+    [Arguments("1aZ", 36, 1691)]
+    [Arguments("  -z  ", 36, -35)]
+    [Arguments("-ZIK0ZK", 36, int.MinValue)]
+    [Arguments("ZIK0ZJ", 36, int.MaxValue)]
+    public async Task Instruction_I_ReadsAnyBaseFrom2To36(
+        string input, int baseVal, int expected)
+    {
+        var fp = new BaseFingerprint();
+        var ctx = new TestContext();
+        ctx.EnqueueInput(input);
+        ctx.Push(baseVal);
+
+        await (await Instruction(fp, 'I'))(ctx);
+
+        await Assert.That(ctx.Pop()).IsEqualTo(expected);
+        await Assert.That(ctx.Reflected).IsFalse();
+    }
+
+    [Test]
+    [Arguments(37)]
+    [Arguments(1)]
+    [Arguments(0)]
+    [Arguments(-2)]
+    public async Task Instruction_I_InvalidBase_ReflectsWithoutReading(int baseVal)
+    {
+        var fp = new BaseFingerprint();
+        var ctx = new TestContext();
+        ctx.EnqueueInput("10");
+        ctx.Push(42);
+        ctx.Push(baseVal);
+
+        await (await Instruction(fp, 'I'))(ctx);
+
+        await Assert.That(ctx.Reflected).IsTrue();
+        // The base operand is consumed, nothing is pushed, and the
+        // input line is not consumed: a following valid read sees it.
+        await Assert.That(ctx.Pop()).IsEqualTo(42);
+        ctx.Push(10);
+        await (await Instruction(fp, 'I'))(ctx);
+        await Assert.That(ctx.Pop()).IsEqualTo(10);
+    }
 }

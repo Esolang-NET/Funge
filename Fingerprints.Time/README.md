@@ -4,7 +4,7 @@
 
 ## Overview
 
-Provides instructions for retrieving the current system date/time fields, with a per-instruction-pointer switch between local time and GMT.
+Provides instructions for retrieving the current system date/time fields, with a per-instruction-pointer switch between local time and GMT. Without an instruction-pointer context (a host that does not provide one), every instruction reflects and pushes nothing, since the GMT/local mode is per instruction pointer.
 
 ## Supported Instructions
 

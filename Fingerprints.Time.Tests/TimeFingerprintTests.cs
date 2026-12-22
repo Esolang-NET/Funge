@@ -190,15 +190,28 @@ public class TimeFingerprintTests
     }
 
     [Test]
-    public async Task GetterWithoutIpContext_ReflectsButStillPushesLocalValue()
+    [Arguments('D')]
+    [Arguments('F')]
+    [Arguments('H')]
+    [Arguments('M')]
+    [Arguments('O')]
+    [Arguments('S')]
+    [Arguments('W')]
+    [Arguments('Y')]
+    public async Task GetterWithoutIpContext_ReflectsWithoutPushing(char instruction)
     {
+        // The GMT/local mode is per instruction pointer, so without
+        // an instruction-pointer context the getter cannot know
+        // which clock to read: like G/L, it reflects and pushes
+        // nothing (the sentinel stays on top).
         var fp = new TimeFingerprint();
         var ctx = new CoreOnlyContext();
+        ctx.Push(-1);
 
-        await (await Instruction(fp, 'Y'))(ctx);
+        await (await Instruction(fp, instruction))(ctx);
 
         await Assert.That(ctx.Reflected).IsTrue();
-        await Assert.That(ctx.Pop()).IsEqualTo(DateTime.Now.Year);
+        await Assert.That(ctx.Pop()).IsEqualTo(-1);
     }
 
     [Test]

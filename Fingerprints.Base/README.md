@@ -16,6 +16,8 @@ Provides numeric base conversion I/O instructions.
 | `N` | Output `n` in base `b`. |
 | `O` | Output the top stack value in octal. |
 
+`I` and `N` accept bases 2 through 36 (digits above 9 are `A`-`Z`) and reflect on a base outside that range; `I` also reflects at EOF and does not consume the input line when the base is invalid. Input digits are case-insensitive, and an unparseable line pushes `0`. Negative values use the two's-complement form in bases 2/8/16 and sign-magnitude in other bases.
+
 ## Installation
 
 ```bash
