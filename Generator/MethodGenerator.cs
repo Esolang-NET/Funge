@@ -457,8 +457,51 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
         string? argsExpr = null;
         string? envsExpr = null;
 
+        // The shared binder binds a non-nullable (or oblivious)
+        // string parameter as the input but leaves a nullable
+        // string (string?) unhandled, so normalize it here, the
+        // same shape the Piet generator uses: a string? parameter
+        // becomes the string input, and a null argument is treated
+        // as empty input by the ?? string.Empty in EmitBody. The
+        // normalization is interleaved with the args/envs binding
+        // below instead of requiring every unhandled parameter to
+        // be a nullable string (Piet's form), because Funge's
+        // unhandled set may also carry the args/envs containers.
+        // A scalar string? is never a string container, so the
+        // name heuristic cannot capture it as args/envs even when
+        // it is named e.g. "args". Unhandled parameters are
+        // examined in declaration order, so the first problem among
+        // them (duplicate input, duplicate args/envs, or an
+        // unsupported parameter) is the one reported; an explicit
+        // input the binder already bound counts as the first input
+        // even when the string? is declared before it, so
+        // (string? first, string second) reports the duplicate on
+        // first, as in Piet.
         foreach (var p in binding.UnhandledParameters)
         {
+            if (IsNullableOrObliviousStringParameter(p, types))
+            {
+                if (binding.HasExplicitInput)
+                    return new(binding, FungeError: new DuplicateInput(p, binding.InputKind, p.Locations.FirstOrDefault()));
+                // The binder hands over verbatim-escaped names for
+                // the expressions it constructs, and EmitBody emits
+                // InputExpression as-is, so escape here too: a
+                // keyword-named input (string? @using) must stay
+                // compilable.
+                binding = new MethodSignatureBinding(
+                    binding.ReturnKind,
+                    MethodInputKind.String,
+                    binding.OutputKind,
+                    Identifiers.Escape(p.Name),
+                    binding.OutputExpression,
+                    binding.CancellationTokenName,
+                    binding.LoggerExpression,
+                    binding.IsLoggerFromParameter,
+                    binding.UnhandledParameters,
+                    null);
+                continue;
+            }
+
             var type = p.Type;
             // Funge-specific logic: match string array or IEnumerable<string> for args/envs
             var isStringContainer = false;
@@ -515,6 +558,19 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
         return new(binding, argsExpr, envsExpr, fingerprintsExpr);
     }
+
+    // A string parameter the shared binder does not bind as the
+    // input itself: annotated nullable (string?), or oblivious
+    // under #nullable disable if a binder version leaves that
+    // unhandled too. By-reference forms are excluded: the
+    // generated implementing declaration does not repeat ref/in/out
+    // modifiers, so normalizing one would emit a declaration that
+    // does not match the defining one; it stays unsupported
+    // (FG0003) like any other unhandled parameter.
+    static bool IsNullableOrObliviousStringParameter(IParameterSymbol parameter, KnownTypes types)
+        => parameter.RefKind == RefKind.None
+            && types.IsString(parameter.Type, null)
+            && parameter.NullableAnnotation != NullableAnnotation.NotAnnotated;
 
     /// <summary>
     /// Resolves a member name to an expression that returns
@@ -764,7 +820,12 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
         // argument is treated as TextReader.Null / TextWriter.Null
         // (input reads as EOF, output is discarded) instead of
         // dereferencing or passing the maybe-null value on, which
-        // would warn CS8602/CS8604 in the generated code.
+        // would warn CS8602/CS8604 in the generated code. A string
+        // input may likewise be declared string? (normalized in
+        // BindExecutionSignature); a null argument is empty input.
+        // InputExpression is a single (possibly verbatim-escaped)
+        // identifier, so the ?? inside the StringReader constructor
+        // argument needs no extra parentheses.
         var inputExpr = binding.InputKind switch
         {
             MethodInputKind.String => $"new {Names.StringReader}({binding.InputExpression} ?? string.Empty)",

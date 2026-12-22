@@ -103,7 +103,7 @@ public static class DiagnosticDescriptors
     public static readonly DiagnosticDescriptor RequiredInputInterface = new(
         id: "FG0009",
         title: "Input interface required",
-        messageFormat: "Method '{0}' uses Funge input instructions but has no input (string, TextReader, or PipeReader parameter)",
+        messageFormat: "Method '{0}' uses Funge input instructions but has no input (string, string?, TextReader, or PipeReader parameter)",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);

@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `Esolang.Funge.Generator`: a `string?` input parameter is now accepted, matching the Piet generator. The shared signature binder leaves a nullable string unhandled, so the Funge generator normalizes it to the string input itself; a `null` argument is treated as empty input (`input ?? string.Empty`), with no CS8602/CS8604 warning in the generated code. A scalar `string?` is always the input, even when named `args`/`envs` (the args/envs heuristic only matches `string[]` / `IEnumerable<string>` containers, which still bind alongside a `string?` input in either parameter order). Declaring two input parameters — `string` plus `string?`, two `string?`, or a reader plus `string?` — is reported as the existing duplicate-parameter diagnostic FG0006, and a by-reference `string?` (`ref string?`) stays unsupported (FG0003). The FG0009 message now lists `string?` among the input forms.
+
 ## [4.1.2] - 2026-12-22
 
 ### Changed

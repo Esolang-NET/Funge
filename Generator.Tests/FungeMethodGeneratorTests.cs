@@ -1271,6 +1271,234 @@ public class FungeMethodGeneratorTests
         }
     }
 
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task NullableStringInput_NullTreatedAsEmptyInput_GeneratesAndRuns(CancellationToken CancellationToken)
+    {
+        // A string? input parameter is accepted (the shared binder
+        // leaves it unhandled, so the Funge generator normalizes it
+        // the way the Piet generator does); a null argument is empty
+        // input, so '~' hits EOF, reflects, and the program prints
+        // nothing. Keyword-named and generic-method shapes must
+        // keep working too.
+        var source = """
+            #nullable enable
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "~,@")]
+                public static partial string Run(string? input = null);
+
+                [GenerateFungeMethod(InlineSource = "~,@")]
+                public static partial string RunKeyword(string? @using);
+
+                [GenerateFungeMethod(InlineSource = "~,@")]
+                public static partial string RunGeneric<T>(string? input) where T : class;
+            }
+            """;
+        var driver = RunGeneratorsAndUpdateCompilation(source, out var comp, out var diag,
+            cancellationToken: CancellationToken);
+        try
+        {
+            AssertNoErrors(diag, comp);
+            await Assert.That(diag.Any(d => d.Id == "FG0009")).IsFalse()
+                .Because("a string? parameter counts as the input interface");
+
+            var generated = string.Join("\n",
+                driver.GetRunResult().GeneratedTrees.Select(static t => t.ToString()));
+            await Assert.That(generated)
+                .Contains("new global::System.IO.StringReader(input ?? string.Empty)")
+                .Because("nullable string input must be treated as empty input when null");
+            await Assert.That(generated)
+                .Contains("new global::System.IO.StringReader(@using ?? string.Empty)")
+                .Because("keyword-named nullable string input must stay verbatim-escaped");
+
+            var asm = await EmitAsync(comp, CancellationToken);
+            var t = asm.GetType("TestProject.TestClass")!;
+
+            await Assert.That((string?)t.GetMethod("Run")!.Invoke(null, [null])).IsEqualTo("");
+            await Assert.That((string?)t.GetMethod("Run")!.Invoke(null, ["A"])).IsEqualTo("A");
+            await Assert.That((string?)t.GetMethod("RunKeyword")!.Invoke(null, [null])).IsEqualTo("");
+            await Assert.That((string?)t.GetMethod("RunKeyword")!.Invoke(null, ["B"])).IsEqualTo("B");
+            var generic = t.GetMethod("RunGeneric")!.MakeGenericMethod(typeof(string));
+            await Assert.That((string?)generic.Invoke(null, [null])).IsEqualTo("");
+            await Assert.That((string?)generic.Invoke(null, ["C"])).IsEqualTo("C");
+        }
+        catch (Exception e) when (e is AssertionException or TargetInvocationException)
+        {
+            LogDiagnostics(diag, comp, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task NullableStringInput_WithArgsEnvs_BindsAsInput(CancellationToken CancellationToken)
+    {
+        // A scalar string? named "args" is the input, never the
+        // args container, because the args/envs heuristic only
+        // matches string containers; a real args/envs container
+        // alongside a string? input binds as args/envs in either
+        // parameter order.
+        var source = """
+            #nullable enable
+            using Esolang.Funge;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "~,@")]
+                public static partial string RunNamedArgs(string? args);
+
+                [GenerateFungeMethod(InlineSource = "~,@")]
+                public static partial string RunWithArgsEnvs(string? input, string[] args, IEnumerable<string> envs);
+
+                [GenerateFungeMethod(InlineSource = "~,@")]
+                public static partial string RunArgsFirst(string[] args, string? input);
+
+                [GenerateFungeMethod(InlineSource = "~,@")]
+                public static partial Task<string> RunAsync(string? input);
+
+                [GenerateFungeMethod(InlineSource = "~,@")]
+                public static partial void RunWriter(string? input, System.IO.TextWriter output, System.Threading.CancellationToken cancellationToken);
+            }
+            """;
+        var driver = RunGeneratorsAndUpdateCompilation(source, out var comp, out var diag,
+            cancellationToken: CancellationToken);
+        try
+        {
+            AssertNoErrors(diag, comp);
+
+            var generated = string.Join("\n",
+                driver.GetRunResult().GeneratedTrees.Select(static t => t.ToString()));
+            await Assert.That(generated)
+                .Contains("CancellationToken.None, args, envs);")
+                .Because("real args/envs containers must be passed through alongside a string? input");
+            await Assert.That(generated)
+                .Contains("new global::System.IO.StringReader(args ?? string.Empty)")
+                .Because("a scalar string? named args is the input, not the args container");
+
+            var asm = await EmitAsync(comp, CancellationToken);
+            var t = asm.GetType("TestProject.TestClass")!;
+
+            await Assert.That((string?)t.GetMethod("RunNamedArgs")!.Invoke(null, ["D"])).IsEqualTo("D");
+            await Assert.That((string?)t.GetMethod("RunWithArgsEnvs")!
+                .Invoke(null, [null, new[] { "a" }, new[] { "K=V" }])).IsEqualTo("");
+            await Assert.That((string?)t.GetMethod("RunWithArgsEnvs")!
+                .Invoke(null, ["E", new[] { "a" }, new[] { "K=V" }])).IsEqualTo("E");
+            await Assert.That((string?)t.GetMethod("RunArgsFirst")!
+                .Invoke(null, [new[] { "a" }, null])).IsEqualTo("");
+            await Assert.That(await (Task<string>)t.GetMethod("RunAsync")!.Invoke(null, [null])!)
+                .IsEqualTo("");
+            using var writer = new StringWriter();
+            t.GetMethod("RunWriter")!.Invoke(null, ["F", writer, System.Threading.CancellationToken.None]);
+            await Assert.That(writer.ToString()).IsEqualTo("F");
+            using var nullWriter = new StringWriter();
+            t.GetMethod("RunWriter")!.Invoke(null, [null, nullWriter, System.Threading.CancellationToken.None]);
+            await Assert.That(nullWriter.ToString()).IsEqualTo("");
+        }
+        catch (Exception e) when (e is AssertionException or TargetInvocationException)
+        {
+            LogDiagnostics(diag, comp, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task NullableStringInputDuplicates_ReportFG0006(CancellationToken CancellationToken)
+    {
+        // The same duplicate-input diagnostic the Piet generator
+        // reports for these shapes, in Funge's FG0006 form; an
+        // args container alongside does not mask the duplicate.
+        var source = """
+            #nullable enable
+            using Esolang.Funge;
+            using System.IO;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void DupString(string input, string? extra);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void DupNullable(string? first, string? second);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void DupReader(TextReader input, string? extra);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void DupNullableWithArgs(string? first, string? second, string[] args);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void DupStringWithArgs(string input, string[] args, string? extra);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void DupNullableFirst(string? first, string second);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void DupNullableReader(string? first, TextReader second);
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(source, out var comp, out var diag,
+            cancellationToken: CancellationToken);
+        try
+        {
+            await Assert.That(diag.Count(d => d.Id == "FG0006")).IsEqualTo(7)
+                .Because(string.Join("\n", diag.Select(static d => d.ToString())));
+            await Assert.That(diag.Any(d => d.Id == "FG0003")).IsFalse()
+                .Because(string.Join("\n", diag.Select(static d => d.ToString())));
+        }
+        catch (Exception e) when (e is AssertionException or TargetInvocationException)
+        {
+            LogDiagnostics(diag, comp, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task NullableStringInputUnsupportedShapes_ReportFG0003(CancellationToken CancellationToken)
+    {
+        // By-reference string? stays unsupported (the generated
+        // implementing declaration does not repeat ref/in/out), and
+        // a string? input does not excuse another unsupported
+        // parameter.
+        var source = """
+            #nullable enable
+            using Esolang.Funge;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void RefNullable(ref string? input);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void NullablePlusInvalid(string? input, int value);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void InNullable(in string? input);
+
+                [GenerateFungeMethod(InlineSource = "@")]
+                public static partial void OutNullable(out string? input);
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(source, out var comp, out var diag,
+            cancellationToken: CancellationToken);
+        try
+        {
+            await Assert.That(diag.Count(d => d.Id == "FG0003")).IsEqualTo(4)
+                .Because(string.Join("\n", diag.Select(static d => d.ToString())));
+        }
+        catch (Exception e) when (e is AssertionException or TargetInvocationException)
+        {
+            LogDiagnostics(diag, comp, CancellationToken);
+            throw;
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Diagnostic tests
     // -----------------------------------------------------------------------
