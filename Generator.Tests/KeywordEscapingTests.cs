@@ -155,6 +155,70 @@ public class KeywordEscapingTests
     }
 
     [Test]
+    public async Task KeywordNames_AsyncEnumerableCancellationToken_GetsEnumeratorCancellation()
+    {
+        // Regression: the [EnumeratorCancellation] placement check
+        // compares the parameter's bare symbol name against the
+        // name handed over by the shared signature binder, which
+        // returns the verbatim-escaped form (@event) in newer
+        // versions. Both forms must match, or a keyword-named
+        // token on an IAsyncEnumerable<byte> method silently loses
+        // the attribute when the binder is updated.
+        var output = RunGenerator(new MethodGenerator().AsSourceGenerator(), """
+            using System.Collections.Generic;
+            using System.Threading;
+            using Esolang.Funge;
+
+            namespace Sample;
+
+            public partial class WithKeywordAsyncCancellation
+            {
+                [GenerateFungeMethod(InlineSource = "@")]
+                public partial IAsyncEnumerable<byte> Run(CancellationToken @event);
+            }
+            """);
+        await AssertCompiles(output);
+        var generated = string.Join("\n",
+            output.SyntaxTrees.Where(static t => t.FilePath.Contains(".g.cs"))
+                .Select(static t => t.GetText().ToString()));
+        await Assert.That(generated).Contains(
+            "[global::System.Runtime.CompilerServices.EnumeratorCancellation] "
+            + "global::System.Threading.CancellationToken @event");
+    }
+
+    [Test]
+    public async Task IdentifiersEscape_IsIdempotent()
+    {
+        // Binder-provided names may already be escaped; escaping
+        // them again must not produce a double verbatim prefix.
+        await Assert.That(Identifiers.Escape("event")).IsEqualTo("@event");
+        await Assert.That(Identifiers.Escape("@event")).IsEqualTo("@event");
+        await Assert.That(Identifiers.Escape("record")).IsEqualTo("@record");
+        await Assert.That(Identifiers.Escape("@record")).IsEqualTo("@record");
+        await Assert.That(Identifiers.Escape("plain")).IsEqualTo("plain");
+        await Assert.That(Identifiers.Escape("@plain")).IsEqualTo("@plain");
+        await Assert.That(Identifiers.Escape("")).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task IdentifiersMatchesBinderName_AcceptsRawAndEscapedForms()
+    {
+        // The binder version resolved today returns the raw form,
+        // so the escaped-form branch is exercised directly here;
+        // the generator test above covers the end-to-end shape and
+        // will keep passing once the binder returns @event.
+        await Assert.That(Identifiers.MatchesBinderName("event", "event")).IsTrue();
+        await Assert.That(Identifiers.MatchesBinderName("event", "@event")).IsTrue();
+        await Assert.That(Identifiers.MatchesBinderName("value", "@value")).IsTrue();
+        await Assert.That(Identifiers.MatchesBinderName("plain", "plain")).IsTrue();
+        await Assert.That(Identifiers.MatchesBinderName("plain", "@plain")).IsTrue();
+        await Assert.That(Identifiers.MatchesBinderName("event", "class")).IsFalse();
+        await Assert.That(Identifiers.MatchesBinderName("event", "@class")).IsFalse();
+        await Assert.That(Identifiers.MatchesBinderName("event", "@@event")).IsFalse();
+        await Assert.That(Identifiers.MatchesBinderName("event", "@Event")).IsFalse();
+    }
+
+    [Test]
     public async Task GeneratedLocalCollisions_MethodGenerator_Compiles()
     {
         var output = RunGenerator(new MethodGenerator().AsSourceGenerator(), """

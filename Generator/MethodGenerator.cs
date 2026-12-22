@@ -617,9 +617,13 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
 
         var paramList = string.Join(", ", symbol.Parameters.Select(p =>
         {
+            // MatchesBinderName accepts both the raw and the
+            // verbatim-escaped binder form, so a keyword-named
+            // token keeps [EnumeratorCancellation] across the
+            // binder change.
             var prefix = (binding.Binding.IsAsyncEnumerable
                 && binding.Binding.CancellationTokenName is not null
-                && string.Equals(p.Name, binding.Binding.CancellationTokenName, StringComparison.Ordinal))
+                && Identifiers.MatchesBinderName(p.Name, binding.Binding.CancellationTokenName))
                 ? $"[{Names.EnumeratorCancellation}] "
                 : string.Empty;
             return prefix + p.Type.ToDisplayString(FullyQualifiedNullableFormat) + " " + Identifiers.Escape(p.Name);

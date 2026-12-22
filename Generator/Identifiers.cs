@@ -14,11 +14,36 @@ namespace Esolang.Funge.Generator;
 /// </summary>
 static class Identifiers
 {
+    // Idempotent: a name that already carries the verbatim prefix
+    // (the shared signature binder returns escaped names in newer
+    // versions) is returned unchanged instead of being escaped a
+    // second time.
     public static string Escape(string name)
-        => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None
-            || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None
-            ? "@" + name
-            : name;
+        => name.Length > 0 && name[0] == '@'
+            ? name
+            : SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None
+                || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None
+                ? "@" + name
+                : name;
+
+    /// <summary>
+    /// Whether a name handed over by the shared signature binder
+    /// denotes the symbol named <paramref name="symbolName"/>
+    /// (always the bare name). Older binder versions return the
+    /// raw name and newer ones the verbatim-escaped form
+    /// (<c>@event</c>), so both forms match.
+    /// </summary>
+    public static bool MatchesBinderName(string symbolName, string binderName)
+        => string.Equals(symbolName, binderName, StringComparison.Ordinal)
+            // Optional single verbatim prefix, matched directly
+            // rather than via Escape so the check does not depend
+            // on this generator's Roslyn keyword set agreeing with
+            // the binder's.
+            || (symbolName.Length > 0
+                && binderName.Length == symbolName.Length + 1
+                && binderName[0] == '@'
+                && string.CompareOrdinal(
+                    binderName, 1, symbolName, 0, symbolName.Length) == 0);
 
     /// <summary>
     /// The escaped dotted namespace, or <c>null</c> for the global
