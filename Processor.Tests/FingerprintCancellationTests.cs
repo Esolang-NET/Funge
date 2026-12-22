@@ -435,4 +435,52 @@ public class FingerprintCancellationTests
             .Select(static e => e.Output)).IsEquivalentTo([1]);
         await Assert.That(events[^1]).IsTypeOf<EndEvent>();
     }
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task CancellableIoContexts_PreCancelledTokenReturnsCancelledTask(
+        CancellationToken CancellationToken)
+    {
+        // Direct calls on the cancellable capabilities (bypassing
+        // the extension pre-check) with an already-cancelled token
+        // return cancelled tasks and emit no events.
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var fingerprint = new TestFingerprint("PEST",
+            new Dictionary<char, FingerprintInstructionDefinition>
+            {
+                ['A'] = new(async (ctx, cancellationToken) =>
+                {
+                    var input = (IFungeCancellableInputContext)ctx;
+                    var output = (IFungeCancellableOutputContext)ctx;
+                    var rejected = 0;
+                    foreach (var wait in new Func<Task>[]
+                    {
+                        () => input.ReadCharAsync(cancelled.Token),
+                        () => input.ReadIntAsync(cancelled.Token),
+                        () => input.ReadLineAsync(cancelled.Token),
+                        () => output.WriteCharAsync('x', cancelled.Token),
+                        () => output.WriteIntAsync(1, cancelled.Token),
+                        () => output.WriteLineAsync("x", cancelled.Token),
+                        () => output.WriteStringAsync("x", cancelled.Token),
+                    })
+                    {
+                        try
+                        {
+                            await wait();
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            rejected++;
+                        }
+                    }
+                    ctx.Push(rejected);
+                }),
+            });
+        var (_, processor) = Create(
+            "\"TSEP\"4(A.@", fingerprint, CancellationToken);
+        var events = await Collect(processor, CancellationToken);
+        await Assert.That(events.OfType<OutputIntEvent>()
+            .Select(static e => e.Output)).IsEquivalentTo([7]);
+        await Assert.That(events[^1]).IsTypeOf<EndEvent>();
+    }
 }
