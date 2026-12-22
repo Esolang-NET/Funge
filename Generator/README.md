@@ -33,7 +33,7 @@ The generator reads the Funge-98 source (from a file or inline) and emits a comp
 
 | Parameter type | Role |
 | --- | --- |
-| `string` | Input fed to the program (`&` / `~`) |
+| `string` / `string?` | Input fed to the program (`&` / `~`); a `null` `string?` argument is empty input |
 | `string[]` or `IEnumerable<string>` | Command-line arguments or environment variables. The generator binds these by both type and name heuristics: parameter names containing `arg` map to command-line arguments, and names containing `env` map to environment variables. Reported by `y`. |
 | `System.IO.TextReader` | Input reader |
 | `System.IO.Pipelines.PipeReader` | Input as pipe |
@@ -42,12 +42,16 @@ The generator reads the Funge-98 source (from a file or inline) and emits a comp
 | `CancellationToken` | Cancellation (async methods) |
 | `Microsoft.Extensions.Logging.ILogger` / `ILogger<T>` | Optional logger for the generated runtime trace (see Logger Support below); nullable forms (`ILogger?` / `ILogger<T>?`) are also accepted |
 
-Reader input (`TextReader` / `PipeReader`) and output-sink
+Input (`string`, `TextReader`, `PipeReader`) and output-sink
 (`TextWriter` / `PipeWriter`) parameters may also be declared in nullable
-form (`TextReader?`, `PipeWriter?`, and so on); a `string` input parameter
-must be non-nullable (`string?` is reported as FG0003). Passing an
-actual `null` reader/writer is treated as `TextReader.Null` /
-`TextWriter.Null` (input reads as EOF, output is discarded). A `string[]` /
+form (`string?`, `TextReader?`, `PipeWriter?`, and so on; `string?` input
+was added after 4.1.2 and is not yet released). Passing an actual `null` string is empty
+input, and an actual `null` reader/writer is treated as `TextReader.Null` /
+`TextWriter.Null` (input reads as EOF, output is discarded). A scalar
+`string?` is always the input, even when named `args` or `envs`: the
+args/envs heuristic only matches the `string[]` / `IEnumerable<string>`
+containers. Declaring two input parameters (for example `string` plus
+`string?`, or two `string?`) is reported as FG0006. A `string[]` /
 `IEnumerable<string>` parameter whose name contains neither `arg` nor
 `env` is not bound and is reported as an unsupported parameter (FG0003),
 as is any other parameter type (for example `byte[]`).

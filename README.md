@@ -4,6 +4,7 @@
 
 > **Version note:** This README describes **4.1.2**. Step execution, state tokens, and the
 > fingerprint descriptor / parameter-injection form are 4.0.0 features and are not available in 3.2.2.
+> `string?` Generator input was added after 4.1.2 and is not yet released.
 
 ## Quick Start (Generator)
 
@@ -43,7 +44,7 @@ For detailed Generator signatures and patterns, see:
 
 | Attribute Argument | `partial` Method Parameters | `partial` Method Return Types |
 | :--- | :--- | :--- |
-| `string` (path) or `InlineSource` | Input: `string`, `TextReader`, `PipeReader` (the reader forms may be nullable). Output sink: `TextWriter`, `PipeWriter` (nullable forms accepted). Arguments/environment: `string[]`, `IEnumerable<string>` (bound by parameter name). Also `CancellationToken` and `ILogger` / `ILogger<T>` | `void`, `int`, `string`, `string?`, `Task`, `Task<int>`, `Task<string>`, `Task<string?>`, `ValueTask`, `ValueTask<int>`, `ValueTask<string>`, `ValueTask<string?>`, `IEnumerable<byte>`, `IAsyncEnumerable<byte>` |
+| `string` (path) or `InlineSource` | Input: `string`, `string?`, `TextReader`, `PipeReader` (all may be nullable; a `null` `string?` is empty input). Output sink: `TextWriter`, `PipeWriter` (nullable forms accepted). Arguments/environment: `string[]`, `IEnumerable<string>` (bound by parameter name). Also `CancellationToken` and `ILogger` / `ILogger<T>` | `void`, `int`, `string`, `string?`, `Task`, `Task<int>`, `Task<string>`, `Task<string?>`, `ValueTask`, `ValueTask<int>`, `ValueTask<string>`, `ValueTask<string?>`, `IEnumerable<byte>`, `IAsyncEnumerable<byte>` |
 
 See the [Generator README](./Generator/README.md) for how parameters are bound and which
 combinations are rejected. Fingerprint handlers can likewise be declared with
