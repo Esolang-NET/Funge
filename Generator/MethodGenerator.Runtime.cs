@@ -255,13 +255,27 @@ partial class MethodGenerator
             fungeTypes.IFungePositionContext is not null ? "global::Esolang.Funge.IFungePositionContext" : null,
             fungeTypes.IFungeSemanticsContext is not null ? "global::Esolang.Funge.IFungeSemanticsContext" : null,
             fungeTypes.IFungeModeContext is not null ? "global::Esolang.Funge.IFungeModeContext" : null);
+        // The cancellable interfaces extend the plain ones, so a
+        // runtime context implements the cancellable form whenever
+        // the referenced Abstractions declares it, and the plain
+        // form otherwise; the token-taking methods are emitted
+        // either way and simply are not interface implementations
+        // against an older Abstractions.
         var runtimeInputContextSuffix = BuildImplementedInterfaceSuffix(
-            fungeTypes.IFungeInputContext is not null ? "global::Esolang.Funge.IFungeInputContext" : null);
+            fungeTypes.IFungeCancellableInputContext is not null
+                ? "global::Esolang.Funge.IFungeCancellableInputContext"
+                : fungeTypes.IFungeInputContext is not null ? "global::Esolang.Funge.IFungeInputContext" : null);
         var runtimeOutputContextSuffix = BuildImplementedInterfaceSuffix(
-            fungeTypes.IFungeOutputContext is not null ? "global::Esolang.Funge.IFungeOutputContext" : null);
+            fungeTypes.IFungeCancellableOutputContext is not null
+                ? "global::Esolang.Funge.IFungeCancellableOutputContext"
+                : fungeTypes.IFungeOutputContext is not null ? "global::Esolang.Funge.IFungeOutputContext" : null);
         var runtimeIoContextSuffix = BuildImplementedInterfaceSuffix(
-            fungeTypes.IFungeInputContext is not null ? "global::Esolang.Funge.IFungeInputContext" : null,
-            fungeTypes.IFungeOutputContext is not null ? "global::Esolang.Funge.IFungeOutputContext" : null);
+            fungeTypes.IFungeCancellableInputContext is not null
+                ? "global::Esolang.Funge.IFungeCancellableInputContext"
+                : fungeTypes.IFungeInputContext is not null ? "global::Esolang.Funge.IFungeInputContext" : null,
+            fungeTypes.IFungeCancellableOutputContext is not null
+                ? "global::Esolang.Funge.IFungeCancellableOutputContext"
+                : fungeTypes.IFungeOutputContext is not null ? "global::Esolang.Funge.IFungeOutputContext" : null);
         var lifecycleHelpers = fingerprintSupport && fungeTypes.IFungeInstructionPointerLifecycle is not null ? $$"""
                     {{GeneratedCodeAttributeSource}}
                     void NotifyInstructionPointerCloned(int parentInstructionPointerId, int childInstructionPointerId)
@@ -407,6 +421,9 @@ partial class MethodGenerator
                                      """,
         };
 
+        var fingerprintDispatch = fungeTypes.FingerprintDefinitionHasInvokeAsync
+            ? "__semStack.Peek().InvokeAsync(__ctx, ct)"
+            : "__semStack.Peek().Handler(__ctx)";
         var fingerprintAZDispatch = fingerprintSupport
             ? $$"""
                                      if (cell >= 'A' && cell <= 'Z')
@@ -415,7 +432,7 @@ partial class MethodGenerator
                                          {{Names.Stack}}<{{Names.FingerprintInstructionDefinition}}>? __semStack;
                                          if (ip.Semantics.TryGetValue(__letter, out __semStack) && __semStack.Count > 0) {
                                             var __ctx = CreateRuntimeFungeExecutionContext(ip, input, hasInput, hasOutput, writeOutputChar, GetCell, SetCell, rng);
-                                            var task = __semStack.Peek().Handler(__ctx);
+                                            var task = {{fingerprintDispatch}};
                                             task.AsTask().GetAwaiter().GetResult();
                                             if (__ctx.SuppressAdvanceRequested)
                                                 suppressAdvance = true;
@@ -568,6 +585,25 @@ partial class MethodGenerator
                             return {{Names.Task}}.FromResult(value);
                         return {{Names.Task}}.FromResult<int?>(null).ContinueWith(t => t.Result ?? 0);
                     }
+                    // The generated runtime reads synchronously, so
+                    // the token is observed before the read starts; a
+                    // read already blocked on the reader cannot be
+                    // interrupted until it returns.
+                    public {{Names.Task}}<string?> ReadLineAsync({{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<string?>(cancellationToken);
+                        return ReadLineAsync();
+                    }
+                    public {{Names.Task}}<char> ReadCharAsync({{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<char>(cancellationToken);
+                        return ReadCharAsync();
+                    }
+                    public {{Names.Task}}<int> ReadIntAsync({{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<int>(cancellationToken);
+                        return ReadIntAsync();
+                    }
                 }
 
                 {{GeneratedCodeAttributeSource}}
@@ -588,6 +624,26 @@ partial class MethodGenerator
                         return {{Names.Task}}.CompletedTask;
                     }
                     public {{Names.Task}} WriteIntAsync(int value) => WriteStringAsync(value.ToString());
+                    public {{Names.Task}} WriteStringAsync(string value, {{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
+                        return WriteStringAsync(value);
+                    }
+                    public {{Names.Task}} WriteLineAsync(string value, {{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
+                        return WriteLineAsync(value);
+                    }
+                    public {{Names.Task}} WriteCharAsync(char value, {{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
+                        return WriteCharAsync(value);
+                    }
+                    public {{Names.Task}} WriteIntAsync(int value, {{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
+                        return WriteIntAsync(value);
+                    }
                 }
 
                 {{GeneratedCodeAttributeSource}}
@@ -612,6 +668,25 @@ partial class MethodGenerator
                             return {{Names.Task}}.FromResult(value);
                         return {{Names.Task}}.FromResult<int?>(null).ContinueWith(t => t.Result ?? 0);
                     }
+                    // The generated runtime reads synchronously, so
+                    // the token is observed before the read starts; a
+                    // read already blocked on the reader cannot be
+                    // interrupted until it returns.
+                    public {{Names.Task}}<string?> ReadLineAsync({{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<string?>(cancellationToken);
+                        return ReadLineAsync();
+                    }
+                    public {{Names.Task}}<char> ReadCharAsync({{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<char>(cancellationToken);
+                        return ReadCharAsync();
+                    }
+                    public {{Names.Task}}<int> ReadIntAsync({{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled<int>(cancellationToken);
+                        return ReadIntAsync();
+                    }
 
                     public {{Names.Task}} WriteStringAsync(string value)
                     {
@@ -626,6 +701,26 @@ partial class MethodGenerator
                         return {{Names.Task}}.CompletedTask;
                     }
                     public {{Names.Task}} WriteIntAsync(int value) => WriteStringAsync(value.ToString());
+                    public {{Names.Task}} WriteStringAsync(string value, {{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
+                        return WriteStringAsync(value);
+                    }
+                    public {{Names.Task}} WriteLineAsync(string value, {{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
+                        return WriteLineAsync(value);
+                    }
+                    public {{Names.Task}} WriteCharAsync(char value, {{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
+                        return WriteCharAsync(value);
+                    }
+                    public {{Names.Task}} WriteIntAsync(int value, {{Names.CancellationToken}} cancellationToken)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return {{Names.Task}}.FromCanceled(cancellationToken);
+                        return WriteIntAsync(value);
+                    }
                 }
         """ : "";
 

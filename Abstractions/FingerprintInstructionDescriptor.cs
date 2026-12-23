@@ -238,18 +238,98 @@ public readonly struct FingerprintInstructionDefinition : IEquatable<Fingerprint
         FingerprintInstructionDescriptor? descriptor = null)
     {
         _handler = handler ?? throw new ArgumentNullException(nameof(handler));
+        // The cancellation-aware view is materialized once, here, so
+        // CancellableHandler returns a stable delegate for this
+        // definition instead of allocating an adapter per access.
+        _cancellableHandler = (ctx, _) => handler(ctx);
+        _hasCancellationToken = false;
+        _descriptor = descriptor ?? FingerprintInstructionDescriptor.Unknown;
+    }
+
+    /// <summary>
+    /// Creates a definition from a cancellation-aware handler and its
+    /// descriptor. The handler receives the execution's
+    /// <see cref="CancellationToken"/> when the host dispatches through
+    /// <see cref="InvokeAsync(IFungeExecutionContext, CancellationToken)"/>
+    /// (the Processor and the generated runtime both do), so a handler
+    /// waiting without emitting I/O events can still stop on
+    /// cancellation. Dispatching through the token-less
+    /// <see cref="Handler"/> passes <see cref="CancellationToken.None"/>.
+    /// </summary>
+    /// <param name="handler">The instruction handler.</param>
+    /// <param name="descriptor">Static metadata; defaults to
+    /// <see cref="FingerprintInstructionDescriptor.Unknown"/>.</param>
+    public FingerprintInstructionDefinition(
+        Func<IFungeExecutionContext, CancellationToken, ValueTask> handler,
+        FingerprintInstructionDescriptor? descriptor = null)
+    {
+        _cancellableHandler = handler
+            ?? throw new ArgumentNullException(nameof(handler));
+        _handler = ctx => handler(ctx, CancellationToken.None);
+        _hasCancellationToken = true;
         _descriptor = descriptor ?? FingerprintInstructionDescriptor.Unknown;
     }
 
     readonly Func<IFungeExecutionContext, ValueTask>? _handler;
+    readonly Func<IFungeExecutionContext, CancellationToken, ValueTask>?
+        _cancellableHandler;
+    // Which delegate the definition was created from: equality and
+    // hashing key on that original delegate, not on the adapter
+    // materialized for the other shape, so two definitions wrapping
+    // the same handler compare equal in either shape while a
+    // token-less definition never equals a cancellation-aware one.
+    readonly bool _hasCancellationToken;
     readonly FingerprintInstructionDescriptor? _descriptor;
 
     /// <summary>
     /// Gets the instruction handler. A <see langword="default"/> definition
-    /// reflects, so it is safe to dispatch.
+    /// reflects, so it is safe to dispatch. For a definition created
+    /// from a cancellation-aware handler this is a stable adapter that
+    /// passes <see cref="CancellationToken.None"/>; prefer
+    /// <see cref="InvokeAsync(IFungeExecutionContext, CancellationToken)"/>
+    /// when a token is available. The adapter is per-definition:
+    /// two equal definitions do not share one, so compare
+    /// definitions, not their adapters.
     /// </summary>
     public Func<IFungeExecutionContext, ValueTask> Handler =>
         _handler ?? ReflectHandler;
+
+    /// <summary>
+    /// Gets the cancellation-aware instruction handler. A definition
+    /// created from a token-less handler yields a stable adapter that
+    /// ignores the token, and a <see langword="default"/> definition
+    /// reflects, so it is safe to dispatch either way. The adapter
+    /// is per-definition: two equal definitions do not share one,
+    /// so compare definitions, not their adapters.
+    /// </summary>
+    public Func<IFungeExecutionContext, CancellationToken, ValueTask>
+        CancellableHandler =>
+        _cancellableHandler ?? ReflectCancellableHandler;
+
+    /// <summary>
+    /// Invokes the handler without a cancellation token. Equivalent
+    /// to invoking <see cref="Handler"/>.
+    /// </summary>
+    /// <param name="context">The execution context.</param>
+    /// <returns>A task that completes when the handler finishes.</returns>
+    public ValueTask InvokeAsync(IFungeExecutionContext context) =>
+        Handler(context);
+
+    /// <summary>
+    /// Invokes the handler, passing <paramref name="cancellationToken"/>
+    /// to a cancellation-aware handler. A token-less handler is
+    /// invoked as-is and cannot observe the token; the host's event
+    /// relay still stops waiting for it on cancellation.
+    /// </summary>
+    /// <param name="context">The execution context.</param>
+    /// <param name="cancellationToken">The execution's token.</param>
+    /// <returns>A task that completes when the handler finishes.</returns>
+    public ValueTask InvokeAsync(
+        IFungeExecutionContext context,
+        CancellationToken cancellationToken) =>
+        _hasCancellationToken
+            ? _cancellableHandler!(context, cancellationToken)
+            : Handler(context);
 
     /// <summary>
     /// Gets the static metadata for this instruction. A
@@ -261,6 +341,10 @@ public readonly struct FingerprintInstructionDefinition : IEquatable<Fingerprint
 
     static readonly Func<IFungeExecutionContext, ValueTask> ReflectHandler =
         static ctx => { ctx.Reflect(); return default; };
+
+    static readonly Func<IFungeExecutionContext, CancellationToken, ValueTask>
+        ReflectCancellableHandler =
+        static (ctx, _) => { ctx.Reflect(); return default; };
 
     /// <summary>
     /// The shared reflect-only definition: executing it reflects the
@@ -280,14 +364,28 @@ public readonly struct FingerprintInstructionDefinition : IEquatable<Fingerprint
     public static implicit operator FingerprintInstructionDefinition(
         Func<IFungeExecutionContext, ValueTask> handler) => new(handler);
 
+    /// <summary>
+    /// Wraps a bare cancellation-aware handler with the conservative
+    /// <see cref="FingerprintInstructionDescriptor.Unknown"/> descriptor.
+    /// </summary>
+    public static implicit operator FingerprintInstructionDefinition(
+        Func<IFungeExecutionContext, CancellationToken, ValueTask> handler) =>
+        new(handler);
+
     /// <inheritdoc/>
     public bool Equals(FingerprintInstructionDefinition other) =>
-        Handler == other.Handler && Descriptor.Equals(other.Descriptor);
+        _hasCancellationToken == other._hasCancellationToken
+        && (_hasCancellationToken
+            ? _cancellableHandler == other._cancellableHandler
+            : Handler == other.Handler)
+        && Descriptor.Equals(other.Descriptor);
     /// <inheritdoc/>
     public override bool Equals(object? obj) =>
         obj is FingerprintInstructionDefinition other && Equals(other);
     /// <inheritdoc/>
-    public override int GetHashCode() => (Handler, Descriptor).GetHashCode();
+    public override int GetHashCode() => (
+        _hasCancellationToken ? (object)_cancellableHandler! : Handler,
+        Descriptor).GetHashCode();
     /// <summary>Equality operator.</summary>
     public static bool operator ==(
         FingerprintInstructionDefinition left, FingerprintInstructionDefinition right) =>

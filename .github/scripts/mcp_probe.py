@@ -3,8 +3,9 @@
 
 Used by the release workflow to capture the static responses embedded in the
 .mcpb manifests, to smoke-test the unpacked linux-x64 bundle against those
-static responses, and by native-aot-ci to smoke-test the win-x64 executable
-(which the Linux publish job cannot run).
+static responses, and by native-aot-ci to smoke-test the win-x64, macOS,
+and portable 'any' MCP executables (which the Linux publish job cannot
+run, or does not execute at all).
 
 Usage:
   mcp_probe.py capture <executable>            # print {"initialize": ..., "tools/list": ...}

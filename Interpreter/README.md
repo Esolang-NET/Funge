@@ -2,7 +2,7 @@
 
 Command-line interpreter for [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown) programs.
 
-> **Version note:** This README describes **4.1.2**. The `step` subcommand and
+> **Version note:** This README describes **4.2.0**. The `step` subcommand and
 > state-token acceptance are 4.0.0 features and are not available in 3.2.2.
 
 ## Installation
@@ -96,6 +96,33 @@ dotnet-funge --state <stateToken> --max-steps 100000
   of 1, 3, or 124 collides with those codes and is reported as-is.
 - `--timeout-ms N` and `--max-output-bytes N` bound the execution (defaults:
   none / unlimited).
+
+### Inspecting a state token (`state`)
+
+`dotnet-funge state <stateToken>` prints the token's contents as one
+line of compact JSON and executes nothing — the same read-only
+envelope as the MCP `funge_state` tool. Keys are 1–2 characters and
+null/false/0 values are omitted (a missing key reads as the default):
+`v` format version (1), `lg` language tag (3 for Funge), `sr` embedded
+source or `sh` source hash (hex) for a hash-only token, `fp` the
+enabled fingerprint names and `gt` the host-access gates in effect
+(`se` system execution, `fi` file input, `fo` file output; only
+enabled gates appear) — both always present as audit information —
+`st` cumulative steps, `ic` input consumed, `cl` input closed, and
+`x` the execution state (instruction pointers with stack stacks and
+loaded semantics, changed funge-space cells `sc`, random seed/draws,
+fingerprint-internal state). Changed cells are capped at 100,000
+entries in the JSON, with `x.sct` reporting the total when truncated.
+No host policy is applied: a token carrying enabled gates or
+fingerprints the MCP server would reject still prints, because seeing
+what a token carries is the point. There is no JSON-to-token
+direction. A malformed, foreign-language, or oversized token exits 1
+with the reason on stderr.
+
+```bash
+dotnet-funge state <stateToken>
+# {"v":1,"lg":3,"sr":"12+.@","fp":[],"gt":{},"st":4,"x":{...}}
+```
 
 ### Fingerprint state
 

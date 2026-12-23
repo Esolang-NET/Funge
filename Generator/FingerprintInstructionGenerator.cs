@@ -15,12 +15,30 @@ namespace Esolang.Funge.Generator;
 /// human-readable instruction description. The generated dictionary bundles
 /// each handler with a <c>FingerprintInstructionDescriptor</c> derived from
 /// the signature, so no hand-written <c>FingerprintBuilder</c> registration
-/// is needed and metadata cannot drift from the declaration.
+/// is needed and metadata cannot drift from the declaration. A public,
+/// non-generic fingerprint class declaring a public constant <c>NAME</c>
+/// also gets a generated assembly-level
+/// <c>Esolang.Funge.FingerprintExportAttribute</c> declaration, so the
+/// fingerprint participates in compile-time autoload discovery without a
+/// hand-written catalog entry.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
 {
     const string AttributeMetadataName = "Esolang.Funge.FingerprintInstructionAttribute";
+    internal const string ExportAttributeMetadataName = "Esolang.Funge.FingerprintExportAttribute";
+    internal const string FingerprintInterfaceMetadataName = "Esolang.Funge.IFingerprint";
+
+    // Built-in fingerprints performing filesystem, environment, or
+    // network I/O; their generated export declaration carries
+    // RequiresHostAccess so autoload's CreateSandboxSafe excludes
+    // them, matching StandardFingerprints.CreateSandboxSafe. A
+    // third-party fingerprint with one of these names is treated the
+    // same; a host-access fingerprint under any other name declares
+    // RequiresHostAccess in a hand-written export attribute instead
+    // (a hand-written declaration suppresses the generated one).
+    static readonly HashSet<string> HostAccessNames =
+        ["DIRF", "EVAR", "FILE", "SOCK", "TURT"];
 
     /// <inheritdoc/>
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -31,21 +49,39 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
             static (ctx, _) => (Method: (IMethodSymbol)ctx.TargetSymbol,
                 Syntax: (MethodDeclarationSyntax)ctx.TargetNode,
                 Attribute: ctx.Attributes[0]));
-        context.RegisterSourceOutput(methods.Collect(), static (spc, items) => Emit(spc, items));
+        context.RegisterSourceOutput(
+            methods.Collect().Combine(context.CompilationProvider),
+            static (spc, input) => Emit(spc, input.Left, input.Right));
     }
 
     static void Emit(
         SourceProductionContext context,
-        ImmutableArray<(IMethodSymbol Method, MethodDeclarationSyntax Syntax, AttributeData Attribute)> items)
+        ImmutableArray<(IMethodSymbol Method, MethodDeclarationSyntax Syntax, AttributeData Attribute)> items,
+        Compilation compilation)
     {
+        // A newer generator paired with an Abstractions version
+        // predating the cancellation-aware handler shape keeps
+        // generating the token-less adapter instead of breaking the
+        // consumer build; a method declaring a CancellationToken
+        // parameter against such an Abstractions is FG0015, since
+        // the token could not be forwarded.
+        var hasCancellableHandler = compilation
+            .GetTypeByMetadataName(
+                "Esolang.Funge.FingerprintInstructionDefinition")
+            ?.GetMembers("InvokeAsync")
+            .OfType<IMethodSymbol>()
+            .Any(static method => method.Parameters.Length == 2) ?? false;
         foreach (var group in items.GroupBy(static i => i.Method.ContainingType, SymbolEqualityComparer.Default))
-            EmitType(context, (INamedTypeSymbol)group.Key!, [.. group]);
+            EmitType(context, (INamedTypeSymbol)group.Key!, [.. group], compilation,
+                hasCancellableHandler);
     }
 
     static void EmitType(
         SourceProductionContext context,
         INamedTypeSymbol type,
-        List<(IMethodSymbol Method, MethodDeclarationSyntax Syntax, AttributeData Attribute)> items)
+        List<(IMethodSymbol Method, MethodDeclarationSyntax Syntax, AttributeData Attribute)> items,
+        Compilation compilation,
+        bool hasCancellableHandler)
     {
         var valid = true;
         if (type.ContainingType is not null)
@@ -92,7 +128,8 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
                 valid = false;
                 continue;
             }
-            var entry = BuildEntry(context, type, method, syntax, attribute, letter);
+            var entry = BuildEntry(context, type, method, syntax, attribute, letter,
+                hasCancellableHandler);
             if (entry is null)
                 valid = false;
             else
@@ -146,6 +183,63 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
             + (type.TypeParameters.Length == 0 ? "" : "`" + type.TypeParameters.Length)
             + ".FingerprintInstructions.g.cs";
         context.AddSource(hintName, sb.ToString());
+        EmitExport(context, type, rawNamespace, compilation);
+    }
+
+    // Embeds the autoload catalog declaration for a fingerprint class
+    // that can be constructed by an autoload consumer: public,
+    // non-generic, implementing IFingerprint, with a public constant
+    // NAME. Anything else (internal, generic, no NAME) is left to a
+    // hand-written FingerprintExport attribute, which is also why an
+    // existing hand-written declaration for the same type suppresses
+    // the generated one instead of duplicating it.
+    static void EmitExport(
+        SourceProductionContext context,
+        INamedTypeSymbol type,
+        string? rawNamespace,
+        Compilation compilation)
+    {
+        if (type.DeclaredAccessibility != Accessibility.Public
+            || type.TypeParameters.Length != 0
+            || !type.AllInterfaces.Any(static i =>
+                i.ToDisplayString() == FingerprintInterfaceMetadataName))
+            return;
+        var name = type.GetMembers("NAME")
+            .OfType<IFieldSymbol>()
+            .FirstOrDefault(field => field.IsConst
+                && field.DeclaredAccessibility == Accessibility.Public
+                && SymbolEqualityComparer.Default.Equals(field.ContainingType, type)
+                && field.Type.SpecialType == SpecialType.System_String
+                && field.ConstantValue is string { Length: > 0 } constant
+                && constant == constant.Trim())
+            ?.ConstantValue as string;
+        if (name is null)
+            return;
+        if (compilation.GetTypeByMetadataName(ExportAttributeMetadataName)
+            is null)
+            // A newer generator paired with an Abstractions version
+            // predating FingerprintExportAttribute: skip the catalog
+            // declaration instead of breaking the fingerprint build.
+            return;
+        var alreadyDeclared = compilation.Assembly.GetAttributes().Any(attribute =>
+            attribute.AttributeClass?.ToDisplayString() == ExportAttributeMetadataName
+            && attribute.ConstructorArguments.Length > 0
+            && SymbolEqualityComparer.Default.Equals(
+                attribute.ConstructorArguments[0].Value as INamedTypeSymbol, type));
+        if (alreadyDeclared)
+            return;
+        var hostAccess = HostAccessNames.Contains(name)
+            ? ", RequiresHostAccess = true"
+            : string.Empty;
+        var qualified = Identifiers.GlobalQualifier(type.ContainingNamespace)
+            + Identifiers.Escape(type.Name);
+        var source = string.Join("\n",
+            MethodGenerator.CommentAutoGenerated,
+            $"[assembly: global::{ExportAttributeMetadataName}(typeof({qualified}), {SymbolDisplay.FormatLiteral(name, quote: true)}{hostAccess})]",
+            string.Empty);
+        var hintName = (rawNamespace is null ? type.Name : rawNamespace + "." + type.Name)
+            + ".FingerprintExport.g.cs";
+        context.AddSource(hintName, source);
     }
 
     static string? BuildEntry(
@@ -154,7 +248,8 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         IMethodSymbol method,
         MethodDeclarationSyntax syntax,
         AttributeData attribute,
-        char letter)
+        char letter,
+        bool hasCancellableHandler)
     {
         if (method.IsGenericMethod)
         {
@@ -173,6 +268,8 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         var takenNames = new HashSet<string>(
             type.TypeParameters.Select(static t => t.Name)) { type.Name };
         var ctx = Identifiers.Fresh("ctx", takenNames);
+        var ct = Identifiers.Fresh("ct", takenNames);
+        var hasCancellationToken = false;
         var __vector = Identifiers.Fresh("__vector", takenNames);
         var __stack = Identifiers.Fresh("__stack", takenNames);
         var __result = Identifiers.Fresh("__result", takenNames);
@@ -232,6 +329,29 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
                     break;
                 case "Esolang.Funge.IFungeExecutionContext":
                     arg = ctx;
+                    break;
+                case "System.Threading.CancellationToken":
+                    // Not an operand: the adapter passes the
+                    // execution token the host dispatched with.
+                    if (!hasCancellableHandler)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            DiagnosticDescriptors.FingerprintUnsupportedSignature,
+                            syntax.GetLocation(), method.Name,
+                            typeName
+                                + " (requires a newer Esolang.Funge.Abstractions)"));
+                        return null;
+                    }
+                    if (hasCancellationToken)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            DiagnosticDescriptors.FingerprintUnsupportedSignature,
+                            syntax.GetLocation(), method.Name,
+                            typeName + " (duplicate)"));
+                        return null;
+                    }
+                    hasCancellationToken = true;
+                    arg = ct;
                     break;
                 default:
                     context.ReportDiagnostic(Diagnostic.Create(
@@ -342,9 +462,12 @@ public sealed class FingerprintInstructionGenerator : IIncrementalGenerator
         var descriptionArgument = description is null
             ? ""
             : ", " + SymbolDisplay.FormatLiteral(description, quote: true);
+        var adapterParameters = hasCancellableHandler
+            ? $"({ctx}, {ct})"
+            : ctx;
         return $$"""
                     ['{{letter}}'] = new global::Esolang.Funge.FingerprintInstructionDefinition(
-                        {{asyncModifier}}{{ctx}} => { {{bodyText}}{{returnStatement}} },
+                        {{asyncModifier}}{{adapterParameters}} => { {{bodyText}}{{returnStatement}} },
                         new global::Esolang.Funge.FingerprintInstructionDescriptor(
                             new global::Esolang.Funge.FingerprintOperand[] { {{operandList}} },
                             (global::Esolang.Funge.FingerprintEffects)({{effects}}){{mayReflectSuffix}}{{descriptionArgument}})),

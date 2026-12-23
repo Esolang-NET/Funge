@@ -77,6 +77,18 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+          # No packages.lock.json here, so hash the project files and
+          # the central version pins instead. Directory.Build.targets
+          # in the hash means an Abstractions version bump changes the
+          # cache key and never restores a stale cached Abstractions.
+          # Keep this list identical in every workflow so the
+          # setup-dotnet cache key is shared across workflows.
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+            Directory.Build.targets
+            global.json
 
       - name: Add GitHub Packages NuGet source
         env:
@@ -161,6 +173,8 @@ jobs:
           dotnet pack Generator/Esolang.Funge.Generator.csproj -o .artifacts/generator-e2e/feed
           dotnet pack Abstractions/Esolang.Funge.Abstractions.csproj -o .artifacts/generator-e2e/feed
           dotnet pack Fingerprints.Mode/Esolang.Funge.Fingerprints.Mode.csproj -o .artifacts/generator-e2e/feed
+          dotnet pack Fingerprints.File/Esolang.Funge.Fingerprints.File.csproj -o .artifacts/generator-e2e/feed
+          dotnet pack Fingerprints.Fing/Esolang.Funge.Fingerprints.Fing.csproj -o .artifacts/generator-e2e/feed
 
           nupkg_path=$(find .artifacts/generator-e2e/feed -maxdepth 1 -type f -name "Esolang.Funge.Generator.*.nupkg" ! -name "*.snupkg" | head -n 1)
           if [ -z "$nupkg_path" ]; then
@@ -197,10 +211,13 @@ jobs:
               <ImplicitUsings>enable</ImplicitUsings>
               <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
               <IsPackable>false</IsPackable>
+              <FungeAutoload>true</FungeAutoload>
             </PropertyGroup>
             <ItemGroup>
               <PackageReference Include="Esolang.Funge.Generator" Version="${pkg_version}" PrivateAssets="all" />
               <PackageReference Include="Esolang.Funge.Fingerprints.Mode" Version="${pkg_version}" />
+              <PackageReference Include="Esolang.Funge.Fingerprints.File" Version="${pkg_version}" />
+              <PackageReference Include="Esolang.Funge.Fingerprints.Fing" Version="${pkg_version}" />
             </ItemGroup>
             <ItemGroup>
               <FungeSource Include="hello.b98" />
@@ -210,11 +227,18 @@ jobs:
 
           cat <<'EOF' > .artifacts/generator-e2e/app/Program.cs
           using Esolang.Funge;
+          using Esolang.Funge.Fingerprints.Autoload;
           using Esolang.Funge.Fingerprints.Mode;
 
           var hello = FungeProbe.HelloWorld().TrimEnd();
           var queue = FungeProbe.QueueMode().TrimEnd();
-          Console.Write($"{hello}|{queue}");
+          // Autoload over the referenced packages: FILE, FING, MODE,
+          // and NULL (from Abstractions); sandbox-safe drops FILE.
+          using var all = AutoLoadFingerprintCollection.CreateAll();
+          using var safe = AutoLoadFingerprintCollection.CreateSandboxSafe();
+          var autoload = string.Join(",", all.Select(f => f.GetType().Name))
+              + "/" + string.Join(",", safe.Select(f => f.GetType().Name));
+          Console.Write($"{hello}|{queue}|{autoload}");
 
           partial class FungeProbe
           {
@@ -234,7 +258,7 @@ jobs:
             dotnet build GeneratorE2E.csproj --no-restore --no-incremental
             output=$(dotnet run --project GeneratorE2E.csproj --no-build)
             echo "$output"
-            test "$output" = "Hello, World!|1 2 3"
+            test "$output" = "Hello, World!|1 2 3|FileFingerprint,FingerprintSemanticsFingerprint,ModeFingerprint,NullFingerprint/FingerprintSemanticsFingerprint,ModeFingerprint,NullFingerprint"
           )
 
       - name: Pack
@@ -254,6 +278,41 @@ jobs:
             ! -path "./samples/*" \
             ! -path "./.artifacts/*" \
             ! -path "./Generator.CoverageProbe/*" | sort)
+
+      # Symbol packages are configured in Directory.Build.props
+      # (IncludeSymbols + SymbolPackageFormat=snupkg), but nothing
+      # failed if they stopped being generated. Every package
+      # packed above, tool packages included, must have its
+      # .snupkg sibling.
+      - name: Assert symbol packages
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          nupkgs=(artifacts/*.nupkg)
+          if [ "${#nupkgs[@]}" -eq 0 ]; then
+            echo "::error::no .nupkg files in artifacts to check for symbol packages"
+            exit 1
+          fi
+          missing=0
+          for nupkg in "${nupkgs[@]}"; do
+            # The generator is an analyzer package and sets
+            # IncludeSymbols=false deliberately; every other
+            # package must ship its symbol package.
+            case "$(basename "$nupkg")" in
+              Esolang.Funge.Generator.*.nupkg) continue ;;
+            esac
+            snupkg="${nupkg%.nupkg}.snupkg"
+            if [ ! -s "$snupkg" ]; then
+              echo "::error::missing symbol package: $snupkg"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+          echo "symbol packages present for all ${#nupkgs[@]} packages"
 
       - uses: actions/upload-artifact@v7
         if: ${{ matrix.os == 'ubuntu-latest' }}
@@ -285,6 +344,18 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+          # No packages.lock.json here, so hash the project files and
+          # the central version pins instead. Directory.Build.targets
+          # in the hash means an Abstractions version bump changes the
+          # cache key and never restores a stale cached Abstractions.
+          # Keep this list identical in every workflow so the
+          # setup-dotnet cache key is shared across workflows.
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+            Directory.Build.targets
+            global.json
 
       - name: Add GitHub Packages NuGet source
         env:

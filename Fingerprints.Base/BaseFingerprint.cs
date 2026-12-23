@@ -17,8 +17,11 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
     // above 9 are A-Z) and reflects outside that range.
     static bool IsValidBase(int numberBase) => numberBase is >= 2 and <= 36;
 
-    static async ValueTask WriteInBase(IFungeOutputContext output, int value, int numberBase)
-        => await output.WriteStringAsync(FormatInBase(value, numberBase));
+    static async ValueTask WriteInBase(
+        IFungeOutputContext output, int value, int numberBase,
+        CancellationToken cancellationToken)
+        => await output.WriteStringAsync(
+            FormatInBase(value, numberBase), cancellationToken);
 
     static string FormatInBase(int value, int numberBase)
     {
@@ -104,7 +107,7 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
     /// B	(n -- )	Output top of stack in binary
     /// </summary>
     [FingerprintInstruction('B', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Output the top stack value in binary.")]
-    static async ValueTask OutputTopOfStackInBinary(int value, IFungeExecutionContext ctx)
+    static async ValueTask OutputTopOfStackInBinary(int value, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -112,7 +115,7 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
             return;
         }
 
-        await WriteInBase(output, value, 2);
+        await WriteInBase(output, value, 2, cancellationToken);
     }
 
     /// <summary>
@@ -120,7 +123,7 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
     /// </summary>
     [FingerprintInstruction('H', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect,
         Description = "Output the top stack value in hexadecimal.")]
-    static async ValueTask OutputTopOfStackInHex(int value, IFungeExecutionContext ctx)
+    static async ValueTask OutputTopOfStackInHex(int value, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -128,7 +131,7 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
             return;
         }
 
-        await WriteInBase(output, value, 16);
+        await WriteInBase(output, value, 16, cancellationToken);
     }
 
     /// <summary>
@@ -136,7 +139,7 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
     /// </summary>
     [FingerprintInstruction('I', Effects = FingerprintEffects.InputLine | FingerprintEffects.MayReflect,
         Description = "Read one input line using the specified base (2-36) and push the parsed value; reflects on an invalid base or EOF.")]
-    static async ValueTask ReadInputInSpecifiedBase(int baseVal, IFungeExecutionContext ctx)
+    static async ValueTask ReadInputInSpecifiedBase(int baseVal, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeInputContext input)
         {
@@ -150,7 +153,7 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
             return;
         }
 
-        var line = await input.ReadLineAsync();
+        var line = await input.ReadLineAsync(cancellationToken);
         if (line is null)
         {
             ctx.Reflect();
@@ -164,7 +167,7 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
     /// N	(n b -- )	Output n in base b
     /// </summary>
     [FingerprintInstruction('N', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Output n in base b (2-36); reflects on an invalid base.")]
-    static async ValueTask OutputNInBaseB(int numberBase, int number, IFungeExecutionContext ctx)
+    static async ValueTask OutputNInBaseB(int numberBase, int number, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -179,14 +182,14 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
             return;
         }
 
-        await WriteInBase(output, number, numberBase);
+        await WriteInBase(output, number, numberBase, cancellationToken);
     }
 
     /// <summary>
     /// O	(n -- )	Output top of stack in octal
     /// </summary>
     [FingerprintInstruction('O', Effects = FingerprintEffects.Output | FingerprintEffects.MayReflect, Description = "Output the top stack value in octal.")]
-    static async ValueTask OutputTopOfStackInOctal(int value, IFungeExecutionContext ctx)
+    static async ValueTask OutputTopOfStackInOctal(int value, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
         {
@@ -194,6 +197,6 @@ public sealed partial class BaseFingerprint(string? name = null) : IFingerprint
             return;
         }
 
-        await WriteInBase(output, value, 8);
+        await WriteInBase(output, value, 8, cancellationToken);
     }
 }

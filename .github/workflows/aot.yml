@@ -91,6 +91,18 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+          # No packages.lock.json here, so hash the project files and
+          # the central version pins instead. Directory.Build.targets
+          # in the hash means an Abstractions version bump changes the
+          # cache key and never restores a stale cached Abstractions.
+          # Keep this list identical in every workflow so the
+          # setup-dotnet cache key is shared across workflows.
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+            Directory.Build.targets
+            global.json
 
       - name: Add GitHub Packages NuGet source
         env:
@@ -138,6 +150,65 @@ jobs:
           # Python's zipfile instead (same as Brainfuck/Piet).
           python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/win-x64/dotnet-funge-mcp.exe', 'artifacts-smoke')" "${pkgs[0]}"
           python .github/scripts/mcp_probe.py smoke artifacts-smoke/tools/any/win-x64/dotnet-funge-mcp.exe
+
+      # Same smoke test for the macOS executables: the release
+      # publish job (Linux) cannot run them either. The osx-x64
+      # binary runs on the arm64 runner through Rosetta, as it does
+      # for Intel-Mac users on Apple Silicon.
+      - name: Smoke-test macOS MCP executable
+        if: matrix.rid == 'osx-x64' || matrix.rid == 'osx-arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pkgs=(artifacts/dotnet-funge-mcp.${{ matrix.rid }}.*.nupkg)
+          if [ "${#pkgs[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one dotnet-funge-mcp.${{ matrix.rid }}.*.nupkg in artifacts, found ${#pkgs[@]}"
+            exit 1
+          fi
+          python3 -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/${{ matrix.rid }}/dotnet-funge-mcp', 'artifacts-smoke')" "${pkgs[0]}"
+          chmod +x artifacts-smoke/tools/any/${{ matrix.rid }}/dotnet-funge-mcp
+          python3 .github/scripts/mcp_probe.py smoke artifacts-smoke/tools/any/${{ matrix.rid }}/dotnet-funge-mcp
+
+      # The portable 'any' package is the fallback dnx / dotnet tool
+      # install resolve to on RIDs without a native package; nothing
+      # else executes it before release. Extract the whole tool
+      # directory and probe it through the dotnet host, the same
+      # entry point the tool shim uses.
+      - name: Smoke-test any MCP package
+        if: matrix.rid == 'any'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pkgs=(artifacts/dotnet-funge-mcp.any.*.nupkg)
+          if [ "${#pkgs[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one dotnet-funge-mcp.any.*.nupkg in artifacts, found ${#pkgs[@]}"
+            exit 1
+          fi
+          # The portable tool package layout is tools/<tfm>/any/
+          # (unlike the RID packages' tools/any/<rid>/); locate the
+          # entry assembly instead of hard-coding the TFM.
+          entry=$(python3 - "${pkgs[0]}" <<'PYEOF'
+          import sys, zipfile
+          package = zipfile.ZipFile(sys.argv[1])
+          entries = [n for n in package.namelist()
+                     if n.startswith('tools/') and n.endswith('/any/dotnet-funge-mcp.dll')]
+          if len(entries) != 1:
+              sys.exit('::error::any package must contain exactly one '
+                       'tools/<tfm>/any/dotnet-funge-mcp.dll, found %d' % len(entries))
+          prefix = entries[0].rsplit('/', 1)[0] + '/'
+          members = [n for n in package.namelist() if n.startswith(prefix)]
+          package.extractall('artifacts-smoke', members)
+          print(entries[0])
+          PYEOF
+          )
+          cat > artifacts-smoke/dotnet-funge-mcp-any <<EOF
+          #!/bin/sh
+          exec dotnet "\$(dirname "\$0")/${entry}" "\$@"
+          EOF
+          chmod +x artifacts-smoke/dotnet-funge-mcp-any
+          python3 .github/scripts/mcp_probe.py smoke artifacts-smoke/dotnet-funge-mcp-any
 
       # The RID-less pack produces the top-level pointer packages that
       # dnx / dotnet tool install resolve to a RID package. It needs

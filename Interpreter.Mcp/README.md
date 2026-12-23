@@ -2,7 +2,7 @@
 
 Model Context Protocol (MCP) server for Funge-98 programs, served over stdio.
 
-> **Version note:** This README describes **4.1.2**. `funge_step` and state tokens
+> **Version note:** This README describes **4.2.0**. `funge_step` and state tokens
 > are 4.0.0 features and are not available in 3.2.2 (which has `funge_run` only).
 
 <!-- mcp-name: io.github.Esolang-NET/funge-mcp -->
@@ -52,6 +52,7 @@ arguments. Point your MCP client at it, for example:
 | `funge_run` | Run a Funge-98 program (from source, or resumed from a state token) and return its output and exit code. |
 | `funge_step` | Execute a Funge-98 program up to a step count (re-execution or state-token resume) and return the interpreter state at that point. |
 | `funge_fingerprints` | List the fingerprints that can be enabled through this server (the sandbox-safe set) and what their instructions do. |
+| `funge_state` | Decode a state token into its read-only JSON envelope (source or hash, enabled fingerprints, host-access gates, steps/input consumed, execution state) without executing anything. |
 
 `funge_run` runs a program from `source`, or resumes from a state token:
 pass `state` (the `stateToken` from a previous `funge_run` or `funge_step`
@@ -89,6 +90,25 @@ one line and parses it as an integer, and reads past the end (or an
 unparsable integer line) reflect. Integer output (`.`) is appended as decimal
 digits followed by a space; character output (`,`) as-is. Character I/O is
 BMP-only: characters outside the Basic Multilingual Plane do not round-trip.
+
+`funge_state` takes a `state` token (from a previous `funge_run` or
+`funge_step` result) and returns its contents as a structured
+read-only envelope — the same shape `dotnet-funge state` prints as
+compact JSON. Keys are 1–2 characters and null/false/0 values are
+omitted (a missing key reads as the default): `v` format version (1),
+`lg` language tag (3 for Funge), `sr` embedded source or `sh` source
+hash (hex), `fp` enabled fingerprint names and `gt` host-access gates
+(`se`/`fi`/`fo`, only enabled gates appear) — both always present as
+audit information — `st` steps, `ic` input consumed, `cl` input
+closed, and `x` the execution state (instruction pointers, changed
+cells `sc` capped at 100,000 entries with `x.sct` reporting the total
+when truncated, random seed/draws, fingerprint-internal state). No
+host policy is applied: a token carrying enabled gates or
+fingerprints this server would reject on resume (`DIRF`, `EVAR`,
+`FILE`, `SOCK`, `TURT`) still decodes, because seeing what a token
+carries before resuming it is the point; resuming such a token is
+still rejected. There is no JSON-to-token direction. A malformed,
+foreign-language, or oversized token is `invalid_request`.
 
 ### Disabled host access
 

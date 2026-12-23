@@ -255,6 +255,10 @@ public class FungeMcpStateTokenTests
     [Test]
     public async Task Step_Timeout_IssuesToken_ResumeContinues()
     {
+        // Real timeout by design: the program never terminates, so
+        // the timer must fire and the outcome does not depend on
+        // execution speed; token issuance at the cancelled boundary
+        // is what is being verified.
         var timedOut = await FungeMcpTools.StepAsync(
             ">v\n^<", steps: FungeMcpTools.MaxStepsCap, timeoutMs: 200);
         await Assert.That(timedOut.Status).IsEqualTo("timeout");
@@ -403,9 +407,19 @@ public class FungeMcpStateTokenTests
     [Test]
     public async Task Step_HugeCraftedToken_TimesOutDuringDecode()
     {
-        var result = await FungeMcpTools.StepAsync(
-            state: new string('z', FungeStateTokenCodec.MaxTokenLength),
-            advanceSteps: 1, timeoutMs: 1);
+        // Pre-cancelling the timeout budget exercises the decode
+        // timeout deterministically instead of racing a 1 ms timer
+        // against base58 conversion of a maximum-length token.
+        using var timeout = new CancellationTokenSource();
+        await timeout.CancelAsync();
+        var result = await FungeMcpTools.StepWithStateCore(
+            new string('z', FungeStateTokenCodec.MaxTokenLength),
+            source: null, input: string.Empty, fingerprints: null,
+            advanceSteps: 1, inputClosed: null, timeoutMs: 1234,
+            maxOutputBytes: 1024, includeStateSource: true,
+            fingerprintState: null,
+            cancellationToken: CancellationToken.None,
+            timeoutTokenOverride: timeout.Token);
         await Assert.That(result.Status).IsEqualTo("timeout");
         await Assert.That(result.StateToken).IsNull();
         await Assert.That(result.StateTokenUnavailableReason).IsNotNull();
@@ -499,7 +513,9 @@ public class FungeMcpStateTokenTests
     {
         // Incompressible padding makes the token several KB, past the
         // base58 cancellation-check interval: issuance after the
-        // execution timeout must still complete.
+        // execution timeout must still complete. Real timeout by
+        // design: the loop never terminates, so the outcome does
+        // not depend on execution speed.
         var random = new Random(11);
         var padding = new char[20_000];
         for (var i = 0; i < padding.Length; i++)
@@ -518,11 +534,20 @@ public class FungeMcpStateTokenTests
     [Test]
     public async Task Step_RestoreTimeout_NoToken_StepsPreserved()
     {
+        // A pre-cancelled budget stops the resume before the state
+        // is restored (the replay of a billion random draws honoring
+        // cancellation is covered at the processor level), instead
+        // of racing a 500 ms timer against that replay. The
+        // cumulative step count is preserved and no token is issued.
         var state = InitialExecutionState() with { RandomDraws = 1_000_000_000 };
         var data = new FungeStateTokenData("@", null, [], 5, 0, false, FungeStateTokenGates.None, state);
-        var token = FungeStateTokenCodec.Encode(data, includeSource: true, default);
-        var result = await FungeMcpTools.StepAsync(
-            state: token, advanceSteps: 1, timeoutMs: 500);
+        using var timeout = new CancellationTokenSource();
+        await timeout.CancelAsync();
+        var result = await FungeMcpTools.StepCore(
+            "@", string.Empty, [], requestedSteps: 6, inputClosed: false,
+            timeoutMs: 1234, maxOutputBytes: 1024,
+            cancellationToken: CancellationToken.None,
+            timeoutToken: timeout.Token, resume: data);
         await Assert.That(result.Status).IsEqualTo("timeout");
         await Assert.That(result.StateToken).IsNull();
         await Assert.That(result.Steps).IsEqualTo(5);
@@ -539,30 +564,42 @@ public class FungeMcpStateTokenTests
         await Assert.That(result.Error).Contains("source is invalid");
     }
 
+    // A fingerprint whose only instruction exhausts the timeout
+    // budget from inside the handler and then emits output, so the
+    // timeout surfaces mid-instruction deterministically, with no
+    // timer racing the execution speed.
+    sealed class CancellingFingerprint(CancellationTokenSource timeout)
+        : IFingerprint
+    {
+        public int Handprint => FingerprintHandprint.Compute("CNCL");
+        public IReadOnlyDictionary<char, FingerprintInstructionDefinition>
+            Instructions { get; } =
+            new Dictionary<char, FingerprintInstructionDefinition>
+            {
+                ['A'] = new(async ctx =>
+                {
+                    await timeout.CancelAsync();
+                    if (ctx is IFungeOutputContext output)
+                        await output.WriteCharAsync('x');
+                }),
+            };
+    }
+
     [Test]
     public async Task Step_Timeout_MidInstruction_NoTokenWithReason()
     {
-        // A single k instruction iterates its operand a million
-        // times inside the processor, so the timeout surfaces
-        // mid-instruction (inside nested k iteration), where no
-        // resumable state exists.
-        var ip = InitialExecutionState().InstructionPointers[0] with
-        {
-            StackStack = [[1_000_000]],
-        };
-        var resume = new FungeStateTokenData(
-            "k1@", null, [], 0, 0, false, FungeStateTokenGates.None,
-            InitialExecutionState() with
-            {
-                InstructionPointers = [ip],
-                SpaceMax = new FungeVector(2, 0, 0),
-            });
-        using var timeout = new CancellationTokenSource(5);
+        // The handler cancels the budget and emits output before
+        // completing, so the engine stops at the output event
+        // inside the fingerprint instruction, where capture
+        // declines: no resumable state exists mid-instruction.
+        using var timeout = new CancellationTokenSource();
         var result = await FungeMcpTools.StepCore(
-            "k1@", string.Empty, [], requestedSteps: 10_000_000, inputClosed: false,
-            timeoutMs: 5, maxOutputBytes: 1024,
+            "\"LCNC\"4($$A@", string.Empty,
+            [new CancellingFingerprint(timeout)],
+            requestedSteps: 100, inputClosed: false,
+            timeoutMs: 1234, maxOutputBytes: 1024,
             cancellationToken: CancellationToken.None,
-            timeoutToken: timeout.Token, resume: resume);
+            timeoutToken: timeout.Token);
         await Assert.That(result.Status).IsEqualTo("timeout");
         await Assert.That(result.StateToken).IsNull();
         await Assert.That(result.StateTokenUnavailableReason).IsNotNull();
@@ -829,6 +866,10 @@ public class FungeMcpStateTokenTests
     [Test]
     public async Task Run_Timeout_IssuesToken_ResumeContinues()
     {
+        // Real timeout by design: the program never terminates, so
+        // the timer must fire and the outcome does not depend on
+        // execution speed; token issuance at the cancelled boundary
+        // is what is being verified.
         var timedOut = await FungeMcpTools.RunAsync(
             ">v\n^<", maxSteps: FungeMcpTools.MaxStepsCap, timeoutMs: 200);
         await Assert.That(timedOut.Status).IsEqualTo("timeout");
@@ -869,9 +910,16 @@ public class FungeMcpStateTokenTests
     [Test]
     public async Task Run_HugeCraftedToken_TimesOutDuringDecode()
     {
-        var result = await FungeMcpTools.RunAsync(
-            state: new string('z', FungeStateTokenCodec.MaxTokenLength),
-            timeoutMs: 1);
+        // Pre-cancelled budget, as in the step variant above.
+        using var timeout = new CancellationTokenSource();
+        await timeout.CancelAsync();
+        var result = await FungeMcpTools.RunWithStateCore(
+            new string('z', FungeStateTokenCodec.MaxTokenLength),
+            source: null, input: string.Empty, fingerprints: null,
+            timeoutMs: 1234, maxOutputBytes: 1024, maxSteps: 1000,
+            includeStateSource: true, fingerprintState: null,
+            cancellationToken: CancellationToken.None,
+            timeoutTokenOverride: timeout.Token);
         await Assert.That(result.Status).IsEqualTo("timeout");
         await Assert.That(result.StateToken).IsNull();
         await Assert.That(result.StateTokenUnavailableReason).IsNotNull();
@@ -880,11 +928,16 @@ public class FungeMcpStateTokenTests
     [Test]
     public async Task Run_RestoreTimeout_NoToken_StepsPreserved()
     {
+        // Pre-cancelled budget, as in the step variant above.
         var state = InitialExecutionState() with { RandomDraws = 1_000_000_000 };
         var data = new FungeStateTokenData(
             "@", null, [], 5, 0, false, FungeStateTokenGates.None, state);
-        var token = FungeStateTokenCodec.Encode(data, includeSource: true, default);
-        var result = await FungeMcpTools.RunAsync(state: token, timeoutMs: 500);
+        using var timeout = new CancellationTokenSource();
+        await timeout.CancelAsync();
+        var result = await FungeMcpTools.RunCore(
+            "@", string.Empty, [], timeoutMs: 1234, maxOutputBytes: 1024,
+            maxSteps: 1000, cancellationToken: CancellationToken.None,
+            timeoutToken: timeout.Token, resume: data);
         await Assert.That(result.Status).IsEqualTo("timeout");
         await Assert.That(result.StateToken).IsNull();
         await Assert.That(result.Steps).IsEqualTo(5);

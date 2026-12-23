@@ -69,6 +69,18 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+          # No packages.lock.json here, so hash the project files and
+          # the central version pins instead. Directory.Build.targets
+          # in the hash means an Abstractions version bump changes the
+          # cache key and never restores a stale cached Abstractions.
+          # Keep this list identical in every workflow so the
+          # setup-dotnet cache key is shared across workflows.
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+            Directory.Build.targets
+            global.json
 
       - name: Add GitHub Packages NuGet source
         env:
@@ -125,6 +137,18 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+          # No packages.lock.json here, so hash the project files and
+          # the central version pins instead. Directory.Build.targets
+          # in the hash means an Abstractions version bump changes the
+          # cache key and never restores a stale cached Abstractions.
+          # Keep this list identical in every workflow so the
+          # setup-dotnet cache key is shared across workflows.
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+            Directory.Build.targets
+            global.json
 
       - name: Add GitHub Packages NuGet source
         env:

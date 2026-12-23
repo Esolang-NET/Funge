@@ -577,26 +577,28 @@ public sealed class ProbeFingerprint : IFingerprint
         return default;
     }
 
-    static async ValueTask Input(IFungeExecutionContext ctx)
+    static async ValueTask Input(
+        IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeInputContext input)
             return;
-        _ = await input.ReadCharAsync();
-        _ = await input.ReadLineAsync();
-        var first = await input.ReadIntAsync();
-        var second = await input.ReadIntAsync();
-        var third = await input.ReadIntAsync();
+        _ = await input.ReadCharAsync(cancellationToken);
+        _ = await input.ReadLineAsync(cancellationToken);
+        var first = await input.ReadIntAsync(cancellationToken);
+        var second = await input.ReadIntAsync(cancellationToken);
+        var third = await input.ReadIntAsync(cancellationToken);
         ctx.Push(first + second + third);
     }
 
-    static async ValueTask Output(IFungeExecutionContext ctx)
+    static async ValueTask Output(
+        IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         if (ctx is not IFungeOutputContext output)
             return;
-        await output.WriteStringAsync("X");
-        await output.WriteLineAsync("Y");
-        await output.WriteCharAsync('Z');
-        await output.WriteIntAsync(42);
+        await output.WriteStringAsync("X", cancellationToken);
+        await output.WriteLineAsync("Y", cancellationToken);
+        await output.WriteCharAsync('Z', cancellationToken);
+        await output.WriteIntAsync(42, cancellationToken);
     }
 
     static async ValueTask Delay(IFungeExecutionContext ctx)

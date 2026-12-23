@@ -1,3 +1,4 @@
+using Esolang.Funge.Processor;
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -323,6 +324,28 @@ public sealed record FungeFingerprintStateUnavailable(
     [property: Description("Why the fingerprint state was not captured (for example it holds open file handles or sockets, which are never serialized).")]
     string Reason);
 
+
+/// <summary>
+/// Structured result of a single <c>funge_state</c> MCP tool call:
+/// the read-only JSON view of a state token. The envelope uses the
+/// short-key state JSON shape (see
+/// <see cref="FungeStateJsonEnvelope"/>); the CLI <c>state</c>
+/// subcommand prints the same envelope as compact JSON text.
+/// </summary>
+/// <param name="Status">One of <c>completed</c> or <c>invalid_request</c>.</param>
+/// <param name="Error">Error detail, or <see langword="null"/> on success.</param>
+/// <param name="State">The decoded state envelope, or <see langword="null"/> when the token was rejected.</param>
+public sealed record FungeStateResult(
+    [property: JsonPropertyName("status")]
+    [property: Description("Outcome: completed when the token decoded, invalid_request when it was rejected (malformed, another language or format version, or past a size limit). Always check this field.")]
+    string Status,
+    [property: JsonPropertyName("error")]
+    [property: Description("Error detail, or null when status is completed.")]
+    string? Error,
+    [property: JsonPropertyName("state")]
+    [property: Description("The decoded state envelope with short keys (v format version, lg language tag 3 for Funge, sr embedded source or sh source hash hex, fp enabled fingerprint names, gt host-access gates, st steps, ic inputConsumed, cl inputClosed, x Funge execution state); null/false/0 values are omitted, so a missing key reads as the default. Null when status is invalid_request.")]
+    FungeStateJsonEnvelope? State);
+
 /// <summary>
 /// Source-generated JSON metadata for the shared result shape (Native AOT safe).
 /// </summary>
@@ -344,6 +367,8 @@ public sealed record FungeFingerprintStateUnavailable(
 [JsonSerializable(typeof(FungeFingerprintStateUnavailable))]
 [JsonSerializable(typeof(FungeFingerprintStateUnavailable[]))]
 [JsonSerializable(typeof(FungeFingerprintsResult))]
+[JsonSerializable(typeof(FungeStateResult))]
+[JsonSerializable(typeof(FungeStateJsonEnvelope))]
 [JsonSerializable(typeof(FungeFingerprintInfo))]
 [JsonSerializable(typeof(FungeFingerprintInfo[]))]
 [JsonSerializable(typeof(FungeFingerprintInstructionInfo))]

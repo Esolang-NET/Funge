@@ -6,6 +6,31 @@
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="FungeLogicalPath" />
   </ItemGroup>
 
+  <!-- Fingerprint autoload is opt-in: FungeAutoload=true makes the
+       generator collect FingerprintExport declarations from the
+       referenced assemblies and emit AutoLoadFingerprintCollection;
+       FungeAutoloadExclude drops names (for example FILE;SOCK) from
+       the generated factories. Both must be visible to the compiler
+       as analyzer config options. -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="FungeAutoload" />
+    <CompilerVisibleProperty Include="FungeAutoloadExclude" />
+  </ItemGroup>
+
+  <!-- Let IDE fast up-to-date checks notice .b98 edits even though
+       the AdditionalFiles items are only created inside a target.
+       Registered from a target so the import order of these targets
+       relative to the FungeSource items does not matter, and
+       without a Set so the inputs compare against the project's
+       main build output, which the generated code feeds into. -->
+  <Target Name="_AddFungeUpToDateCheckInputs"
+          BeforeTargets="CollectUpToDateCheckInputDesignTime"
+          Condition="'@(FungeSource)' != ''">
+    <ItemGroup>
+      <UpToDateCheckInput Include="@(FungeSource)" />
+    </ItemGroup>
+  </Target>
+
   <!-- Item preparation runs on every build (no Inputs/Outputs) so the
        AdditionalFiles items and their FungeLogicalPath metadata are
        always present for editorconfig generation and compilation,
@@ -20,8 +45,9 @@
              intermediate directory, and record it as the default
              logical path the generator matches source paths against. -->
         <FungeRelativeDir>%(RelativeDir)</FungeRelativeDir>
-        <FungeLogicalPath Condition="'%(FungeSource.FungeLogicalPath)' == ''">%(RelativeDir)%(Filename)%(Extension)</FungeLogicalPath>
         <FungeLogicalPath Condition="'%(FungeSource.FungeLogicalPath)' != ''">%(FungeSource.FungeLogicalPath)</FungeLogicalPath>
+        <FungeLogicalPath Condition="'%(FungeSource.FungeLogicalPath)' == '' and '%(FungeSource.Link)' != ''">%(FungeSource.Link)</FungeLogicalPath>
+        <FungeLogicalPath Condition="'%(FungeSource.FungeLogicalPath)' == '' and '%(FungeSource.Link)' == ''">%(RelativeDir)%(Filename)%(Extension)</FungeLogicalPath>
       </_FungeGeneratedFile>
       <!-- Neutralize '..' segments and drive-letter colons in the
            relative directory only, so a source above the project
@@ -37,6 +63,8 @@
       </_FungeGeneratedFile>
       <!-- The transform carries the FungeLogicalPath metadata over. -->
       <AdditionalFiles Include="@(_FungeGeneratedFile->'%(GeneratedPath)')" />
+      <!-- Register the intermediate copies so Clean removes them. -->
+      <FileWrites Include="@(_FungeGeneratedFile->'%(GeneratedPath)')" />
     </ItemGroup>
   </Target>
 
@@ -51,7 +79,8 @@
 
     <!-- Copy .b98 source as AdditionalText verbatim (text only, no encoding) -->
     <Copy SourceFiles="%(_FungeGeneratedFile.FullPath)"
-          DestinationFiles="%(_FungeGeneratedFile.GeneratedPath)" />
+          DestinationFiles="%(_FungeGeneratedFile.GeneratedPath)"
+          OverwriteReadOnlyFiles="true" />
   </Target>
 
   <ItemGroup Condition="'$(MSBuildThisPackageRoot)' != ''">

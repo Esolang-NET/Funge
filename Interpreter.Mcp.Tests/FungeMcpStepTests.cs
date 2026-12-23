@@ -353,6 +353,10 @@ public class FungeMcpStepTests
     [Test]
     public async Task StepAsync_InfiniteLoop_TimesOutWithState()
     {
+        // Real timeout by design: the program never terminates, so
+        // the timer must fire and the outcome does not depend on
+        // execution speed; token issuance at the cancelled boundary
+        // is what is being verified.
         var result = await FungeMcpTools.StepAsync(
             ">", steps: FungeMcpTools.MaxStepsCap, timeoutMs: 100);
 

@@ -278,7 +278,8 @@ public class FingerprintDescriptorTests
     {
         await Assert.That(() => new FingerprintInstructionDescriptor(null!))
             .Throws<ArgumentNullException>();
-        await Assert.That(() => new FingerprintInstructionDefinition(null!))
+        await Assert.That(() => new FingerprintInstructionDefinition(
+                (Func<IFungeExecutionContext, ValueTask>)null!))
             .Throws<ArgumentNullException>();
         await Assert.That(() => new FingerprintInstructionDescriptor(
                 [default]))

@@ -195,7 +195,7 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
     }
 
     [FingerprintInstruction('P', Effects = FingerprintEffects.Output, Description = "Print the current stack contents non-destructively.")]
-    static async ValueTask PrintStack(WholeStack whole, IFungeExecutionContext ctx)
+    static async ValueTask PrintStack(WholeStack whole, IFungeExecutionContext ctx, CancellationToken cancellationToken)
     {
         var values = whole.Cells;
 
@@ -211,7 +211,7 @@ public sealed partial class StackManipulationFingerprint(string? name = null) : 
         }
 
         for (var i = values.Count - 1; i >= 0; i--)
-            await output.WriteStringAsync($"{values[i].ToString(CultureInfo.InvariantCulture)} ");
+            await output.WriteStringAsync($"{values[i].ToString(CultureInfo.InvariantCulture)} ", cancellationToken);
     }
 
     [FingerprintInstruction('R', Description = "Reverse the entire top stack.")]

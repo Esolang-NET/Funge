@@ -3,14 +3,14 @@ namespace Esolang.Funge.Processor;
 abstract partial class FungeFingerprintExecutionContext : IFungeExecutionContext
 {
     /// <inheritdoc/>
-    public void Push(int value) => ExecutionContext.Push(value);
+    public void Push(int value) => ((IFungeExecutionContext)Ip).Push(value);
 
     /// <inheritdoc/>
-    public int Pop() => ExecutionContext.Pop();
+    public int Pop() => ((IFungeExecutionContext)Ip).Pop();
 
     /// <inheritdoc/>
-    public int Peek() => ExecutionContext.Peek();
+    public int Peek() => ((IFungeExecutionContext)Ip).Peek();
 
     /// <inheritdoc/>
-    public void Reflect() => ExecutionContext.Reflect();
+    public void Reflect() => ((IFungeExecutionContext)Ip).Reflect();
 }

@@ -3,17 +3,15 @@ using Esolang.Processor;
 namespace Esolang.Funge.Processor;
 
 /// <summary>
-/// Implements the async enumerator returned by <see cref="FungeFingerprintExecutionContext.GetAsyncEnumerator"/>.
+/// Implements the async enumerator returned by the fingerprint
+/// execution context's GetAsyncEnumerator methods.
 /// </summary>
-/// <param name="function">The fingerprint instruction definition to execute.</param>
-/// <param name="ioEventRequestWaiters">Waiters completed with each I/O event the handler emits, for the enumerating consumer.</param>
-/// <param name="ioEventResponseWaiters">Waiters completed when the consumer has answered an emitted I/O event.</param>
-/// <param name="context">The execution context the handler runs against.</param>
+/// <param name="context">The execution context the handler runs against; it owns the I/O event waiters, allocated lazily on the first emitted event.</param>
+/// <param name="startedHandler">A handler the processor already started synchronously, to adopt instead of invoking it here; null to invoke the handler on the first <see cref="MoveNextAsync"/>.</param>
 /// <param name="cancellationToken">Token that cancels the enumeration.</param>
-class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefinition function,
-    List<TaskCompletionSource<IOEvent>> ioEventRequestWaiters,
-    List<TaskCompletionSource> ioEventResponseWaiters,
+class FungeFingerprintExecutionContextAsyncEnumerator(
     FungeFingerprintExecutionContext context,
+    ValueTask? startedHandler,
     CancellationToken cancellationToken) : IDisposable
 {
     /// <summary>
@@ -89,8 +87,6 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
     /// <returns>A <see cref="ValueTask{TResult}"/> that will complete with a result of true if the enumerator was successfully advanced to the next element, or false if the enumerator has passed the end of the collection.</returns>
     public async ValueTask<bool> MoveNextAsync()
     {
-        if (cancellationToken.IsCancellationRequested)
-            state = State.Finished;
         switch (state)
         {
             default:
@@ -98,9 +94,21 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
                 return false;
             case State.Initial:
                 // initial
-                var task = function.Handler(context);
+                if (startedHandler is null
+                    && cancellationToken.IsCancellationRequested)
+                {
+                    // Never start a handler for an enumeration that
+                    // is already cancelled. A handler the processor
+                    // already started is adopted below instead, so
+                    // an event it emitted before cancellation is
+                    // still relayed.
+                    state = State.Finished;
+                    return false;
+                }
+                var task = startedHandler
+                    ?? context.Definition.InvokeAsync(context, cancellationToken);
 
-                if (task.IsCompleted && ioEventRequestWaiters.Count <= 1)
+                if (task.IsCompleted && !context.HasPendingEvents)
                 {
                     state = State.Finished;
                     return false;
@@ -109,22 +117,18 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
                 (cancelTask, cancellationTokenRegistration) = AsTaskWithRegistration(cancellationToken);
                 functionTask = task.AsTask();
 
-                lock (ioEventRequestWaiters)
-                {
-                    request = ioEventRequestWaiters[i++];
-                }
+                request = context.RequestWaiterAt(i++);
 
                 await Task.WhenAny(functionTask, request.Task, cancelTask);
 
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    state = State.Finished;
-                    return false;
-                }
-
+                // An event the handler already emitted is relayed
+                // even when cancellation landed first, so output
+                // produced before the token was cancelled is not
+                // dropped; cancellation is observed at the next
+                // advance, which does not release the handler.
                 if (request.Task.IsCompletedSuccessfully)
                 {
-                    response = ioEventResponseWaiters[i - 1];
+                    response = context.ResponseWaiterAt(i - 1);
                     current = await request.Task;
                     state = State.WaitingForEvent;
                     return true;
@@ -133,25 +137,21 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
                 state = State.Finished;
                 return false;
             case State.WaitingForEvent:
-                // waiting for next event
-                response.TrySetResult();
-
-                lock (ioEventRequestWaiters)
-                {
-                    request = ioEventRequestWaiters[i++];
-                }
-
-                await Task.WhenAny(functionTask, request.Task, cancelTask);
-
                 if (cancellationToken.IsCancellationRequested)
                 {
                     state = State.Finished;
                     return false;
                 }
+                // waiting for next event
+                response.TrySetResult();
+
+                request = context.RequestWaiterAt(i++);
+
+                await Task.WhenAny(functionTask, request.Task, cancelTask);
 
                 if (request.Task.IsCompletedSuccessfully)
                 {
-                    response = ioEventResponseWaiters[i - 1];
+                    response = context.ResponseWaiterAt(i - 1);
                     current = await request.Task;
                     state = State.WaitingForEvent;
                     return true;
@@ -167,12 +167,18 @@ class FungeFingerprintExecutionContextAsyncEnumerator(FingerprintInstructionDefi
         cancellationTokenRegistration?.Dispose();
         cancellationTokenRegistration = null;
         if (cancellationToken.IsCancellationRequested)
-        {
-            foreach (var waiter in ioEventRequestWaiters)
-                waiter.TrySetCanceled(cancellationToken);
-            foreach (var waiter in ioEventResponseWaiters)
-                waiter.TrySetCanceled(cancellationToken);
-        }
+            context.CancelWaiters(cancellationToken);
+        // A handler abandoned while still running (it ignored
+        // cancellation) cannot be stopped, but its eventual fault
+        // is observed here so it cannot surface as an unobserved
+        // task exception.
+        if (functionTask is { IsCompletedSuccessfully: false })
+            _ = functionTask.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted
+                    | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
     }
 
     public ValueTask DisposeAsync()

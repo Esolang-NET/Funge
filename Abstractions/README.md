@@ -2,7 +2,7 @@
 
 Shared abstractions and built-in fingerprint implementations for [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown).
 
-> **Version note:** This README describes **4.1.2**. The fingerprint descriptor /
+> **Version note:** This README describes **4.2.0**. The fingerprint descriptor /
 > parameter-injection form and the state-capture capabilities are 4.0.0 features
 > and are not available in 3.2.2.
 
@@ -23,6 +23,8 @@ and ships a set of standard fingerprints that have no external dependencies.
 | `FingerprintInstructionAttribute` | Declares a handler method for source generation (parameter injection) |
 | `FingerprintHandprint` | Utility to compute a handprint integer from a 4-letter name |
 | `FingerprintBuilder` | Fluent builder for `IReadOnlyDictionary<char, FingerprintInstructionDefinition>` |
+| `IFungeCancellableInputContext` / `IFungeCancellableOutputContext` | Optional capabilities whose I/O waits observe a `CancellationToken` |
+| `FungeIoContextExtensions` | Token-taking I/O overloads; dispatch to the cancellable capability when present, otherwise race the token-less wait against the token |
 | `NullFingerprint` | Built-in `NULL` fingerprint (all 26 instructions reflect) |
 | `IFingerprintStateCapture` | Optional capability to capture/restore fingerprint-internal state as integer entries (for resumable execution states); fingerprints holding live resources (open files/sockets) decline capture |
 | `IFingerprintStateText` | Optional capability (extends `IFingerprintStateCapture`) to capture/restore fingerprint state as a fingerprint-defined string for the CLI/MCP `fingerprintState` dictionary; hosts otherwise convert the entry list generically (`v1:<key>=<values>;...`) |
@@ -80,10 +82,16 @@ public sealed partial class MyFingerprint : IFingerprint
 ```
 
 Of the built-in fingerprint instructions, 322/322 declare descriptors and
-319/322 use this parameter-injection form (the remaining three are FING). The hand-written
-`FingerprintBuilder` registration remains available for dynamic or
-third-party registration; handlers added without a descriptor get the
-conservative `FingerprintInstructionDescriptor.Unknown`. See the
+319/322 use this parameter-injection form (the remaining three are FING).
+A handler may also declare a `CancellationToken` parameter (not an
+operand, at most once) to observe host cancellation while waiting
+without emitting I/O events; the token-taking
+`FungeIoContextExtensions` overloads do the same for input/output
+waits. The hand-written `FingerprintBuilder` registration remains
+available for dynamic or third-party registration, including
+cancellation-aware handler overloads; handlers added without a
+descriptor get the conservative
+`FingerprintInstructionDescriptor.Unknown`. See the
 [Generator README](https://github.com/Esolang-NET/Funge/blob/main/Generator/README.md) for the recognized parameter and
 return types and diagnostics FG0013–FG0017 and FG0023.
 

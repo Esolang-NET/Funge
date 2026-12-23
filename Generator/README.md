@@ -2,7 +2,7 @@
 
 Roslyn source generator that compiles [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown) programs into C# partial methods at build time.
 
-> **Version note:** This README describes **4.1.2**. The fingerprint descriptor /
+> **Version note:** This README describes **4.2.0**. The fingerprint descriptor /
 > parameter-injection form below is a 4.0.0 feature and is not available in 3.2.2.
 
 ## Overview
@@ -39,13 +39,13 @@ The generator reads the Funge-98 source (from a file or inline) and emits a comp
 | `System.IO.Pipelines.PipeReader` | Input as pipe |
 | `System.IO.TextWriter` | Explicit output sink for methods that do not return output text/bytes (including `void`, `int`, `Task`, `Task<int>`, `ValueTask`, `ValueTask<int>`) |
 | `System.IO.Pipelines.PipeWriter` | Explicit pipe output sink for methods that do not return output text/bytes (including `void`, `int`, `Task`, `Task<int>`, `ValueTask`, `ValueTask<int>`) |
-| `CancellationToken` | Cancellation (async methods) |
+| `CancellationToken` | Cancellation (any signature, synchronous or async; see the trust-boundary notes below) |
 | `Microsoft.Extensions.Logging.ILogger` / `ILogger<T>` | Optional logger for the generated runtime trace (see Logger Support below); nullable forms (`ILogger?` / `ILogger<T>?`) are also accepted |
 
 Input (`string`, `TextReader`, `PipeReader`) and output-sink
 (`TextWriter` / `PipeWriter`) parameters may also be declared in nullable
 form (`string?`, `TextReader?`, `PipeWriter?`, and so on; `string?` input
-was added after 4.1.2 and is not yet released). Passing an actual `null` string is empty
+was added in 4.2.0). Passing an actual `null` string is empty
 input, and an actual `null` reader/writer is treated as `TextReader.Null` /
 `TextWriter.Null` (input reads as EOF, output is discarded). A scalar
 `string?` is always the input, even when named `args` or `envs`: the
@@ -219,9 +219,16 @@ Parameter injection: each parameter declares one operand popped from the
 stack, in parameter order. Recognized parameter types are `int` (one
 cell), `VectorOperand` (one vector), `string` (one 0-terminated string,
 0gnirts), `CountedCells` (a count cell followed by that many cells),
-`WholeStack` (the whole top-of-stack-stack), and
+`WholeStack` (the whole top-of-stack-stack),
 `IFungeExecutionContext` (the execution context; not an operand, may
-appear in any position). Recognized return types are `void` and
+appear in any position), and `CancellationToken` (the execution's
+cancellation token; not an operand, may appear in any position, at
+most once — a duplicate is FG0015). A handler that waits without
+emitting I/O events should observe the token, directly or through
+the token-taking `FungeIoContextExtensions` I/O overloads, so the
+wait stops when the host cancels the execution; the generated
+adapter is registered in the cancellation-aware handler shape
+either way. Recognized return types are `void` and
 `ValueTask` (no result), `int` (pushed), `VectorOperand` (pushed as a
 vector), and `string` (pushed as a 0gnirts). Side effects that do not
 appear in the signature — input, output, file system, reflection, and so
@@ -237,11 +244,80 @@ or nested containing classes are reported as FG0013–FG0017, and a
 missing `Description` as the Info diagnostic FG0023 (see Diagnostics).
 
 The hand-written `FingerprintBuilder` registration remains available for
-dynamic or third-party registration; handlers added without a descriptor
+dynamic or third-party registration, including cancellation-aware
+handler overloads (`Func<IFungeExecutionContext, CancellationToken,
+ValueTask>` and the matching `Action` form, with or without a
+descriptor); handlers added without a descriptor
 get the conservative `FingerprintInstructionDescriptor.Unknown`. Of the
 built-in fingerprint instructions, 322/322 declare descriptors and
 319/322 use this parameter-injection form; the remaining three (FING)
 register through `FingerprintBuilder` with explicit descriptors.
+
+## Fingerprint autoload (`FungeAutoload`)
+
+A fingerprint class that is public, non-generic, and declares a public
+constant `NAME` (for example `public const string NAME = "MYFP";`, with
+`Handprint` computed from it) also gets a generated assembly-level
+`[assembly: FingerprintExport(typeof(MyFingerprint), "MYFP")]`
+declaration, marking the host-access built-ins (`DIRF`, `EVAR`, `FILE`,
+`SOCK`, `TURT`) with `RequiresHostAccess = true`. All 36 built-in
+fingerprint packages carry such a declaration (hand-written for `FING`,
+which declares its instructions through `FingerprintBuilder`, and for
+`NULL` in `Esolang.Funge.Abstractions`). A fingerprint without a `NAME`
+constant or without any `[FingerprintInstruction]` method declares the
+attribute by hand instead; a hand-written declaration suppresses the
+generated one for that type.
+
+A consuming project opts in to compile-time autoload with the
+`FungeAutoload` MSBuild property:
+
+```xml
+<PropertyGroup>
+  <FungeAutoload>true</FungeAutoload>
+  <!-- Optional: drop discovered names from both factories. -->
+  <FungeAutoloadExclude>FILE;SOCK</FungeAutoloadExclude>
+</PropertyGroup>
+```
+
+The generator then collects the `FingerprintExport` declarations from
+the referenced assemblies (and hand-written ones in the consuming
+assembly itself) — declaration-based discovery only, undeclared types
+are never scanned for — and generates
+`Esolang.Funge.Fingerprints.Autoload.AutoLoadFingerprintCollection` in
+the consuming assembly: an `IReadOnlyList<IFingerprint>` +
+`IDisposable` collection whose static `CreateAll()` /
+`CreateSandboxSafe()` factories construct fresh instances on every
+call (no shared instances, so fingerprint state cannot leak between
+executions), with `CreateSandboxSafe()` excluding declarations marked
+`RequiresHostAccess`. Dispose the collection after execution to
+release members holding host resources (such as `FILE` or `SOCK`).
+Use it directly as `FungeProcessorOptions.Fingerprints`, or from a
+`FingerprintsProvider`:
+
+```csharp
+using Esolang.Funge.Fingerprints.Autoload;
+
+public static IEnumerable<IFingerprint> GetFingerprints()
+    => AutoLoadFingerprintCollection.CreateSandboxSafe();
+```
+
+The discovered set is reported as the Info diagnostic FG0024, so what
+a transitive dependency brings in is visible instead of silent
+(raise its severity with `dotnet_diagnostic.FG0024.severity` to
+surface it in command-line build output); a
+duplicate handprint is the compile-time error FG0025, an unusable
+declaration (not an `IFingerprint`, abstract, generic, inaccessible,
+or no accessible all-optional-parameter constructor) is FG0026, and a
+`FungeAutoloadExclude` name that was not discovered is the warning
+FG0027. Exclusion is applied before validation and the duplicate
+check, so excluding a broken or duplicate declaration by name is a
+working remedy. Autoload constructs fingerprints under their default
+names only; renamed instances (for example `new FileFingerprint("FLE2")`)
+are registered manually alongside it. Referencing this generator
+without `FungeAutoload=true` generates no collection and registers
+nothing. A fingerprint assembly referenced only under a non-`global`
+extern alias is not supported: the generated factory names types
+through `global::`, so reference fingerprint packages normally.
 
 ## Diagnostics
 
@@ -270,6 +346,10 @@ register through `FingerprintBuilder` with explicit descriptors.
 | [FG0021](Rules/FG0021.md) | Hidden | `args`/`envs` parameter declared but program never uses `y` |
 | [FG0022](Rules/FG0022.md) | Hidden | `FingerprintsProvider` specified but program never loads/unloads a fingerprint |
 | [FG0023](Rules/FG0023.md) | Info | `[FingerprintInstruction]` method declares no `Description`; hosts presenting the fingerprint have no explanation to show for that instruction |
+| [FG0024](Rules/FG0024.md) | Info | Fingerprints discovered by autoload (`FungeAutoload=true`); lists the registered names and the host-access exclusions of `CreateSandboxSafe()` |
+| [FG0025](Rules/FG0025.md) | Error | Duplicate fingerprint handprint in autoload |
+| [FG0026](Rules/FG0026.md) | Error | Invalid fingerprint export declaration (cannot be constructed by autoload) |
+| [FG0027](Rules/FG0027.md) | Warning | `FungeAutoloadExclude` names an undiscovered fingerprint |
 
 ## Funge-98 Compliance
 
@@ -352,9 +432,14 @@ omission to be filled in later:
   `MaxSteps`, no `StepEvent` / `LastStep` / `WaitingForInput`
   observation, and no way to pause at a step boundary; the only
   observation hook is the optional `ILogger` trace. An infinite
-  loop is a bug in your own embedded program, debugged as such;
-  `CancellationToken` only interrupts I/O awaits, not a pure
-  computation loop.
+  loop is a bug in your own embedded program, debugged as such.
+  A declared `CancellationToken` parameter is honored on
+  synchronous and async signatures alike: the generated runtime
+  checks it once per instruction-pointer round
+  (`ThrowIfCancellationRequested`), so a pure computation loop
+  stops too, not only I/O awaits. A single long-running
+  instruction (for example `k` with an astronomical count) is
+  not interrupted until it returns to the round loop.
 - **No state capture or state tokens.** Execution state lives in
   local variables and cannot be captured, serialized, or resumed;
   generated methods neither issue nor accept the base58 state
