@@ -591,6 +591,13 @@ public class StateJsonToTokenTests
                 .Replace("\"ip\":",
                     $"\"fs\":[{{\"h\":1414090053,\"e\":[{halfEntries}]}},{{\"h\":1380271683,\"e\":[{halfEntries}]}}],\"ip\":"),
             FungeStateJsonWarningCode.LimitExceeded);
+        // An entry with no v still counts one against the value
+        // budget: filling it exactly, then one more entry, refuses.
+        var fillValues = string.Join(",", Enumerable.Repeat("1", 3_999_999));
+        await AssertRejected(
+            time.Replace("\"ip\":",
+                $"\"fs\":[{{\"h\":1414090053,\"e\":[{{\"v\":[{fillValues}]}},{{\"k\":1}}]}}],\"ip\":"),
+            FungeStateJsonWarningCode.LimitExceeded);
         var manyValues = string.Join(",", Enumerable.Repeat("1", 4_000_000));
         await AssertRejected(
             time.Replace("\"ip\":",

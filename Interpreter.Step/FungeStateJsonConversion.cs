@@ -639,19 +639,20 @@ static class FungeStateJsonConversion
             if (!ip.TryGetValue("ss", out var stackStackElement))
                 throw Reject(FungeStateJsonWarningCode.MissingKey,
                     $"{path} is missing the required key 'ss'.");
+            // Remaining-budget caps: an array is refused by length
+            // before it is materialized, even when earlier arrays
+            // already consumed most of the cumulative budget.
             var stackItems = ArrayItems(stackStackElement, $"{path}.ss",
-                FungeStateTokenCodec.MaxStackCells);
+                (int)(FungeStateTokenCodec.MaxStackCells - containers));
             if (stackItems.Count == 0)
                 throw InvalidValue($"{path}.ss must contain at least one stack.");
             containers += stackItems.Count;
-            CheckStackBudget(cells, containers);
             var stackStack = new IReadOnlyList<int>[stackItems.Count];
             for (var s = 0; s < stackItems.Count; s++)
             {
                 var cellItems = ArrayItems(stackItems[s], $"{path}.ss[{s}]",
-                    FungeStateTokenCodec.MaxStackCells);
+                    (int)(FungeStateTokenCodec.MaxStackCells - cells));
                 cells += cellItems.Count;
-                CheckStackBudget(cells, containers);
                 var stack = new int[cellItems.Count];
                 for (var c = 0; c < cellItems.Count; c++)
                     stack[c] = IntValue(cellItems[c], $"{path}.ss[{s}][{c}]");
@@ -671,23 +672,16 @@ static class FungeStateJsonConversion
         return pointers;
     }
 
-    static void CheckStackBudget(long cells, long containers)
-    {
-        if (cells > FungeStateTokenCodec.MaxStackCells
-            || containers > FungeStateTokenCodec.MaxStackCells)
-            throw Reject(FungeStateJsonWarningCode.LimitExceeded,
-                "The stack stacks and semantics exceed the state token cell limit.");
-    }
-
     static FungeSemanticsStack[] ReadSemantics(
         Dictionary<string, JsonElement> ip, string path,
         List<IFingerprint> instances, ref long cells, ref long containers)
     {
         if (!ip.TryGetValue("sy", out var element))
             return [];
-        var items = ArrayItems(element, $"{path}.sy", 26);
+        var items = ArrayItems(element, $"{path}.sy",
+            Math.Min(26,
+                (int)(FungeStateTokenCodec.MaxStackCells - containers)));
         containers += items.Count;
-        CheckStackBudget(cells, containers);
         var stacks = new FungeSemanticsStack[items.Count];
         var letters = new HashSet<char>();
         for (var i = 0; i < items.Count; i++)
@@ -702,13 +696,13 @@ static class FungeStateJsonConversion
                     $"{stackPath}.i is absent: a semantics stack with no " +
                     "loaded instructions cannot be restored.");
             var instructionItems = ArrayItems(instructionsElement,
-                $"{stackPath}.i", FungeStateTokenCodec.MaxStackCells);
+                $"{stackPath}.i",
+                (int)(FungeStateTokenCodec.MaxStackCells - cells));
             if (instructionItems.Count == 0)
                 throw InvalidValue(
                     $"{stackPath}.i is empty: a semantics stack with no " +
                     "loaded instructions cannot be restored.");
             cells += instructionItems.Count;
-            CheckStackBudget(cells, containers);
             var instructions = new FungeSemanticsInstruction[instructionItems.Count];
             for (var j = 0; j < instructionItems.Count; j++)
             {
@@ -767,12 +761,10 @@ static class FungeStateJsonConversion
                 throw InvalidValue("x.fs carries the same fingerprint more than once.");
             var entryItems = state.TryGetValue("e", out var entriesElement)
                 ? ArrayItems(entriesElement, $"{path}.e",
-                    FungeStateTokenCodec.MaxFingerprintStateEntries)
+                    (int)(FungeStateTokenCodec.MaxFingerprintStateEntries
+                        - entries))
                 : [];
             entries += entryItems.Count;
-            if (entries > FungeStateTokenCodec.MaxFingerprintStateEntries)
-                throw Reject(FungeStateJsonWarningCode.LimitExceeded,
-                    "The fingerprint state exceeds the state token entry limit.");
             var stateEntries = new FingerprintStateEntry[entryItems.Count];
             var keys = new HashSet<long>();
             for (var e = 0; e < entryItems.Count; e++)
@@ -783,9 +775,14 @@ static class FungeStateJsonConversion
                     long.MaxValue, entryPath);
                 if (!keys.Add(key))
                     throw InvalidValue($"{path}.e repeats an entry key.");
+                // The entry itself counts one against the value
+                // budget, hence the -1 in the remaining cap; an
+                // entry with no v can still exhaust it, which the
+                // check below catches.
                 var valueItems = entry.TryGetValue("v", out var valuesElement)
                     ? ArrayItems(valuesElement, $"{entryPath}.v",
-                        FungeStateTokenCodec.MaxFingerprintStateValues)
+                        (int)(FungeStateTokenCodec.MaxFingerprintStateValues
+                            - values - 1))
                     : [];
                 values += valueItems.Count + 1;
                 if (values > FungeStateTokenCodec.MaxFingerprintStateValues)
