@@ -15,7 +15,7 @@ enum FungeStateJsonWarningCode
 {
     /// <summary>The token given to TryGetState was rejected as malformed.</summary>
     InvalidToken,
-    /// <summary>The text is not well-formed JSON, or exceeds the size limit.</summary>
+    /// <summary>The text is not well-formed JSON (including an unpaired surrogate, raw or \u-escaped).</summary>
     InvalidJson,
     /// <summary>An object carries a key the envelope does not define.</summary>
     UnknownKey,
@@ -240,10 +240,22 @@ static class FungeStateJsonConversion
         {
             FungeStateTokenData data;
             bool hasFingerprintState;
-            using (var document = ParseDocument(json))
+            try
             {
+                using var document = ParseDocument(json);
                 (data, hasFingerprintState) = ReadEnvelope(
                     document.RootElement, forceFingerprintState, instances);
+            }
+            catch (InvalidOperationException)
+            {
+                // A \u-escaped unpaired surrogate is pure ASCII in
+                // the raw text, so it passes HasUnpairedSurrogate and
+                // JsonDocument.Parse, then System.Text.Json throws
+                // InvalidOperationException when the string (or an
+                // object key) is unescaped during reading.
+                throw Reject(
+                    FungeStateJsonWarningCode.InvalidJson,
+                    "The state JSON contains an unpaired surrogate.");
             }
             var issued = FungeStateTokenCodec.Encode(
                 data, includeSource: true, cancellationToken);
@@ -350,20 +362,42 @@ static class FungeStateJsonConversion
 
     // ── Envelope reading ─────────────────────────────────────────────
 
+    static void CheckVersionAndLanguage(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            return;
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.Name == "v")
+            {
+                var version = IntValue(property.Value, "envelope.v");
+                if (version != 1)
+                    throw Reject(FungeStateJsonWarningCode.UnsupportedVersion,
+                        $"State JSON format version {version} is not supported (expected 1).");
+            }
+            else if (property.Name == "lg")
+            {
+                var language = IntValue(property.Value, "envelope.lg");
+                if (language != 3)
+                    throw Reject(FungeStateJsonWarningCode.LanguageMismatch,
+                        $"State JSON language tag {language} is not Funge (3).");
+            }
+        }
+    }
+
     static (FungeStateTokenData Data, bool HasFingerprintState) ReadEnvelope(
         JsonElement root, bool forceFingerprintState,
         List<IFingerprint> instances)
     {
+        // Version/language first, before the key allowlist: a
+        // document from a future format version or another language
+        // may carry keys this schema does not define, and should
+        // still report as UnsupportedVersion/LanguageMismatch.
+        CheckVersionAndLanguage(root);
         var envelope = Props(root,
             ["v", "lg", "sr", "sh", "fp", "gt", "st", "ic", "cl", "x"], "envelope");
-        var version = RequiredInt(envelope, "v", "envelope");
-        if (version != 1)
-            throw Reject(FungeStateJsonWarningCode.UnsupportedVersion,
-                $"State JSON format version {version} is not supported (expected 1).");
-        var language = RequiredInt(envelope, "lg", "envelope");
-        if (language != 3)
-            throw Reject(FungeStateJsonWarningCode.LanguageMismatch,
-                $"State JSON language tag {language} is not Funge (3).");
+        _ = RequiredInt(envelope, "v", "envelope");
+        _ = RequiredInt(envelope, "lg", "envelope");
 
         var hasSource = envelope.ContainsKey("sr");
         var hasHash = envelope.ContainsKey("sh");

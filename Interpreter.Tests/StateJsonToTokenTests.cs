@@ -503,6 +503,29 @@ public class StateJsonToTokenTests
         await AssertRejected(
             Valid.Replace("12+.@", "12+.\uDC00@"),
             FungeStateJsonWarningCode.InvalidJson);
+        // \u-escaped unpaired surrogates are pure ASCII in the raw
+        // text; System.Text.Json throws when unescaping them, which
+        // must surface as InvalidJson, not crash (agy review).
+        await AssertRejected(
+            Valid.Replace("12+.@", "\\uD800@"),
+            FungeStateJsonWarningCode.InvalidJson);
+        await AssertRejected(
+            Valid.Replace("\"fp\":[]", "\"fp\":[\"\\uDC00\"]"),
+            FungeStateJsonWarningCode.InvalidJson);
+        await AssertRejected(
+            Valid.Replace("\"gt\":{}", "\"\\uD800\":1,\"gt\":{}"),
+            FungeStateJsonWarningCode.InvalidJson);
+        // Version/language are reported before unknown keys, so a
+        // future-version or foreign document with keys this schema
+        // does not define still maps to the right code.
+        await AssertRejected(
+            Valid.Replace("\"v\":1", "\"v\":2").Replace(
+                "\"gt\":{}", "\"gt\":{},\"zz\":1"),
+            FungeStateJsonWarningCode.UnsupportedVersion);
+        await AssertRejected(
+            Valid.Replace("\"lg\":3", "\"lg\":1").Replace(
+                "\"gt\":{}", "\"gt\":{},\"zz\":1"),
+            FungeStateJsonWarningCode.LanguageMismatch);
         // A paired surrogate is fine.
         var paired = TrySet(
             Valid.Replace("12+.@", "\U0001F600@")
