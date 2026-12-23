@@ -326,15 +326,32 @@ public sealed record FungeFingerprintStateUnavailable(
 
 
 /// <summary>
+/// One warning carried by a <c>funge_state</c> result, outside the
+/// state JSON envelope itself: a stable code plus a message.
+/// </summary>
+/// <param name="Code">Machine-readable warning code, for example FingerprintStateNotRestorable.</param>
+/// <param name="Message">Human-readable detail.</param>
+public sealed record FungeStateWarning(
+    [property: JsonPropertyName("code")]
+    [property: Description("Machine-readable warning code, for example FingerprintStateNotRestorable.")]
+    string Code,
+    [property: JsonPropertyName("message")]
+    [property: Description("Human-readable warning detail.")]
+    string Message);
+
+/// <summary>
 /// Structured result of a single <c>funge_state</c> MCP tool call:
-/// the read-only JSON view of a state token. The envelope uses the
-/// short-key state JSON shape (see
-/// <see cref="FungeStateJsonEnvelope"/>); the CLI <c>state</c>
-/// subcommand prints the same envelope as compact JSON text.
+/// the JSON view of a state token. The envelope uses the short-key
+/// state JSON shape (see <see cref="FungeStateJsonEnvelope"/>); the
+/// CLI <c>state</c> subcommand prints the same envelope as compact
+/// JSON text. Warnings (for example that fingerprint-internal
+/// state is shown but not restorable) ride in their own field,
+/// never inside the envelope.
 /// </summary>
 /// <param name="Status">One of <c>completed</c> or <c>invalid_request</c>.</param>
 /// <param name="Error">Error detail, or <see langword="null"/> on success.</param>
 /// <param name="State">The decoded state envelope, or <see langword="null"/> when the token was rejected.</param>
+/// <param name="Warnings">Warnings about the decoded state; empty when there is nothing to warn about.</param>
 public sealed record FungeStateResult(
     [property: JsonPropertyName("status")]
     [property: Description("Outcome: completed when the token decoded, invalid_request when it was rejected (malformed, another language or format version, or past a size limit). Always check this field.")]
@@ -344,7 +361,10 @@ public sealed record FungeStateResult(
     string? Error,
     [property: JsonPropertyName("state")]
     [property: Description("The decoded state envelope with short keys (v format version, lg language tag 3 for Funge, sr embedded source or sh source hash hex, fp enabled fingerprint names, gt host-access gates, st steps, ic inputConsumed, cl inputClosed, x Funge execution state); null/false/0 values are omitted, so a missing key reads as the default. Null when status is invalid_request.")]
-    FungeStateJsonEnvelope? State);
+    FungeStateJsonEnvelope? State,
+    [property: JsonPropertyName("warnings")]
+    [property: Description("Warnings about the decoded state, outside the envelope: non-empty when the token carries fingerprint-internal state (x.fs), which is shown for inspection but is not restored by the normal JSON-to-token path (the CLI state --from-json drops it with a warning, --force restores it; MCP has no reverse tool and never restores it). Empty when there is nothing to warn about.")]
+    FungeStateWarning[] Warnings);
 
 /// <summary>
 /// Source-generated JSON metadata for the shared result shape (Native AOT safe).
@@ -368,6 +388,8 @@ public sealed record FungeStateResult(
 [JsonSerializable(typeof(FungeFingerprintStateUnavailable[]))]
 [JsonSerializable(typeof(FungeFingerprintsResult))]
 [JsonSerializable(typeof(FungeStateResult))]
+[JsonSerializable(typeof(FungeStateWarning))]
+[JsonSerializable(typeof(FungeStateWarning[]))]
 [JsonSerializable(typeof(FungeStateJsonEnvelope))]
 [JsonSerializable(typeof(FungeFingerprintInfo))]
 [JsonSerializable(typeof(FungeFingerprintInfo[]))]

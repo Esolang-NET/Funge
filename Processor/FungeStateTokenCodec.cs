@@ -136,15 +136,15 @@ public static class FungeStateTokenCodec
     // Resource-shaped caps applied while decoding, aligned with the
     // funge_step execution limits so a crafted token cannot allocate
     // past them before the processor validates the restored state.
-    const int MaxSpaceChanges = 2_000_000;
-    const int MaxInstructionPointers = 10_000;
-    const int MaxStackCells = 1_000_000;
-    const int MaxFingerprintNames = 64;
-    const long MaxSteps = 1_000_000_000_000;
-    const long MaxInputConsumed = 1_000_000_000_000;
-    const long MaxRandomDraws = 1_000_000_000;
-    const int MaxFingerprintStateValues = 4_000_000;
-    const int MaxFingerprintStateEntries = 1_000_000;
+    internal const int MaxSpaceChanges = 2_000_000;
+    internal const int MaxInstructionPointers = 10_000;
+    internal const int MaxStackCells = 1_000_000;
+    internal const int MaxFingerprintNames = 64;
+    internal const long MaxSteps = 1_000_000_000_000;
+    internal const long MaxInputConsumed = 1_000_000_000_000;
+    internal const long MaxRandomDraws = 1_000_000_000;
+    internal const int MaxFingerprintStateValues = 4_000_000;
+    internal const int MaxFingerprintStateEntries = 1_000_000;
 
     /// <summary>
     /// Computes the source hash embedded in hash-only tokens: SHA-256

@@ -52,7 +52,7 @@ arguments. Point your MCP client at it, for example:
 | `funge_run` | Run a Funge-98 program (from source, or resumed from a state token) and return its output and exit code. |
 | `funge_step` | Execute a Funge-98 program up to a step count (re-execution or state-token resume) and return the interpreter state at that point. |
 | `funge_fingerprints` | List the fingerprints that can be enabled through this server (the sandbox-safe set) and what their instructions do. |
-| `funge_state` | Decode a state token into its read-only JSON envelope (source or hash, enabled fingerprints, host-access gates, steps/input consumed, execution state) without executing anything. |
+| `funge_state` | Decode a state token into its JSON envelope (source or hash, enabled fingerprints, host-access gates, steps/input consumed, execution state) without executing anything. The result `warnings` field reports fingerprint-internal state that is shown but not restorable by the normal JSON-to-token path. There is no MCP reverse tool: turning state JSON back into a token is CLI-only (`dotnet-funge state --from-json [--force]`), and MCP never restores fingerprint state from JSON. |
 
 `funge_run` runs a program from `source`, or resumes from a state token:
 pass `state` (the `stateToken` from a previous `funge_run` or `funge_step`
@@ -93,7 +93,7 @@ BMP-only: characters outside the Basic Multilingual Plane do not round-trip.
 
 `funge_state` takes a `state` token (from a previous `funge_run` or
 `funge_step` result) and returns its contents as a structured
-read-only envelope — the same shape `dotnet-funge state` prints as
+envelope — the same shape `dotnet-funge state` prints as
 compact JSON. Keys are 1–2 characters and null/false/0 values are
 omitted (a missing key reads as the default): `v` format version (1),
 `lg` language tag (3 for Funge), `sr` embedded source or `sh` source
@@ -107,8 +107,16 @@ host policy is applied: a token carrying enabled gates or
 fingerprints this server would reject on resume (`DIRF`, `EVAR`,
 `FILE`, `SOCK`, `TURT`) still decodes, because seeing what a token
 carries before resuming it is the point; resuming such a token is
-still rejected. There is no JSON-to-token direction. A malformed,
-foreign-language, or oversized token is `invalid_request`.
+still rejected. Fingerprint-internal state (`x.fs`) is shown, but
+the result's `warnings` field then reports that it is not restored
+by the normal JSON-to-token path. There is no MCP reverse tool:
+turning a document that embeds `sr` back into a token is CLI-only
+(`dotnet-funge state --from-json`, which drops `x.fs` with a warning
+unless `--force` restores it; hash-only documents, `x.sct`, enabled
+gates, non-allowlist fingerprints, and completed states are refused
+there), and MCP never restores fingerprint state from JSON. A
+malformed, foreign-language, or oversized token is
+`invalid_request`.
 
 ### Disabled host access
 

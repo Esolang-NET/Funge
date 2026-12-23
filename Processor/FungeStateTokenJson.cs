@@ -7,16 +7,17 @@ using System.Text.Json.Serialization;
 
 namespace Esolang.Funge.Processor;
 
-// Read-only state-token-to-JSON view, shared by the CLI `state`
-// subcommand and the MCP `funge_state` tool. The JSON shape is the
+// State-token-to-JSON view, shared by the CLI `state` subcommand
+// and the MCP `funge_state` tool. The JSON shape is the
 // cross-language state envelope duplicated on the language side
 // (the shared Abstractions envelope type cannot be used until the
 // next Abstractions release reaches the language CI): short 1-2
 // character keys declared with JsonPropertyName, null/false/0
 // omitted (a missing key reads as the default), vectors as
-// [x, y, z] arrays. It is deliberately not promoted as a library
-// feature beyond these types existing; there is no JSON-to-token
-// direction.
+// [x, y, z] arrays. The JSON-to-token direction lives in the
+// Step layer (the CLI `state --from-json` surface), because it
+// needs the fingerprint instances and allowlist; this file only
+// renders the envelope.
 
 /// <summary>
 /// Host-access gates in the state JSON envelope (<c>gt</c>), audit
@@ -278,11 +279,12 @@ public sealed record FungeStateJsonEnvelope(
     FungeStateJsonState State);
 
 /// <summary>
-/// Converts a Funge state token to its read-only JSON view (the
-/// <see cref="FungeStateJsonEnvelope"/> shape). There is no
-/// JSON-to-token direction: the JSON is for inspection, debugging,
-/// and audit (which fingerprints and host-access gates a token
-/// carries), never for editing a state back into a token.
+/// Converts a Funge state token to its JSON view (the
+/// <see cref="FungeStateJsonEnvelope"/> shape), for inspection,
+/// debugging, and audit (which fingerprints and host-access gates
+/// a token carries). The reverse direction (JSON back into a
+/// token) is the CLI <c>state --from-json</c> surface; it is not
+/// part of this type.
 /// </summary>
 public static class FungeStateTokenJson
 {

@@ -11,7 +11,7 @@ namespace Esolang.Funge.Interpreter;
 /// Extension methods that compose the dotnet-funge CLI commands:
 /// the root run command, the <c>step</c> subcommand, the
 /// <c>fingerprints</c> catalog subcommand, and the <c>state</c>
-/// subcommand (read-only state-token-to-JSON view). The executing commands
+/// subcommand (state token &lt;-&gt; JSON conversion). The executing commands
 /// through the shared engine in <c>Esolang.Funge.Interpreter.Step</c>
 /// (the same engine behind <c>dotnet-funge-mcp</c>) whenever state
 /// tokens, step limits, supplied input, or fingerprint state are
@@ -52,7 +52,7 @@ public static class FungeInterpreterExtensions
             "execute up to a step count and inspect the interpreter state, " +
             "the fingerprints subcommand to list the fingerprints that " +
             "can be enabled and what their instructions do, and the state " +
-            "subcommand to print a state token as JSON.";
+            "subcommand to print a state token as JSON or turn state JSON back into a token.";
         root.AddTo(rootCommand);
         rootCommand.SetAction(async (parseResult, cancellationToken) =>
         {
@@ -99,22 +99,39 @@ public static class FungeInterpreterExtensions
                 Console.Out, Console.Error));
         rootCommand.Add(fingerprintsCommand);
 
-        var stateTokenArgument = new Argument<string>("token")
+        var stateTokenArgument = new Argument<string?>("token")
         {
-            Description = "State token from a previous step/run result (or MCP funge_step/funge_run) to print as JSON. Read-only: nothing is executed.",
+            Description = "State token from a previous step/run result (or MCP funge_step/funge_run) to print as JSON. Nothing is executed. Omit it when using --from-json.",
+            Arity = ArgumentArity.ZeroOrOne,
+        };
+        var stateFromJsonOption = new Option<string?>("--from-json")
+        {
+            Description = "Reverse direction: read a state JSON document (as printed by this subcommand, possibly edited) from this file (\"-\" reads standard input in full) and write the state token it describes to standard output. The document must embed the source (sr): a hash-only document (sh without sr), a truncated changed-cell list (x.sct), enabled host-access gates (gt), fingerprints outside the sandbox-safe allowlist (DIRF/EVAR/FILE/SOCK/TURT and unknown names), and a completed state (x.qt, or no live x.ip) are refused. Fingerprint-internal state (x.fs) is dropped with a warning unless --force is given. Cannot be combined with the token argument.",
+        };
+        var stateForceOption = new Option<bool>("--force")
+        {
+            Description = "With --from-json only: restore fingerprint-internal state (x.fs) into the issued token instead of dropping it with a warning. Force covers nothing else: gates, non-allowlist fingerprints, x.sct, hash-only and completed states are still refused, and structural validation still applies. MCP has no equivalent and never restores fingerprint state from JSON.",
         };
         var stateCommand = new Command("state",
             "Print a state token as compact JSON (the same envelope as the " +
-            "MCP funge_state tool): short keys, null/false/0 omitted, the " +
-            "enabled fingerprints (fp) and host-access gates (gt) always " +
-            "shown for audit. Nothing is executed.")
+            "MCP funge_state tool), or with --from-json turn a state JSON " +
+            "document back into a state token: short keys, null/false/0 " +
+            "omitted, the enabled fingerprints (fp) and host-access gates " +
+            "(gt) always shown for audit. Fingerprint-internal state " +
+            "(x.fs) is shown but not restored by the normal reverse path " +
+            "(a warning is printed to stderr; --force restores it). " +
+            "Nothing is executed.")
         {
             stateTokenArgument,
+            stateFromJsonOption,
+            stateForceOption,
         };
         stateCommand.SetAction(parseResult =>
             ExecuteState(
-                parseResult.GetValue(stateTokenArgument)!,
-                Console.Out, Console.Error));
+                parseResult.GetValue(stateTokenArgument),
+                parseResult.GetValue(stateFromJsonOption),
+                parseResult.GetValue(stateForceOption),
+                Console.In, Console.Out, Console.Error));
         rootCommand.Add(stateCommand);
 
         return rootCommand;
@@ -168,25 +185,113 @@ public static class FungeInterpreterExtensions
         return 0;
     }
 
-    // Read-only state-token-to-JSON view. Internal with explicit
-    // writers so tests do not race on the global console. No host
-    // policy is applied: a token carrying host-access gates or
+    // State token <-> JSON conversion. Internal with explicit
+    // streams so tests do not race on the global console. Decoding
+    // applies no host policy: a token carrying host-access gates or
     // fingerprints the MCP server would reject still prints, because
-    // seeing what a token carries is the point (nothing executes).
-    // Exit code 0 on success, 1 on a rejected token.
-    internal static int ExecuteState(string token, TextWriter stdout, TextWriter stderr)
+    // seeing what a token carries is the point (nothing executes);
+    // fingerprint-internal state (x.fs) is shown with a warning on
+    // stderr, since the normal reverse path does not restore it.
+    // Encoding (--from-json) reads the document from a file ("-" is
+    // stdin in full), writes the token as the only stdout output,
+    // and reports warnings/refusals on stderr with their codes;
+    // --force restores x.fs and covers nothing else. Exit code 0 on
+    // success, 1 on a refusal or a usage error.
+    internal static int ExecuteState(
+        string? token, string? fromJson, bool force,
+        TextReader stdin, TextWriter stdout, TextWriter stderr)
     {
-        try
+        if (fromJson is not null && token is not null)
         {
-            stdout.WriteLine(FungeStateTokenJson.Serialize(
-                FungeStateTokenJson.FromToken(token)));
-            return 0;
-        }
-        catch (FungeStateTokenException ex)
-        {
-            stderr.WriteLine(ex.Message);
+            stderr.WriteLine(
+                "error: --from-json cannot be combined with a state token.");
             return 1;
         }
+        if (fromJson is null && token is null)
+        {
+            stderr.WriteLine(
+                "error: Specify either a state token to decode or --from-json to encode.");
+            return 1;
+        }
+        if (force && fromJson is null)
+        {
+            stderr.WriteLine("error: --force requires --from-json.");
+            return 1;
+        }
+        if (fromJson is not null && string.IsNullOrWhiteSpace(fromJson))
+        {
+            stderr.WriteLine(
+                "error: --from-json requires a file path or \"-\" for standard input.");
+            return 1;
+        }
+        if (fromJson is null)
+        {
+            if (!FungeStateJsonConversion.TryGetState(
+                    token!, out var envelope, out var warnings))
+            {
+                WriteStateWarnings(warnings, success: false, stderr);
+                return 1;
+            }
+            WriteStateWarnings(warnings, success: true, stderr);
+            stdout.WriteLine(FungeStateTokenJson.Serialize(envelope));
+            return 0;
+        }
+        string json;
+        try
+        {
+            json = ReadStateJsonText(fromJson, stdin);
+        }
+        catch (Exception ex) when (ex is IOException
+            or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException)
+        {
+            stderr.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+        var encoded = FungeStateJsonConversion.TrySetState(
+            json, force, out var issued, out var encodeWarnings);
+        WriteStateWarnings(encodeWarnings, encoded, stderr);
+        if (!encoded)
+            return 1;
+        stdout.WriteLine(issued);
+        return 0;
+    }
+
+    static void WriteStateWarnings(
+        IReadOnlyList<FungeStateJsonWarning> warnings, bool success,
+        TextWriter stderr)
+    {
+        foreach (var warning in warnings)
+        {
+            stderr.WriteLine(
+                $"{(success ? "warning" : "error")}: [{warning.Code}] {warning.Message}");
+        }
+    }
+
+    // Reads state JSON from a file ("-" is stdin), capping the read
+    // just past the accepted document length so a huge file or
+    // stream is refused by TrySetState instead of being buffered
+    // whole first. A leading byte-order mark is stripped on both
+    // paths (the file reader already consumes one; stdin text may
+    // still carry it).
+    static string ReadStateJsonText(string fromJson, TextReader stdin)
+    {
+        using var fileReader = fromJson == "-"
+            ? null
+            : new StreamReader(File.OpenRead(fromJson));
+        var reader = fileReader ?? stdin;
+        var builder = new System.Text.StringBuilder();
+        var buffer = new char[8192];
+        int read;
+        while (builder.Length <= FungeStateJsonConversion.MaxJsonLength
+            && (read = reader.Read(buffer, 0, Math.Min(
+                buffer.Length,
+                FungeStateJsonConversion.MaxJsonLength + 1 - builder.Length))) > 0)
+        {
+            builder.Append(buffer, 0, read);
+        }
+        var text = builder.ToString();
+        return text.StartsWith('\uFEFF') ? text[1..] : text;
     }
 
     // Historical root run: console-connected stdin/stdout, exactly
