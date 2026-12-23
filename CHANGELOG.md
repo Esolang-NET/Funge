@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- State JSON to token (CLI only): `dotnet-funge state --from-json <file>` (`-` reads stdin) turns a state JSON document — as printed by `dotnet-funge state <stateToken>` / MCP `funge_state`, possibly edited — back into a state token. The document must embed the source (`sr`): a hash-only document (`sh` without `sr`), a truncated changed-cell list (`x.sct`), enabled host-access gates (`gt`), fingerprints outside the sandbox-safe allowlist (DIRF/EVAR/FILE/SOCK/TURT and unknown names, by name or by handprint), and a completed state (`x.qt`, or no live `x.ip`) are refused at encode time. The document is validated structurally (unknown/duplicate keys, types, ranges, bounds/changed cells against the embedded source, semantics resolving against the enabled fingerprints) and the issued token is decoded back and compared before it is handed out. Fingerprint-internal state (`x.fs`) is shown when decoding — with a warning on CLI stderr and in the MCP `funge_state` result's new `warnings` field — but the normal reverse path drops it with a warning (the fingerprints stay enabled, their state restarts empty); `--force` shape-validates and restores it, still with a warning, and covers nothing else. There is no MCP reverse tool, and MCP never restores fingerprint state from JSON.
+
 ## [4.2.0] - 2026-12-23
 
 ### Added

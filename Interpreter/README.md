@@ -100,28 +100,61 @@ dotnet-funge --state <stateToken> --max-steps 100000
 ### Inspecting a state token (`state`)
 
 `dotnet-funge state <stateToken>` prints the token's contents as one
-line of compact JSON and executes nothing — the same read-only
-envelope as the MCP `funge_state` tool. Keys are 1–2 characters and
-null/false/0 values are omitted (a missing key reads as the default):
-`v` format version (1), `lg` language tag (3 for Funge), `sr` embedded
-source or `sh` source hash (hex) for a hash-only token, `fp` the
-enabled fingerprint names and `gt` the host-access gates in effect
-(`se` system execution, `fi` file input, `fo` file output; only
-enabled gates appear) — both always present as audit information —
-`st` cumulative steps, `ic` input consumed, `cl` input closed, and
-`x` the execution state (instruction pointers with stack stacks and
-loaded semantics, changed funge-space cells `sc`, random seed/draws,
-fingerprint-internal state). Changed cells are capped at 100,000
+line of compact JSON and executes nothing — the same envelope as the
+MCP `funge_state` tool. Keys are 1–2 characters and null/false/0
+values are omitted (a missing key reads as the default): `v` format
+version (1), `lg` language tag (3 for Funge), `sr` embedded source or
+`sh` source hash (hex) for a hash-only token, `fp` the enabled
+fingerprint names and `gt` the host-access gates in effect (`se`
+system execution, `fi` file input, `fo` file output; only enabled
+gates appear) — both always present as audit information — `st`
+cumulative steps, `ic` input consumed, `cl` input closed, and `x` the
+execution state (instruction pointers with stack stacks and loaded
+semantics, changed funge-space cells `sc`, random seed/draws,
+fingerprint-internal state `fs`). Changed cells are capped at 100,000
 entries in the JSON, with `x.sct` reporting the total when truncated.
-No host policy is applied: a token carrying enabled gates or
-fingerprints the MCP server would reject still prints, because seeing
-what a token carries is the point. There is no JSON-to-token
-direction. A malformed, foreign-language, or oversized token exits 1
-with the reason on stderr.
+No host policy is applied when decoding: a token carrying enabled
+gates or fingerprints the MCP server would reject still prints,
+because seeing what a token carries is the point. A malformed,
+foreign-language, or oversized token exits 1 with the reason on
+stderr.
+
+The reverse direction is CLI-only: `dotnet-funge state --from-json
+<file>` (`-` reads stdin) turns a state JSON document — as printed
+above, possibly edited — back into a state token on stdout. The
+document must embed the source (`sr`): a hash-only document (`sh`
+without `sr`), a truncated changed-cell list (`x.sct`), enabled
+host-access gates (`gt`), fingerprints outside the sandbox-safe
+allowlist (DIRF/EVAR/FILE/SOCK/TURT and unknown names, by name in `fp`
+or by handprint in semantics/`fs`), and a completed state (`x.qt`, or
+no live `x.ip`) are refused at encode time with the reason (and a
+stable warning code) on stderr. The document is validated
+structurally (unknown/duplicate keys, types, ranges, bounds and
+changed cells against the embedded source, semantics resolving
+against the enabled fingerprints) and the issued token is decoded
+back and compared before it is handed out.
+
+Fingerprint-internal state (`x.fs`) is the one lossy part: it is
+shown when decoding (with a warning on stderr; the MCP `funge_state`
+result carries the same warning in its `warnings` field), but the
+normal reverse path does not restore it — the fingerprints stay
+enabled and their state restarts empty, and `--from-json` warns that
+it was dropped. `dotnet-funge state --from-json <file> --force` is
+the escape hatch: it shape-validates `x.fs` against the fingerprint
+instances and restores it, still with a warning. `--force` covers
+nothing else: gates, non-allowlist fingerprints, `x.sct`, hash-only
+and completed states are still refused, and structural validation
+and the round-trip check still apply. MCP has no reverse tool and
+never restores fingerprint state from JSON.
 
 ```bash
 dotnet-funge state <stateToken>
 # {"v":1,"lg":3,"sr":"12+.@","fp":[],"gt":{},"st":4,"x":{...}}
+dotnet-funge state <stateToken> > state.json   # edit state.json
+# (a CLI-issued token carries gt enabled: clear it to {} first,
+#  the re-issued token then has gates disabled)
+dotnet-funge state --from-json state.json      # prints a new token
+dotnet-funge state --from-json state.json --force  # also restore x.fs
 ```
 
 ### Fingerprint state

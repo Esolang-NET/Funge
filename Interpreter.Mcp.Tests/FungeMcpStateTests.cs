@@ -1,11 +1,13 @@
 namespace Esolang.Funge.Interpreter.Mcp.Tests;
 
 /// <summary>
-/// The <c>funge_state</c> MCP tool: read-only decode of a state
-/// token into the short-key JSON envelope (the same shape the CLI
-/// <c>state</c> subcommand prints). Nothing is executed and no host
-/// policy is applied; a malformed or foreign token is
-/// <c>invalid_request</c>.
+/// The <c>funge_state</c> MCP tool: decode of a state token into
+/// the short-key JSON envelope (the same shape the CLI <c>state</c>
+/// subcommand prints). Nothing is executed and no host policy is
+/// applied; a malformed or foreign token is
+/// <c>invalid_request</c>. Fingerprint-internal state is shown
+/// with a warning in the result's warnings field; there is no MCP
+/// reverse tool.
 /// </summary>
 public class FungeMcpStateTests
 {
@@ -29,6 +31,7 @@ public class FungeMcpStateTests
         await Assert.That(result.State.Steps).IsEqualTo(2);
         await Assert.That(result.State.State.InstructionPointers)
             .IsNotNull();
+        await Assert.That(result.Warnings).IsEmpty();
     }
 
     [Test]
@@ -52,6 +55,26 @@ public class FungeMcpStateTests
         await Assert.That(result.Status).IsEqualTo("invalid_request");
         await Assert.That(result.Error).IsNotNull();
         await Assert.That(result.State).IsNull();
+    }
+
+    [Test]
+    public async Task State_FingerprintState_WarningField()
+    {
+        // TIME with its GMT flag set captures fingerprint state.
+        var stepped = await FungeMcpTools.StepAsync(
+            "\"EMIT\"4(G@",
+            fingerprints: ["TIME"], steps: 9);
+        await Assert.That(stepped.StateToken).IsNotNull();
+
+        var result = FungeMcpTools.State(stepped.StateToken);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.State!.State.FingerprintStates)
+            .IsNotNull();
+        await Assert.That(result.Warnings.Length).IsEqualTo(1);
+        await Assert.That(result.Warnings[0].Code)
+            .IsEqualTo("FingerprintStateNotRestorable");
+        await Assert.That(result.Warnings[0].Message).IsNotEmpty();
     }
 
     [Test]

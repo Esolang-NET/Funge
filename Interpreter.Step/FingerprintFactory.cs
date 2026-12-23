@@ -55,6 +55,20 @@ static class FingerprintFactory
         "SUBR", "TERM", "TIME", "TOYS", "TURT",
     ];
 
+    // Fingerprints performing filesystem, environment, or network
+    // I/O. They can be enabled through the CLI switches, but not
+    // through MCP, and a state JSON document naming one (in fp, or
+    // by handprint in semantics/fingerprint state) is refused when
+    // turned back into a token.
+    internal static readonly string[] BlockedNames =
+        ["DIRF", "EVAR", "FILE", "SOCK", "TURT"];
+
+    // The sandbox-safe set: every built-in fingerprint except the
+    // blocked five. This is the MCP allowlist and the set a state
+    // JSON document may name when turned back into a token.
+    internal static readonly string[] SandboxSafeNames =
+        [.. AllNames.Where(static name => !BlockedNames.Contains(name))];
+
     // Returns null for unknown names; the caller reports them. Every
     // built-in fingerprint is creatable here: hosts that restrict the
     // set (MCP) validate names against their allowlist before calling.

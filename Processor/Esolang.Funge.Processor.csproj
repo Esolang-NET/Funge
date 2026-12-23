@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Esolang.Funge.Processor.Tests" />
+    <InternalsVisibleTo Include="Esolang.Funge.Interpreter.Step" />
   </ItemGroup>
 
   <ItemGroup>
