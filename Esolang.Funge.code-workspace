@@ -17,6 +17,10 @@
 			"path": "Generator.Tests"
 		},
 		{
+			"name": "Esolang.Funge.Generator.CoverageProbe",
+			"path": "Generator.CoverageProbe",
+		},
+		{
 			"name": "Esolang.Funge.Generator.UseConsole",
 			"path": "samples/Generator.UseConsole"
 		},
@@ -27,6 +31,10 @@
 		{
 			"name": "Esolang.Funge.Interpreter.Tests",
 			"path": "Interpreter.Tests"
+		},
+		{
+			"name": "Esolang.Funge.Interpreter.Step",
+			"path": "Interpreter.Step"
 		},
 		{
 			"name": "Esolang.Funge.Interpreter.Mcp",
@@ -55,6 +63,9 @@
 		{
 			"name": "samples",
 			"path": "samples"
+		},
+		{
+			"path": "share"
 		},
 		{
 			"name": "Esolang.Funge.Fingerprints",
@@ -225,6 +236,14 @@
 			"path": "Fingerprints.Long.Tests"
 		},
 		{
+			"name": "Esolang.Funge.Fingerprints.Mode",
+			"path": "Fingerprints.Mode"
+		},
+		{
+			"name": "Esolang.Funge.Fingerprints.Mode.Tests",
+			"path": "Fingerprints.Mode.Tests"
+		},
+		{
 			"name": "Esolang.Funge.Fingerprints.Modu",
 			"path": "Fingerprints.Modu"
 		},
@@ -355,14 +374,18 @@
 			"Abstractions": true,
 			"Generator": true,
 			"Generator.Tests": true,
+			"Generator.CoverageProbe": true,
 			"Interpreter": true,
 			"Interpreter.Tests": true,
+			"Interpreter.Step": true,
 			"Interpreter.Mcp": true,
 			"Interpreter.Mcp.Tests": true,
 			"Parser": true,
 			"Parser.Tests": true,
 			"Processor": true,
 			"Processor.Tests": true,
+			"share": true,
+			"samples": true,
 			"Fingerprints": true,
 			"Fingerprints.Tests": true,
 			"Fingerprints.Arry": true,
@@ -405,6 +428,8 @@
 			"Fingerprints.Jstr.Tests": true,
 			"Fingerprints.Long": true,
 			"Fingerprints.Long.Tests": true,
+			"Fingerprints.Mode": true,
+			"Fingerprints.Mode.Tests": true,
 			"Fingerprints.Modu": true,
 			"Fingerprints.Modu.Tests": true,
 			"Fingerprints.Orth": true,
@@ -434,8 +459,7 @@
 			"Fingerprints.Toys": true,
 			"Fingerprints.Toys.Tests": true,
 			"Fingerprints.Turt": true,
-			"Fingerprints.Turt.Tests": true,
-			"samples": true
+			"Fingerprints.Turt.Tests": true
 		}
 	},
 	"extensions": {
