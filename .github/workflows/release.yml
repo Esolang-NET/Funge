@@ -364,6 +364,9 @@ jobs:
       # package just staged to NuGet.org, so the org's artifact
       # inventory knows where each attested digest is stored; the
       # provenance attestations link to the records by digest.
+      # The repository field is the repository name within the
+      # registry, i.e. the NuGet package ID; without it the linked
+      # artifacts page shows "Artifact repository: None detected".
       # Symbol packages (.snupkg) are not staged as standalone
       # packages and are excluded. Best-effort only: a failure here
       # must not block the GitHub Packages publish or the release.
@@ -400,6 +403,7 @@ jobs:
               -f name="$package_id" \
               -f digest="sha256:${digest}" \
               -f registry_url="https://www.nuget.org/" \
+              -f repository="$package_id" \
               -f version="$version" \
               -f artifact_url="https://www.nuget.org/packages/${package_id}/${version}"; then
               echo "::warning::Failed to register storage record for ${package_id} ${version}"
