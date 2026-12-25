@@ -86,7 +86,8 @@ public static class FungeMcpTools
     // Sandbox policy for the shared engine: host gates off (and
     // rejected inside state tokens), sandbox-safe fingerprint
     // allowlist, fixed resource limits, strict fingerprint-state
-    // caps. The CLI runs the same engine with the opposite policy.
+    // caps. The CLI runs the same engine with gates opt-in per
+    // invocation (--allow-* flags) and no allowlist or limits.
     static readonly FungeHostPolicy Policy = new(
         RejectEnabledGates: true,
         AllowedFingerprintNames: new HashSet<string>(AllowedFingerprintNames, StringComparer.Ordinal),
@@ -121,7 +122,10 @@ public static class FungeMcpTools
             timeoutMs, maxOutputBytes, includeStateSource, resume, fingerprintState,
             // y must not leak host arguments or environment.
             CommandLineArguments: [], EnvironmentVariables: [],
-            Policy, cancellationToken, timeoutToken);
+            Policy, cancellationToken, timeoutToken,
+            // Host gates are never enabled through MCP; a disabled
+            // instruction reflects and warns in the result.
+            Gates: FungeStateTokenGates.None);
 
     /// <summary>
     /// Runs a Funge-98 program once and returns its output, or resumes
@@ -171,9 +175,11 @@ public static class FungeMcpTools
         "unless the fingerprint defines its own string form. " +
         "Integer output (.) is appended as decimal digits followed by a space; character output (,) as-is. " +
         "Character I/O is BMP-only: characters outside the Basic Multilingual Plane do not round-trip. " +
-        "The host-touching core instructions are disabled in this execution mode: = (system execution) and i/o (file access) fail with runtime_error, " +
+        "The host-touching core instructions are disabled in this execution mode: = (system execution) and i/o (file access) reflect instead of executing, " +
+        "each gate reported once in the result warnings field (SystemExecutionDisabled, FileInputDisabled, FileOutputDisabled), " +
         "and y exposes no command-line arguments or environment variables; a state token carrying enabled host-access gates is rejected, " +
-        "so gates cannot be smuggled in through a token. " +
+        "so gates cannot be smuggled in through a token. The dotnet-funge CLI can enable gates per invocation with --allow-system-execution, " +
+        "--allow-file-input, --allow-file-output, or --allow-all, and a CLI token issued without those flags carries no enabled gates and resumes here. " +
         "Fingerprints are disabled unless named in the fingerprints parameter (or restored from a state token); only the sandbox-safe set can be enabled " +
         "(DIRF, EVAR, FILE, SOCK, and TURT are rejected, including inside a state token). " +
         "Execution is bounded by maxSteps, timeoutMs, and maxOutputBytes (server-side caps apply). One step is one instruction execution by one instruction pointer, totaled over all instruction pointers; a fingerprint call counts as one step. " +
@@ -285,8 +291,8 @@ public static class FungeMcpTools
         "in which case reads past the end reflect as in funge_run; an integer or line input whose line is not yet " +
         "newline-terminated also waits unless inputClosed declares it the final line. " +
         "Character I/O is BMP-only: characters outside the Basic Multilingual Plane do not round-trip. " +
-        "The host-touching core instructions are disabled as in funge_run: = (system execution) and i/o (file access) fail with runtime_error, " +
-        "and y exposes no command-line arguments or environment variables. " +
+        "The host-touching core instructions are disabled as in funge_run: = (system execution) and i/o (file access) reflect instead of executing, " +
+        "each gate reported once in the result warnings field, and y exposes no command-line arguments or environment variables. " +
         "Fingerprints are disabled unless named in the fingerprints parameter (or restored from a state token); only the sandbox-safe set can be enabled " +
         "(DIRF, EVAR, FILE, SOCK, and TURT are rejected, including inside a state token). " +
         "The reported state is bounded: at most 256 instruction pointers, 32 stacks per instruction pointer, " +
@@ -783,7 +789,7 @@ public static class FungeMcpServer
                 "and its warnings field reports fingerprint-internal state that the normal JSON-to-token path would not restore. " +
                 "There is no MCP reverse tool (JSON to token is CLI-only: dotnet-funge state --from-json). " +
                 "Execution is bounded by step, time, output, and resource limits; " +
-                "host-touching instructions (=, i, o) are disabled.",
+                "host-touching instructions (=, i, o) are disabled and reflect with a warning in the result warnings field.",
             ToolCollection =
             [
                 // Explicit registration only; no assembly scanning (Native AOT).

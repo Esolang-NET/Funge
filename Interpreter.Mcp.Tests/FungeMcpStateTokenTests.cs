@@ -1,3 +1,4 @@
+using Esolang.Funge.Interpreter.Step;
 using Esolang.Funge.Parser;
 using Esolang.Funge.Processor;
 
@@ -229,18 +230,26 @@ public class FungeMcpStateTokenTests
     }
 
     [Test]
-    public async Task Step_OutputLimitAndRuntimeError_NoTokenWithReason()
+    public async Task Step_OutputLimitNoToken_GatedReflectsWithWarning()
     {
         var limited = await FungeMcpTools.StepAsync(
             "99*67*+.@", steps: 100, maxOutputBytes: 2);
         await Assert.That(limited.Status).IsEqualTo("output_limit");
         await Assert.That(limited.StateToken).IsNull();
         await Assert.That(limited.StateTokenUnavailableReason).IsNotNull();
+        await Assert.That(limited.Warnings.Length).IsEqualTo(0);
 
-        var gated = await FungeMcpTools.StepAsync("=@", steps: 10);
-        await Assert.That(gated.Status).IsEqualTo("runtime_error");
+        // A disabled gate reflects instead of failing the run, and
+        // warns once in the result warnings field.
+        var gated = await FungeMcpTools.StepAsync("3k=@", steps: 10);
+        await Assert.That(gated.Status).IsEqualTo("completed");
+        await Assert.That(gated.ExitCode).IsEqualTo(0);
         await Assert.That(gated.StateToken).IsNull();
-        await Assert.That(gated.StateTokenUnavailableReason).IsNotNull();
+        await Assert.That(gated.Warnings.Length).IsEqualTo(1);
+        await Assert.That(gated.Warnings[0].Code)
+            .IsEqualTo("SystemExecutionDisabled");
+        await Assert.That(gated.Warnings[0].Message)
+            .Contains("--allow-system-execution");
     }
 
     [Test]
@@ -647,6 +656,46 @@ public class FungeMcpStateTokenTests
     }
 
     [Test]
+    public async Task Step_CliTokenIssuedWithoutGates_ResumesInMcp()
+    {
+        // A token issued by the CLI without --allow-* flags (same
+        // shared engine, CLI policy, gates none) carries gt empty
+        // and resumes in MCP instead of being rejected.
+        var cliPolicy = new FungeHostPolicy(
+            RejectEnabledGates: false,
+            AllowedFingerprintNames: null,
+            FingerprintNotAllowedError: null,
+            MaxStackCells: null,
+            MaxSpaceCells: null,
+            MaxInstructionPointers: null,
+            MaxCellsPerInstruction: null,
+            MaxFingerprintStateEntries: 1024,
+            MaxFingerprintStateValueLength: 16_777_216,
+            MaxFingerprintStateTotalLength: 67_108_864,
+            MaxFingerprintStateEntryCount: 1_000_000,
+            MaxFingerprintStateValueCount: 16_000_000);
+        var paused = await FungeStepEngine.StepAsync(
+            new FungeExecutionRequest(
+                "12+.@", string.Empty, [], null, InputClosed: false,
+                TimeoutMs: null, MaxOutputBytes: null,
+                IncludeStateSource: true, Resume: null,
+                FingerprintState: null, CommandLineArguments: ["<inline-source>"],
+                EnvironmentVariables: [], cliPolicy, CancellationToken.None,
+                TimeoutToken: null, Gates: FungeStateTokenGates.None),
+            requestedSteps: 2);
+        await Assert.That(paused.Status).IsEqualTo("paused");
+        await Assert.That(paused.StateToken).IsNotNull();
+        var (decoded, _) = FungeStateTokenCodec.Decode(paused.StateToken!, default);
+        await Assert.That(decoded.Gates.AnyEnabled).IsFalse();
+
+        var resumed = await FungeMcpTools.StepAsync(
+            state: paused.StateToken, advanceSteps: 100);
+        await Assert.That(resumed.Status).IsEqualTo("completed");
+        await Assert.That(resumed.OutputText).IsEqualTo("3 ");
+        await Assert.That(resumed.Warnings.Length).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Run_StepZeroToken_RunsWithoutSource()
     {
         // The flow the run state argument exists for: take an initial
@@ -883,7 +932,7 @@ public class FungeMcpStateTokenTests
     }
 
     [Test]
-    public async Task Run_OutputLimitRuntimeErrorAndNestedK_NoTokenWithReason()
+    public async Task Run_OutputLimitGatedReflectAndNestedK_NoTokenWithReason()
     {
         var limited = await FungeMcpTools.RunAsync(
             "99*67*+.@", maxOutputBytes: 2);
@@ -893,9 +942,27 @@ public class FungeMcpStateTokenTests
         await Assert.That(limited.StateTokenUnavailableReason).IsNotNull();
 
         var gated = await FungeMcpTools.RunAsync("=@");
-        await Assert.That(gated.Status).IsEqualTo("runtime_error");
+        await Assert.That(gated.Status).IsEqualTo("completed");
         await Assert.That(gated.StateToken).IsNull();
-        await Assert.That(gated.StateTokenUnavailableReason).IsNotNull();
+        await Assert.That(gated.Warnings.Length).IsEqualTo(1);
+        await Assert.That(gated.Warnings[0].Code)
+            .IsEqualTo("SystemExecutionDisabled");
+
+        // The file gates warn with their own codes.
+        var fileInput = await FungeMcpTools.RunAsync("i@");
+        await Assert.That(fileInput.Status).IsEqualTo("completed");
+        await Assert.That(fileInput.Warnings.Length).IsEqualTo(1);
+        await Assert.That(fileInput.Warnings[0].Code)
+            .IsEqualTo("FileInputDisabled");
+        await Assert.That(fileInput.Warnings[0].Message)
+            .Contains("--allow-file-input");
+        var fileOutput = await FungeMcpTools.RunAsync("o@");
+        await Assert.That(fileOutput.Status).IsEqualTo("completed");
+        await Assert.That(fileOutput.Warnings.Length).IsEqualTo(1);
+        await Assert.That(fileOutput.Warnings[0].Code)
+            .IsEqualTo("FileOutputDisabled");
+        await Assert.That(fileOutput.Warnings[0].Message)
+            .Contains("--allow-file-output");
 
         // The limit stops the run inside nested k iteration: the
         // enclosing k has not completed, so steps is below maxSteps

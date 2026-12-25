@@ -123,9 +123,14 @@ malformed, foreign-language, or oversized token is
 The host-touching core instructions are disabled in this execution mode and
 cannot be re-enabled by the client:
 
-- `=` (system execution) and `i`/`o` (file access) fail with
-  `runtime_error`; the error message states that the instruction is disabled
-  in this mode.
+- `=` (system execution) and `i`/`o` (file access) reflect instead of
+  executing — the Funge-98 behavior for an unimplemented `=`, `i`, or
+  `o` — without popping operands. Each gate is reported once in the
+  result's `warnings` field (`SystemExecutionDisabled`,
+  `FileInputDisabled`, or `FileOutputDisabled`, with a message naming the
+  `dotnet-funge` CLI flag that enables the gate there); execution otherwise
+  continues and can still complete. Programs can also detect the gates
+  through the `y` flags.
 - `y` (system info) exposes no command-line arguments and no environment
   variables.
 
@@ -182,8 +187,9 @@ when the program ends without `q`; null unless completed), `truncated`,
 `error`, `steps` and `inputConsumed` (cumulative across resumes; on
 `step_limit` the increment executed by this call equals the effective
 `maxSteps`, except when the limit stops the run inside nested `k`
-iteration), `stateToken`, `stateTokenUnavailableReason`, `fingerprintState`, and
-`fingerprintStateUnavailable` (see below).
+iteration), `stateToken`, `stateTokenUnavailableReason`, `fingerprintState`,
+`fingerprintStateUnavailable` (see below), and `warnings` (disabled
+host-access instructions that reflected; see "Disabled host access").
 
 ### `funge_step`
 
@@ -226,13 +232,17 @@ resource limits are re-applied on restore, so a crafted token cannot
 enable `FILE`/`SOCK`/etc. or exceed the limits. Tokens also carry
 the host-access gates in effect (system execution and file
 input/output; never environment variables or arguments) — MCP always
-issues them disabled and rejects tokens with any gate enabled. The token format is
+issues them disabled and rejects tokens with any gate enabled; a CLI token
+issued without `--allow-*` flags likewise carries no enabled gates and
+resumes here, while stored gates never enable host access on resume in
+either host. The token format is
 versioned and shared in shape with the Brainfuck/Piet servers
 (magic `ES`, version, language tag, flags for compression and
 source-embedding, CRC32), and the codec itself
 (`FungeStateTokenCodec`) lives in `Esolang.Funge.Processor`, so the
 CLI and other hosts resume from the same token. It is not signed and not human-readable;
-pass it back unchanged. There is no state-to-JSON conversion.
+pass it back unchanged. `funge_state` (above) decodes a token to JSON for
+inspection; turning JSON back into a token is CLI-only.
 
 On a resume call, `input` is the logical input stream starting at the
 token's cumulative `inputConsumed` offset — usually just the appended
@@ -288,8 +298,9 @@ included), `steps` and `inputConsumed` (cumulative), `requestedSteps`,
 `int`, or `line` — and the waiting instruction, when waiting),
 `exitCode` (null unless completed; a program ending exactly at the
 requested step count reports `paused`, so advance by one more step to
-observe completion), `state`, `error`, `stateToken`, and
-`stateTokenUnavailableReason`.
+observe completion), `state`, `error`, `stateToken`,
+`stateTokenUnavailableReason`, and `warnings` (disabled host-access
+instructions that reflected; see "Disabled host access").
 
 `state` reports the last completed step, the instruction pointers in
 execution order (`id`, position — at a paused boundary, where the

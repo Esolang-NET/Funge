@@ -77,6 +77,18 @@ public class ProgramTests
     }
 
     [Test]
+    public async Task Run_AllowFlags_ReturnZero()
+    {
+        // Legacy root run: gates disabled by default reflect, and
+        // --allow-all / --allow-system-execution execute '='.
+        await Assert.That(Run(["--source", "=@"])).IsEqualTo(0);
+        await Assert.That(Run(["--source", "=@", "--allow-all"])).IsEqualTo(0);
+        await Assert.That(Run(
+            ["step", "--source", "=@", "--steps", "10",
+             "--allow-system-execution"])).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Run_PathAndSourceTogether_ReturnsOne(CancellationToken CancellationToken)
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.b98");

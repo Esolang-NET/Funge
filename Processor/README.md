@@ -153,6 +153,13 @@ var options = new FungeProcessorOptions
     // EnableFileInput = false,
     // EnableFileOutput = false,
     // MaxStackCells = 1_000_000,
+    // A disabled instruction throws FungeInstructionDisabledException
+    // by default; DisabledInstructionBehavior = Reflect instead
+    // reflects it (the Funge-98 unimplemented behavior) and
+    // OnInstructionDisabled notifies the host on every hit, in both
+    // modes. The library gates default to enabled for compatibility;
+    // the dotnet-funge CLI is stricter (opt-in --allow-* flags) and
+    // MCP always disables them, both reflecting with a warning.
 };
 var processor = new FungeProcessor(new FungeContext(space, options));
 ```

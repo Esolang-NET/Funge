@@ -81,6 +81,12 @@ public class FungeStepEngineTests
     }
 
     [Test]
+    public async Task GateWarnings_UnknownInstruction_Throws()
+        => await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            async () => await Task.FromResult(
+                FungeGateWarnings.Create(new FungeDisabledInstruction('x', "Nope"))));
+
+    [Test]
     public async Task Factory_CreatesEveryBuiltInAndRejectsUnknown()
     {
         await Assert.That(FingerprintFactory.AllNames.Length).IsEqualTo(37);

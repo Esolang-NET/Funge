@@ -21,9 +21,11 @@ namespace Esolang.Funge.Interpreter;
 public static class FungeInterpreterExtensions
 {
     // CLI host policy: the user's own machine, so no fingerprint
-    // allowlist, no resource limits, host gates enabled (a resumed
-    // token's stored gates are applied as-is), and loose
-    // fingerprint-state caps. MCP runs the same engine sandboxed.
+    // allowlist, no resource limits, and loose fingerprint-state
+    // caps. Host gates are opt-in per invocation (--allow-* flags,
+    // default all disabled, like fingerprints): a resumed token's
+    // stored gates are audit information and never enable host
+    // access by themselves. MCP runs the same engine sandboxed.
     static readonly FungeHostPolicy Policy = new(
         RejectEnabledGates: false,
         AllowedFingerprintNames: null,
@@ -58,7 +60,7 @@ public static class FungeInterpreterExtensions
         {
             var execution = root.Read(parseResult);
             if (!execution.UsesCoreEngine)
-                return await RunLegacyAsync(execution, cancellationToken).ConfigureAwait(false);
+                return await RunLegacyAsync(execution, Console.Error, cancellationToken).ConfigureAwait(false);
             return await ExecuteAsync(execution, Console.In, Console.Out, Console.Error,
                 cancellationToken).ConfigureAwait(false);
         });
@@ -296,8 +298,14 @@ public static class FungeInterpreterExtensions
 
     // Historical root run: console-connected stdin/stdout, exactly
     // one of --path/--source, exit code from q. Kept for invocations
-    // that use none of the core-engine options.
-    static async Task<int> RunLegacyAsync(CliExecution execution, CancellationToken cancellationToken)
+    // that use none of the core-engine options (the --allow-* gate
+    // flags alone stay on this path, so interactive console I/O is
+    // preserved). Gates come from the flags, default disabled; a
+    // disabled instruction reflects and warns on stderr once per
+    // gate, naming the flag that enables it. Internal with an
+    // explicit stderr so tests do not race on the global console.
+    internal static async Task<int> RunLegacyAsync(
+        CliExecution execution, TextWriter stderr, CancellationToken cancellationToken)
     {
         var fingerprints = execution.Fingerprints;
         try
@@ -318,11 +326,25 @@ public static class FungeInterpreterExtensions
                 .Select(static entry => $"{entry.Key}={entry.Value}");
             var inputArgument = hasPath ? execution.Path! : "<inline-source>";
 
-            var proc = new FungeProcessor(
-                space,
-                commandLineArguments: [inputArgument],
-                environmentVariables: env,
-                fingerprints: fingerprints is { Length: > 0 } ? fingerprints : null);
+            var warned = new HashSet<char>();
+            var proc = new FungeProcessor(space, new FungeProcessorOptions
+            {
+                CommandLineArguments = [inputArgument],
+                EnvironmentVariables = env,
+                Fingerprints = fingerprints is { Length: > 0 } ? fingerprints : null,
+                EnableSystemExecution = execution.Gates.SystemExecution,
+                EnableFileInput = execution.Gates.FileInput,
+                EnableFileOutput = execution.Gates.FileOutput,
+                DisabledInstructionBehavior =
+                    FungeDisabledInstructionBehavior.Reflect,
+                OnInstructionDisabled = disabled =>
+                {
+                    if (!warned.Add(disabled.Instruction))
+                        return;
+                    var warning = FungeGateWarnings.Create(disabled);
+                    stderr.WriteLine($"warning: [{warning.Code}] {warning.Message}");
+                },
+            });
 
             return await proc.RunToConsoleAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -446,7 +468,15 @@ public static class FungeInterpreterExtensions
                 execution.TimeoutMs, execution.MaxOutputBytes,
                 IncludeStateSource: true, resume, fingerprintState,
                 [inputArgument], env, Policy, cancellationToken,
-                timeoutToken);
+                timeoutToken,
+                Gates: execution.Gates,
+                // Live stderr warning once per gate, so a long run
+                // warns before it ends; step --json keeps stderr
+                // clean and carries the warnings in the JSON instead.
+                OnWarning: execution.Json
+                    ? null
+                    : warning => stderr.WriteLine(
+                        $"warning: [{warning.Code}] {warning.Message}"));
 
             if (execution.StepMode)
             {
@@ -537,7 +567,11 @@ sealed record CliExecution(
     string? FingerprintStatePath,
     string? DumpFingerprintStatePath,
     IFingerprint[]? Fingerprints,
-    string[]? FingerprintNames)
+    string[]? FingerprintNames,
+    // Host-access gates from the --allow-* flags (default all
+    // disabled). Applies to fresh runs and resumes alike; a resumed
+    // token's stored gates never widen it.
+    FungeStateTokenGates Gates)
 {
     // Root runs use the core engine only when an option that needs
     // it is present; otherwise the historical console path applies.
@@ -603,6 +637,22 @@ sealed class CliOptionSet(bool stepMode)
     {
         Description = "Write captured fingerprint state as JSON to this file (\"-\" writes to stdout after the program output).",
     };
+    readonly Option<bool> allowSystemExecutionOption = new(name: "--allow-system-execution")
+    {
+        Description = "Allow the = instruction to execute host shell commands. Disabled by default: a disabled = reflects and warns once (stderr, or the JSON warnings field with step --json). Applies to this invocation only, including when resuming a state token.",
+    };
+    readonly Option<bool> allowFileInputOption = new(name: "--allow-file-input")
+    {
+        Description = "Allow the i instruction to read files from the host filesystem. Disabled by default: a disabled i reflects and warns once (stderr, or the JSON warnings field with step --json). Applies to this invocation only, including when resuming a state token.",
+    };
+    readonly Option<bool> allowFileOutputOption = new(name: "--allow-file-output")
+    {
+        Description = "Allow the o instruction to write files to the host filesystem. Disabled by default: a disabled o reflects and warns once (stderr, or the JSON warnings field with step --json). Applies to this invocation only, including when resuming a state token.",
+    };
+    readonly Option<bool> allowAllOption = new(name: "--allow-all")
+    {
+        Description = "Allow all host-access gates (= system execution, i file input, o file output), as if --allow-system-execution --allow-file-input --allow-file-output were given. Does not enable fingerprints; those stay opt-in via --fingerprint-<name>.",
+    };
     readonly FingerprintsOptions fingerprintsOptions = new();
 
     internal void AddTo(Command command)
@@ -627,6 +677,10 @@ sealed class CliOptionSet(bool stepMode)
         command.Add(maxOutputBytesOption);
         command.Add(fingerprintStateOption);
         command.Add(dumpFingerprintStateOption);
+        command.Add(allowSystemExecutionOption);
+        command.Add(allowFileInputOption);
+        command.Add(allowFileOutputOption);
+        command.Add(allowAllOption);
         foreach (var option in fingerprintsOptions.Options)
             command.Add(option);
     }
@@ -634,6 +688,11 @@ sealed class CliOptionSet(bool stepMode)
     internal CliExecution Read(ParseResult parseResult)
     {
         var (names, instances) = fingerprintsOptions.GetSelected(parseResult);
+        var allowAll = parseResult.GetValue(allowAllOption);
+        var gates = new FungeStateTokenGates(
+            allowAll || parseResult.GetValue(allowSystemExecutionOption),
+            allowAll || parseResult.GetValue(allowFileInputOption),
+            allowAll || parseResult.GetValue(allowFileOutputOption));
         return new CliExecution(
             StepMode: stepMode,
             Path: parseResult.GetValue(pathOption),
@@ -650,6 +709,7 @@ sealed class CliOptionSet(bool stepMode)
             FingerprintStatePath: parseResult.GetValue(fingerprintStateOption),
             DumpFingerprintStatePath: parseResult.GetValue(dumpFingerprintStateOption),
             Fingerprints: instances.Length > 0 ? instances : null,
-            FingerprintNames: names.Length > 0 ? names : null);
+            FingerprintNames: names.Length > 0 ? names : null,
+            Gates: gates);
     }
 }

@@ -46,6 +46,13 @@ public sealed partial class FungeProcessor
         ValidateLimit(_options.MaxSpaceCells, nameof(FungeProcessorOptions.MaxSpaceCells));
         ValidateLimit(_options.MaxInstructionPointers, nameof(FungeProcessorOptions.MaxInstructionPointers));
         ValidateLimit(_options.MaxCellsPerInstruction, nameof(FungeProcessorOptions.MaxCellsPerInstruction));
+        if (_options.DisabledInstructionBehavior
+            is not (FungeDisabledInstructionBehavior.Throw
+                or FungeDisabledInstructionBehavior.Reflect))
+            throw new ArgumentOutOfRangeException(
+                nameof(FungeProcessorOptions.DisabledInstructionBehavior),
+                _options.DisabledInstructionBehavior,
+                "Unknown disabled-instruction behavior.");
         _stackQuota = new StackCellQuota(_options.MaxStackCells);
         _operationBudget = new InstructionOperationBudget(_options.MaxCellsPerInstruction);
         _commandLineArguments = (_options.CommandLineArguments ?? Environment.GetCommandLineArgs())
@@ -145,6 +152,25 @@ public sealed partial class FungeProcessor
     {
         if (limit is <= 0)
             throw new ArgumentOutOfRangeException(optionName, limit, "Resource limits must be positive when specified.");
+    }
+
+    // A gated core instruction (= / i / o) executed while its
+    // capability gate is disabled: notify the host first (both
+    // behaviors), then either reflect without popping operands or
+    // touching the host (the Funge-98 unimplemented behavior; the
+    // caller breaks out of the instruction) or throw, stopping
+    // the execution (the historical default).
+    void HandleDisabledInstruction(InstructionPointer ip, char instruction, string optionName)
+    {
+        _options.OnInstructionDisabled?.Invoke(
+            new FungeDisabledInstruction(instruction, optionName));
+        if (_options.DisabledInstructionBehavior
+            == FungeDisabledInstructionBehavior.Reflect)
+        {
+            ip.Delta = ip.Delta.Reflect();
+            return;
+        }
+        throw new FungeInstructionDisabledException(instruction, optionName);
     }
 
     // Pre-check for count operands of single instructions ({ } u ( ) j k):
@@ -1206,7 +1232,10 @@ public sealed partial class FungeProcessor
             case 'i': // Input File
                 {
                     if (!_options.EnableFileInput)
-                        throw new FungeInstructionDisabledException('i', nameof(FungeProcessorOptions.EnableFileInput));
+                    {
+                        HandleDisabledInstruction(ip, 'i', nameof(FungeProcessorOptions.EnableFileInput));
+                        break;
+                    }
                     if (!TryPopZeroTerminatedString(ip.StackStack, out var fileName))
                     {
                         ip.Delta = ip.Delta.Reflect();
@@ -1231,7 +1260,10 @@ public sealed partial class FungeProcessor
             case 'o': // Output File
                 {
                     if (!_options.EnableFileOutput)
-                        throw new FungeInstructionDisabledException('o', nameof(FungeProcessorOptions.EnableFileOutput));
+                    {
+                        HandleDisabledInstruction(ip, 'o', nameof(FungeProcessorOptions.EnableFileOutput));
+                        break;
+                    }
                     if (!TryPopZeroTerminatedString(ip.StackStack, out var fileName))
                     {
                         ip.Delta = ip.Delta.Reflect();
@@ -1470,7 +1502,10 @@ public sealed partial class FungeProcessor
             case '=': // Execute (system exec)
                 {
                     if (!_options.EnableSystemExecution)
-                        throw new FungeInstructionDisabledException('=', nameof(FungeProcessorOptions.EnableSystemExecution));
+                    {
+                        HandleDisabledInstruction(ip, '=', nameof(FungeProcessorOptions.EnableSystemExecution));
+                        break;
+                    }
                     if (!TryPopZeroTerminatedString(ip.StackStack, out var command))
                     {
                         ip.Delta = ip.Delta.Reflect();
