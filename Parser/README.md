@@ -2,7 +2,7 @@
 
 Core parsing primitives for [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown) programs.
 
-> **Version note:** This README describes **4.2.0**; features described here may not be available in 3.2.2.
+> **Version note:** This README describes **4.3.0**; features described here may not be available in 3.2.2.
 
 ## Overview
 

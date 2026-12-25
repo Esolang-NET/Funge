@@ -2,7 +2,7 @@
 
 Meta-package that bundles all built-in Funge-98 fingerprint packages (`NULL`, `3DSP`, `ARRY`, `BASE`, `BOOL`, `CPLI`, `DATE`, `DIRF`, `EVAR`, `FILE`, `FING`, `FIXP`, `FPDP`, `FPRT`, `FPSP`, `FRTH`, `HRTI`, `ICAL`, `IMTH`, `INDV`, `JSTR`, `LONG`, `MODE`, `MODU`, `ORTH`, `RAND`, `REFC`, `ROMA`, `SETS`, `SOCK`, `STCK`, `STRN`, `SUBR`, `TERM`, `TIME`, `TOYS`, `TURT`) together with convenience factory helpers.
 
-> **Version note:** This README describes **4.2.0**; features described here may not be available in 3.2.2.
+> **Version note:** This README describes **4.3.0**; features described here may not be available in 3.2.2.
 
 ## Install
 

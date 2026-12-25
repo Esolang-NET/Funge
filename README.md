@@ -2,7 +2,7 @@
 
 [![.NET](https://github.com/Esolang-NET/Funge/actions/workflows/dotnet.yml/badge.svg)](https://github.com/Esolang-NET/Funge/actions/workflows/dotnet.yml)
 
-> **Version note:** This README describes **4.2.0**. Step execution, state tokens, and the
+> **Version note:** This README describes **4.3.0**. Step execution, state tokens, and the
 > fingerprint descriptor / parameter-injection form are 4.0.0 features and are not available in 3.2.2.
 > `string?` Generator input is a 4.2.0 feature and is not available in 4.1.2.
 
