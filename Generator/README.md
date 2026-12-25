@@ -2,7 +2,7 @@
 
 Roslyn source generator that compiles [Funge-98](https://github.com/catseye/Funge-98/blob/master/doc/funge98.markdown) programs into C# partial methods at build time.
 
-> **Version note:** This README describes **4.2.0**. The fingerprint descriptor /
+> **Version note:** This README describes **4.3.0**. The fingerprint descriptor /
 > parameter-injection form below is a 4.0.0 feature and is not available in 3.2.2.
 
 ## Overview
