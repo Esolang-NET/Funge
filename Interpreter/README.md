@@ -51,10 +51,22 @@ with a summary and its instruction letters; `dotnet-funge fingerprints BOOL`
 explains each instruction of one fingerprint (stack usage, declared operands,
 and side effects), and `--json` prints the same catalog as JSON (the MCP
 `funge_fingerprints` shape).
-Unlike the MCP server, the CLI applies no fingerprint allowlist, no capability gates
-(`=` / `i` / `o` stay enabled), and no resource limits: it runs with the same authority
-as a plain root execution on your own machine, and `y` reports the real arguments and
-environment.
+Unlike the MCP server, the CLI applies no fingerprint allowlist and no resource
+limits, and `y` reports the real arguments and environment. The host-access
+gates are opt-in per invocation, like fingerprints: `=` (system execution),
+`i` (file input), and `o` (file output) are **disabled by default** and are
+enabled individually with `--allow-system-execution`, `--allow-file-input`,
+and `--allow-file-output`, or all together with `--allow-all` (which does not
+enable fingerprints). A disabled instruction reflects — the Funge-98 behavior
+for an unimplemented `=`, `i`, or `o` — without popping operands, and
+warns once per gate on stderr, naming the flag that enables it; with
+`step --json` the warning rides in the result's `warnings` field instead (the
+same code/message shape as MCP). Programs can also detect the gates through
+the `y` flags. The flags apply to the root command and `step` alike, for fresh
+runs and state-token resumes; a token's stored gates never enable host access
+by themselves. Gate flags alone do not switch a plain root run into the
+bounded step/state mode: interactive console input/output stays connected
+exactly as without them.
 
 ### Step execution and state tokens
 
@@ -86,10 +98,17 @@ dotnet-funge --state <stateToken> --max-steps 100000
   options below switch from the interactive console run to this bounded mode, which
   prints a resumable `stateToken` to stderr on `step_limit` / `waiting_input` /
   boundary `timeout` stops.
-- Gate handling differs by host on purpose: CLI-issued tokens carry the enabled
-  gates and resume in the CLI as-is, while the MCP server rejects tokens carrying
-  enabled gates. An MCP-issued token (gates disabled) resumed in the CLI stays
-  gate-disabled; the CLI does not silently re-enable gates.
+- Gate handling differs by host on purpose: an issued token carries the gates
+  the execution ran with as audit information (`gt`), but stored gates never
+  enable host access on resume — the CLI takes its gates from the current
+  invocation's `--allow-*` flags alone, and the MCP server rejects tokens
+  carrying enabled gates. A CLI token issued without `--allow-*` flags carries
+  no enabled gates and resumes in MCP; resuming a gates-enabled CLI token in
+  the CLI needs the flags again, and an MCP-issued token resumed in the CLI
+  runs with whatever gates the flags allow. (Fingerprints differ: a resumed
+  token's enabled fingerprints are restored from the token, including
+  host-access ones such as `FILE` in the CLI, so only resume tokens from
+  sources you trust, or inspect them first with `dotnet-funge state`.)
 - Exit codes: `completed` is the `q` value, `paused` / `step_limit` /
   `output_limit` are 0, `waiting_input` is 3, `timeout` is 124, and errors
   (including an invalid token; `invalid_request` with `--json`) are 1. A `q` value
@@ -151,8 +170,8 @@ never restores fingerprint state from JSON.
 dotnet-funge state <stateToken>
 # {"v":1,"lg":3,"sr":"12+.@","fp":[],"gt":{},"st":4,"x":{...}}
 dotnet-funge state <stateToken> > state.json   # edit state.json
-# (a CLI-issued token carries gt enabled: clear it to {} first,
-#  the re-issued token then has gates disabled)
+# (a token issued with --allow-* flags carries gt enabled: clear
+#  it to {} first; the re-issued token then has gates disabled)
 dotnet-funge state --from-json state.json      # prints a new token
 dotnet-funge state --from-json state.json --force  # also restore x.fs
 ```
@@ -193,8 +212,8 @@ For detailed processor-level behavior, refer to the processor package documentat
 | Standard I/O (`&` `~` `,` `.`) connected to stdin / stdout | ✅ |
 | Exit code via `q` | ✅ |
 | Fingerprints (`(` `)` `A`–`Z`) | ✅ opt-in per fingerprint via `--fingerprint-<name>` switches (all 37, including `FILE`/`SOCK`) |
-| File I/O (`i` `o`) | ✅ |
-| System exec (`=`) | ✅ |
+| File I/O (`i` `o`) | ✅ opt-in via `--allow-file-input` / `--allow-file-output` (reflect + warn by default) |
+| System exec (`=`) | ✅ opt-in via `--allow-system-execution` (reflect + warn by default) |
 | 3D / Trefunge (`h` `l` `m`) | ✅ |
 
 ## References

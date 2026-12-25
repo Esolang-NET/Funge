@@ -76,31 +76,39 @@ public class FungeMcpToolsTests
     }
 
     [Test]
-    public async Task RunAsync_SystemExecution_IsRuntimeError()
+    public async Task RunAsync_SystemExecution_ReflectsWithWarning()
     {
-        var result = await FungeMcpTools.RunAsync("0\"echo hi\"=");
+        // '=' is disabled: it reflects west and wraps to @ instead
+        // of executing, and the gate is reported as a warning.
+        var result = await FungeMcpTools.RunAsync("=@");
 
-        await Assert.That(result.Status).IsEqualTo("runtime_error");
-        await Assert.That(result.Error).Contains("disabled");
-        await Assert.That(result.ExitCode).IsNull();
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(result.Warnings.Length).IsEqualTo(1);
+        await Assert.That(result.Warnings[0].Code)
+            .IsEqualTo("SystemExecutionDisabled");
     }
 
     [Test]
-    public async Task RunAsync_FileInput_IsRuntimeError()
+    public async Task RunAsync_FileInput_ReflectsWithWarning()
     {
-        var result = await FungeMcpTools.RunAsync("i");
+        var result = await FungeMcpTools.RunAsync("i@");
 
-        await Assert.That(result.Status).IsEqualTo("runtime_error");
-        await Assert.That(result.Error).Contains("disabled");
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.Warnings.Length).IsEqualTo(1);
+        await Assert.That(result.Warnings[0].Code)
+            .IsEqualTo("FileInputDisabled");
     }
 
     [Test]
-    public async Task RunAsync_FileOutput_IsRuntimeError()
+    public async Task RunAsync_FileOutput_ReflectsWithWarning()
     {
-        var result = await FungeMcpTools.RunAsync("o");
+        var result = await FungeMcpTools.RunAsync("o@");
 
-        await Assert.That(result.Status).IsEqualTo("runtime_error");
-        await Assert.That(result.Error).Contains("disabled");
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.Warnings.Length).IsEqualTo(1);
+        await Assert.That(result.Warnings[0].Code)
+            .IsEqualTo("FileOutputDisabled");
     }
 
     [Test]

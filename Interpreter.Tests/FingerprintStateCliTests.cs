@@ -16,7 +16,7 @@ public class FingerprintStateCliTests
         => new(StepMode: true, Path: null, source, State: null, steps, AdvanceSteps: null,
             MaxSteps: null, Input: null, InputClosed: false, json, TimeoutMs: null,
             MaxOutputBytes: null, fingerprintStatePath, dumpFingerprintStatePath,
-            fingerprints, fingerprintNames);
+            fingerprints, fingerprintNames, Processor.FungeStateTokenGates.None);
 
     static async Task<(int ExitCode, string Stdout, string Stderr)> Execute(
         CliExecution execution, string stdin = "")
@@ -256,7 +256,8 @@ public class FingerprintStateCliTests
             AdvanceSteps: null, MaxSteps: null, Input: "", InputClosed: false,
             Json: false, TimeoutMs: null, MaxOutputBytes: null,
             FingerprintStatePath: null, DumpFingerprintStatePath: null,
-            Fingerprints: [new DecliningFingerprint()], FingerprintNames: ["FILE"]);
+            Fingerprints: [new DecliningFingerprint()], FingerprintNames: ["FILE"],
+            Gates: Processor.FungeStateTokenGates.None);
         var (exitCode, _, stderr) = await Execute(execution);
 
         await Assert.That(exitCode).IsEqualTo(0);

@@ -43,10 +43,12 @@ static class FungeStepEngine
     // restored from the token and re-checked against the host policy
     // (MCP allowlist; a supplied set must match), enabled host-access
     // gates are rejected when the policy says so (MCP: the token is
-    // unsigned, so applying stored gates would let a crafted token
-    // enable system execution or file access; MCP applies the stored
-    // gates by requiring them disabled, as it issues them. CLI: the
-    // stored gates are applied as-is on the user's own machine), and
+    // unsigned, so a crafted token must not carry host access into
+    // the sandbox; MCP requires stored gates disabled, as it issues
+    // them. CLI: stored gates are audit information only — the
+    // execution gates come from the invocation's --allow-* flags,
+    // never from the token, so resuming a gates-enabled token
+    // without the flags runs gate-disabled and warns on reflection), and
     // a stored inputClosed declaration accepts no appended input and
     // cannot be reopened. On success the caller owns the fingerprint
     // instances; on rejection any created instances are disposed.
@@ -187,11 +189,13 @@ static class FungeStepEngine
     // run enumerator is disposed (or, for step_limit/timeout stops,
     // while the processor's boundary snapshot is still available),
     // and before the fingerprint instances are disposed. The issued
-    // token carries the gates the execution ran with: MCP always
-    // passes them disabled (and rejects enabled gates on resume),
-    // the CLI passes its enabled gates, so a CLI token resumed in
-    // MCP is rejected while an MCP token resumed in the CLI keeps
-    // its gates disabled.
+    // token carries the gates the execution ran with as audit
+    // information: MCP always passes them disabled (and rejects
+    // enabled gates on resume), the CLI passes its --allow-* flags,
+    // so a CLI token issued with a gate enabled is rejected by MCP,
+    // while a CLI token issued without flags carries no enabled
+    // gates (gt empty) and resumes in MCP. Stored gates never
+    // enable host access on resume in either host.
     internal static (string? Token, string? UnavailableReason,
         IReadOnlyList<FungeFingerprintState>? CapturedFingerprintStates) IssueStateToken(
         FungeProcessor processor,
@@ -302,6 +306,7 @@ static class FungeStepEngine
         var initialSteps = resume?.Steps ?? 0;
         var inputIndex = 0;
         var committedInputIndex = 0;
+        var warnings = new List<FungeStateWarning>();
         FungeContext? context = null;
         FungeProcessor? processor = null;
         var executionStarted = false;
@@ -314,7 +319,8 @@ static class FungeStepEngine
             // bound this call to maxSteps more steps.
             var space = FungeParser.Parse(source, token);
             context = CreateContext(space, request,
-                maxSteps is { } limit ? SaturatingAdd(initialSteps, limit) : null);
+                maxSteps is { } limit ? SaturatingAdd(initialSteps, limit) : null,
+                warnings);
             processor = new FungeProcessor(context);
             if (resume is not null)
             {
@@ -472,9 +478,10 @@ static class FungeStepEngine
         }
         catch (Exception ex)
         {
-            // Includes FungeInstructionDisabledException for gated = / i / o
-            // and FungeResourceLimitException for resource-limit breaches;
-            // their messages state the mode/limit. An OperationCanceledException
+            // Includes FungeResourceLimitException for resource-limit
+            // breaches; its message states the limit. Gated = / i / o
+            // reflect with a warning instead of throwing (see
+            // CreateContext). An OperationCanceledException
             // unrelated to host cancellation or the timeout also lands here
             // as runtime_error.
             status = "runtime_error";
@@ -543,7 +550,10 @@ static class FungeStepEngine
                 resultTruncated, resultError, steps, CumulativeInputConsumed(),
                 resultStateToken, resultStateTokenUnavailableReason, waitingForInput,
                 capturedFingerprintState ?? [],
-                capturedFingerprintStateUnavailable ?? []);
+                capturedFingerprintStateUnavailable ?? [])
+            {
+                Warnings = [.. warnings],
+            };
         }
     }
 
@@ -594,6 +604,7 @@ static class FungeStepEngine
         string? stateTokenUnavailableReason = null;
         Dictionary<string, string>? capturedFingerprintState = null;
         FungeFingerprintStateUnavailable[]? capturedFingerprintStateUnavailable = null;
+        var warnings = new List<FungeStateWarning>();
 
         FungeContext? context = null;
         FungeProcessor? processor = null;
@@ -603,7 +614,7 @@ static class FungeStepEngine
             // Fresh space per call: re-execution from the start, or the
             // starting space a restored state diffs against.
             var space = FungeParser.Parse(source, token);
-            context = CreateContext(space, request, maxSteps: null);
+            context = CreateContext(space, request, maxSteps: null, warnings);
             processor = new FungeProcessor(context);
             if (resume is not null)
             {
@@ -813,8 +824,9 @@ static class FungeStepEngine
         }
         catch (Exception ex)
         {
-            // Includes FungeInstructionDisabledException for gated = / i / o
-            // and FungeResourceLimitException for resource-limit breaches.
+            // Includes FungeResourceLimitException for resource-limit
+            // breaches. Gated = / i / o reflect with a warning instead
+            // of throwing (see CreateContext).
             status = "runtime_error";
             exitCode = null;
             error = ex.Message;
@@ -891,7 +903,10 @@ static class FungeStepEngine
                 resultExitCode, state, resultError, resultStateToken,
                 resultStateTokenUnavailableReason,
                 capturedFingerprintState ?? [],
-                capturedFingerprintStateUnavailable ?? []);
+                capturedFingerprintStateUnavailable ?? [])
+            {
+                Warnings = [.. warnings],
+            };
         }
     }
 
@@ -1013,13 +1028,16 @@ static class FungeStepEngine
             WaitingForInput: []);
     }
 
-    // Gates the execution runs with (and issued tokens carry): MCP
-    // policy forces them disabled; CLI policy enables them for a
-    // fresh run and applies a resumed token's stored gates as-is.
+    // Gates the execution runs with (and issued tokens carry as
+    // audit information): decided by the host invocation alone (MCP
+    // always None; CLI the --allow-* flags), never by a resumed
+    // token's stored gates. A rejecting host policy (MCP) also
+    // clamps the request gates to None here, so the sandbox
+    // invariant does not depend on the caller passing None.
     static FungeStateTokenGates GatesFor(FungeExecutionRequest request)
         => request.Policy.RejectEnabledGates
             ? FungeStateTokenGates.None
-            : request.Resume?.Gates ?? new FungeStateTokenGates(true, true, true);
+            : request.Gates;
 
     static string TimeoutError(FungeExecutionRequest request)
         => request.TimeoutMs is { } timeoutMs
@@ -1039,9 +1057,11 @@ static class FungeStepEngine
     // limit counts started steps and would fire inside nested k
     // iteration before the requested number of steps completed.
     static FungeContext CreateContext(
-        Esolang.Funge.Parser.FungeSpace space, FungeExecutionRequest request, long? maxSteps)
+        Esolang.Funge.Parser.FungeSpace space, FungeExecutionRequest request, long? maxSteps,
+        List<FungeStateWarning> warnings)
     {
         var gates = GatesFor(request);
+        var warned = new HashSet<char>();
         return new FungeContext(space, new FungeProcessorOptions
         {
             CommandLineArguments = request.CommandLineArguments,
@@ -1050,6 +1070,20 @@ static class FungeStepEngine
             EnableSystemExecution = gates.SystemExecution,
             EnableFileInput = gates.FileInput,
             EnableFileOutput = gates.FileOutput,
+            // Disabled gates reflect (the Funge-98 unimplemented
+            // behavior) instead of failing the run, and warn once
+            // per gate: into the result's warnings field, plus the
+            // host's live sink when it supplied one (CLI stderr).
+            DisabledInstructionBehavior =
+                FungeDisabledInstructionBehavior.Reflect,
+            OnInstructionDisabled = disabled =>
+            {
+                if (!warned.Add(disabled.Instruction))
+                    return;
+                var warning = FungeGateWarnings.Create(disabled);
+                warnings.Add(warning);
+                request.OnWarning?.Invoke(warning);
+            },
             // Snapshot before may-wait instructions so waiting_input
             // stops can issue a resumable state token.
             EnableExecutionStateCapture = true,

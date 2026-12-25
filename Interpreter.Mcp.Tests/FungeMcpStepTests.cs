@@ -339,15 +339,59 @@ public class FungeMcpStepTests
     }
 
     [Test]
-    public async Task StepAsync_GatedInstruction_IsRuntimeErrorWithState()
+    public async Task StepAsync_GatedInstruction_ReflectsWithWarning()
     {
+        // '=' reflects west onto '0', then wraps to '@': the run
+        // completes and the disabled gate is reported as a warning.
         var result = await FungeMcpTools.StepAsync("0=@", steps: 10);
 
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.Steps).IsEqualTo(4);
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(result.State).IsNotNull();
+        await Assert.That(result.Error).IsNull();
+        await Assert.That(result.Warnings.Length).IsEqualTo(1);
+        await Assert.That(result.Warnings[0].Code)
+            .IsEqualTo("SystemExecutionDisabled");
+    }
+
+    [Test]
+    public async Task StepAsync_GatedReflectPaused_WarningTokenAndCleanResume()
+    {
+        // Pause right after the reflected '=' step: the warning is
+        // reported, the token carries no enabled gates, and resuming
+        // (west through '.+21' to '@') hits no gate and warns no more.
+        var paused = await FungeMcpTools.StepAsync("=@12+.", steps: 1);
+        await Assert.That(paused.Status).IsEqualTo("paused");
+        await Assert.That(paused.Warnings.Length).IsEqualTo(1);
+        await Assert.That(paused.Warnings[0].Code)
+            .IsEqualTo("SystemExecutionDisabled");
+        await Assert.That(paused.StateToken).IsNotNull();
+        var (decoded, _) = Processor.FungeStateTokenCodec.Decode(
+            paused.StateToken!, default);
+        await Assert.That(decoded.Gates.AnyEnabled).IsFalse();
+
+        var resumed = await FungeMcpTools.StepAsync(
+            state: paused.StateToken, advanceSteps: 100);
+        await Assert.That(resumed.Status).IsEqualTo("completed");
+        await Assert.That(resumed.Warnings.Length).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task StepAsync_ResourceLimit_IsRuntimeErrorWithState()
+    {
+        // { with a huge negative count is rejected by the
+        // per-instruction limit immediately.
+        var result = await FungeMcpTools.StepAsync(
+            "999999999********5*0-{", steps: 100, timeoutMs: 30_000);
+
         await Assert.That(result.Status).IsEqualTo("runtime_error");
-        await Assert.That(result.Steps).IsEqualTo(1);
+        await Assert.That(result.Error).Contains("Resource limit");
         await Assert.That(result.ExitCode).IsNull();
         await Assert.That(result.State).IsNotNull();
-        await Assert.That(result.Error).IsNotNull();
+        await Assert.That(result.StateToken).IsNull();
+        await Assert.That(result.StateTokenUnavailableReason).IsNotNull();
+        await Assert.That(result.Warnings.Length).IsEqualTo(0);
     }
 
     [Test]

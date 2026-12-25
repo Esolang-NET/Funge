@@ -7,7 +7,10 @@ namespace Esolang.Funge.Processor;
 /// <remarks>
 /// All gates default to <see langword="true"/> and all resource limits
 /// default to <see langword="null"/> (unlimited), preserving the historical
-/// behavior of the parameter-based constructor. Hosts that run untrusted
+/// behavior of the parameter-based constructor for library callers. (The
+/// dotnet-funge CLI is stricter than this library default: its gates are
+/// opt-in per invocation via <c>--allow-*</c> flags.) Hosts that run
+/// untrusted
 /// programs (such as an MCP server) should disable
 /// <see cref="EnableSystemExecution"/>, <see cref="EnableFileInput"/>, and
 /// <see cref="EnableFileOutput"/>, pass empty
@@ -55,24 +58,61 @@ public sealed record FungeProcessorOptions
 
     /// <summary>
     /// Whether the <c>=</c> instruction may execute a host shell command.
-    /// When <see langword="false"/>, executing <c>=</c> throws
-    /// <see cref="FungeInstructionDisabledException"/>.
+    /// When <see langword="false"/>, executing <c>=</c> follows
+    /// <see cref="DisabledInstructionBehavior"/>.
     /// </summary>
     public bool EnableSystemExecution { get; init; } = true;
 
     /// <summary>
     /// Whether the <c>i</c> instruction may read files from the host filesystem.
-    /// When <see langword="false"/>, executing <c>i</c> throws
-    /// <see cref="FungeInstructionDisabledException"/>.
+    /// When <see langword="false"/>, executing <c>i</c> follows
+    /// <see cref="DisabledInstructionBehavior"/>.
     /// </summary>
     public bool EnableFileInput { get; init; } = true;
 
     /// <summary>
     /// Whether the <c>o</c> instruction may write files to the host filesystem.
-    /// When <see langword="false"/>, executing <c>o</c> throws
-    /// <see cref="FungeInstructionDisabledException"/>.
+    /// When <see langword="false"/>, executing <c>o</c> follows
+    /// <see cref="DisabledInstructionBehavior"/>.
     /// </summary>
     public bool EnableFileOutput { get; init; } = true;
+
+    /// <summary>
+    /// What happens when the program executes a core instruction whose
+    /// capability gate is disabled (<c>=</c> without
+    /// <see cref="EnableSystemExecution"/>, <c>i</c> without
+    /// <see cref="EnableFileInput"/>, <c>o</c> without
+    /// <see cref="EnableFileOutput"/>). The default,
+    /// <see cref="FungeDisabledInstructionBehavior.Throw"/>, throws
+    /// <see cref="FungeInstructionDisabledException"/>, preserving the
+    /// historical behavior.
+    /// <see cref="FungeDisabledInstructionBehavior.Reflect"/> instead
+    /// reflects the instruction pointer without popping operands or
+    /// touching the host — the Funge-98 behavior for an unimplemented
+    /// <c>=</c>, <c>i</c>, or <c>o</c> — so execution continues;
+    /// hosts choosing it should also set
+    /// <see cref="OnInstructionDisabled"/> so the skipped host access
+    /// is reported instead of silently changing the program's path.
+    /// This applies only to the three host-access gates:
+    /// <see cref="EnableInput"/>/<see cref="EnableOutput"/> (the
+    /// fingerprint I/O contexts) are unaffected, and the core
+    /// <c>&amp;</c>/<c>~</c>/<c>.</c>/<c>,</c> instructions always
+    /// yield their events to the host.
+    /// </summary>
+    public FungeDisabledInstructionBehavior DisabledInstructionBehavior { get; init; }
+
+    /// <summary>
+    /// Host notification invoked every time the program executes a
+    /// core instruction whose capability gate is disabled, before the
+    /// <see cref="DisabledInstructionBehavior"/> is applied (so it
+    /// fires in both modes). <see langword="null"/> (the default)
+    /// notifies nobody. The callback runs on the execution thread,
+    /// once per hit — a loop reflecting on a disabled instruction
+    /// calls it repeatedly, so hosts that warn should deduplicate
+    /// (the CLI and MCP hosts warn once per gate). An exception
+    /// thrown by the callback propagates out of the execution.
+    /// </summary>
+    public Action<FungeDisabledInstruction>? OnInstructionDisabled { get; init; }
 
     /// <summary>
     /// Maximum total number of stack cells held by all instruction pointers
@@ -128,11 +168,44 @@ public sealed record FungeProcessorOptions
 }
 
 /// <summary>
+/// What <see cref="FungeProcessor"/> does when a program executes a
+/// core instruction disabled by the <see cref="FungeProcessorOptions"/>
+/// capability gates. See
+/// <see cref="FungeProcessorOptions.DisabledInstructionBehavior"/>.
+/// </summary>
+public enum FungeDisabledInstructionBehavior
+{
+    /// <summary>
+    /// Throw <see cref="FungeInstructionDisabledException"/>, stopping
+    /// the execution (the historical behavior, and the default).
+    /// </summary>
+    Throw,
+
+    /// <summary>
+    /// Reflect the instruction pointer without popping operands or
+    /// touching the host, and continue execution: the Funge-98
+    /// behavior for an unimplemented <c>=</c>, <c>i</c>, or <c>o</c>.
+    /// </summary>
+    Reflect,
+}
+
+/// <summary>
+/// One execution of a core instruction disabled by the
+/// <see cref="FungeProcessorOptions"/> capability gates, as reported
+/// to <see cref="FungeProcessorOptions.OnInstructionDisabled"/>.
+/// </summary>
+/// <param name="Instruction">The disabled instruction character (<c>=</c>, <c>i</c>, or <c>o</c>).</param>
+/// <param name="OptionName">Name of the <see cref="FungeProcessorOptions"/> gate that disabled it.</param>
+public readonly record struct FungeDisabledInstruction(char Instruction, string OptionName);
+
+/// <summary>
 /// Thrown when a Funge-98 program executes a core instruction that is
 /// disabled by the <see cref="FungeProcessorOptions"/> capability gates
 /// (for example <c>=</c> while
 /// <see cref="FungeProcessorOptions.EnableSystemExecution"/> is
-/// <see langword="false"/>).
+/// <see langword="false"/>) and
+/// <see cref="FungeProcessorOptions.DisabledInstructionBehavior"/> is
+/// <see cref="FungeDisabledInstructionBehavior.Throw"/> (the default).
 /// </summary>
 public sealed class FungeInstructionDisabledException : InvalidOperationException
 {

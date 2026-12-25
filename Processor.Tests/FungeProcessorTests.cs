@@ -496,10 +496,107 @@ public class FungeProcessorTests
         await Assert.That(options.EnableFileOutput).IsTrue();
         await Assert.That(options.EnableInput).IsTrue();
         await Assert.That(options.EnableOutput).IsTrue();
+        await Assert.That(options.DisabledInstructionBehavior)
+            .IsEqualTo(FungeDisabledInstructionBehavior.Throw);
+        await Assert.That(options.OnInstructionDisabled).IsNull();
 
         // A program that touches no gated instruction runs normally via options.
         await RunWithOptions("7q", options, CancellationToken);
     }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_DisabledReflect_NotifiesEveryHitAndKeepsOperands(CancellationToken CancellationToken)
+    {
+        // k executes '=' three times; the callback fires per hit
+        // (hosts deduplicate their warnings).
+        var hits = new List<FungeDisabledInstruction>();
+        await RunWithOptions("3k=@", new()
+        {
+            EnableSystemExecution = false,
+            DisabledInstructionBehavior = FungeDisabledInstructionBehavior.Reflect,
+            OnInstructionDisabled = hits.Add,
+        }, CancellationToken);
+        await Assert.That(hits.Count).IsEqualTo(3);
+        await Assert.That(hits[0].Instruction).IsEqualTo('=');
+        await Assert.That(hits[0].OptionName)
+            .IsEqualTo(nameof(FungeProcessorOptions.EnableSystemExecution));
+
+        // Reflect pops no operands: '5' is pushed, '=' reflects west
+        // onto '5' again, then wraps to the waiting '~', leaving
+        // [5, 5] (the operand was not consumed as a command string).
+        var context = new FungeContext(
+            Parser.FungeParser.Parse("5=~", CancellationToken),
+            new FungeProcessorOptions
+            {
+                EnableSystemExecution = false,
+                DisabledInstructionBehavior =
+                    FungeDisabledInstructionBehavior.Reflect,
+            });
+        await foreach (var ioEvent in new FungeProcessor(context)
+            .RunAsyncEnumerable(cancellationToken: CancellationToken))
+        {
+            if (ioEvent is InputCharEvent)
+                break;
+        }
+        var stack = context.CaptureState().InstructionPointers[0].StackStack[0];
+        await Assert.That(string.Join(",", stack)).IsEqualTo("5,5");
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_DisabledReflect_FileGatesWithoutCallback(CancellationToken CancellationToken)
+    {
+        // Reflect needs no callback: i/o bounce off and wrap to @.
+        await RunWithOptions("i@", new()
+        {
+            EnableFileInput = false,
+            DisabledInstructionBehavior = FungeDisabledInstructionBehavior.Reflect,
+        }, CancellationToken);
+        await RunWithOptions("o@", new()
+        {
+            EnableFileOutput = false,
+            DisabledInstructionBehavior = FungeDisabledInstructionBehavior.Reflect,
+        }, CancellationToken);
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_DisabledThrow_NotifiesBeforeThrowing(CancellationToken CancellationToken)
+    {
+        var hits = new List<FungeDisabledInstruction>();
+        await Assert.ThrowsAsync<FungeInstructionDisabledException>(
+            async () => await RunWithOptions("=", new()
+            {
+                EnableSystemExecution = false,
+                OnInstructionDisabled = hits.Add,
+            }, CancellationToken));
+        await Assert.That(hits.Count).IsEqualTo(1);
+        await Assert.That(hits[0].Instruction).IsEqualTo('=');
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_DisabledCallbackException_Propagates(CancellationToken CancellationToken)
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await RunWithOptions("=@", new()
+            {
+                EnableSystemExecution = false,
+                DisabledInstructionBehavior = FungeDisabledInstructionBehavior.Reflect,
+                OnInstructionDisabled = _ => throw new InvalidOperationException("host boom"),
+            }, CancellationToken));
+        await Assert.That(ex!.Message).IsEqualTo("host boom");
+    }
+
+    [Test]
+    [Timeout(Constant.Timeout)]
+    public async Task Options_UnknownDisabledInstructionBehavior_Throws(CancellationToken CancellationToken)
+        => await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            async () => await RunWithOptions("@", new()
+            {
+                DisabledInstructionBehavior = (FungeDisabledInstructionBehavior)99,
+            }, CancellationToken));
 
     // ── Resource limits (FungeProcessorOptions) ─────────────────────────
 

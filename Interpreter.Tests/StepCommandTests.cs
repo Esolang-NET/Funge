@@ -18,10 +18,12 @@ public class StepCommandTests
         string? fingerprintStatePath = null,
         string? dumpFingerprintStatePath = null,
         IFingerprint[]? fingerprints = null,
-        string[]? fingerprintNames = null)
+        string[]? fingerprintNames = null,
+        Processor.FungeStateTokenGates? gates = null)
         => new(StepMode: true, path, source, state, steps, advanceSteps, MaxSteps: null,
             input, inputClosed, json, timeoutMs, maxOutputBytes,
-            fingerprintStatePath, dumpFingerprintStatePath, fingerprints, fingerprintNames);
+            fingerprintStatePath, dumpFingerprintStatePath, fingerprints, fingerprintNames,
+            gates ?? Processor.FungeStateTokenGates.None);
 
     static CliExecution Root(
         string? source = "12+.@",
@@ -35,10 +37,12 @@ public class StepCommandTests
         string? fingerprintStatePath = null,
         string? dumpFingerprintStatePath = null,
         IFingerprint[]? fingerprints = null,
-        string[]? fingerprintNames = null)
+        string[]? fingerprintNames = null,
+        Processor.FungeStateTokenGates? gates = null)
         => new(StepMode: false, path, source, state, Steps: null, AdvanceSteps: null, maxSteps,
             input, inputClosed, Json: false, timeoutMs, maxOutputBytes,
-            fingerprintStatePath, dumpFingerprintStatePath, fingerprints, fingerprintNames);
+            fingerprintStatePath, dumpFingerprintStatePath, fingerprints, fingerprintNames,
+            gates ?? Processor.FungeStateTokenGates.None);
 
     static async Task<(int ExitCode, string Stdout, string Stderr)> Execute(
         CliExecution execution, string stdin = "",
@@ -351,25 +355,226 @@ public class StepCommandTests
     }
 
     [Test]
-    public async Task GateToken_CliTokenResumesWithGatesEnabled()
+    public async Task GateToken_AllowFlagsCarriedAndNeededAgainOnResume()
     {
-        // Pause before '='; the CLI token carries enabled gates and
-        // resuming it in the CLI executes the system command.
+        // Pause before '=' with every gate allowed; the issued token
+        // carries the enabled gates as audit information.
+        var allGates = new Processor.FungeStateTokenGates(true, true, true);
         var (steppedExitCode, steppedStdout, _) = await Execute(
-            Step(source: "0\"eurt\"=.@", steps: 7, json: true));
+            Step(source: "0\"eurt\"=.@", steps: 7, json: true, gates: allGates));
         await Assert.That(steppedExitCode).IsEqualTo(0);
+        var token = TokenFromJson(steppedStdout);
+        var (decoded, _) = Processor.FungeStateTokenCodec.Decode(token, default);
+        await Assert.That(decoded.Gates).IsEqualTo(allGates);
 
-        var (exitCode, stdout, _) = await Execute(
-            Root(source: null, state: TokenFromJson(steppedStdout)));
+        // Resuming with the flags again executes the system command.
+        var (exitCode, stdout, stderr) = await Execute(
+            Root(source: null, state: token, gates: allGates));
         await Assert.That(exitCode).IsEqualTo(0);
         await Assert.That(stdout).IsEqualTo("0 ");
+        await Assert.That(stderr).DoesNotContain("warning:");
+
+        // The stored gates alone do not enable host access: without
+        // the flags '=' reflects, warns once naming the flag, and
+        // the program ends via the wrapped-around @ with no output.
+        var (bareExitCode, bareStdout, bareStderr) = await Execute(
+            Root(source: null, state: token));
+        await Assert.That(bareExitCode).IsEqualTo(0);
+        await Assert.That(bareStdout).IsEqualTo(string.Empty);
+        await Assert.That(bareStderr).Contains("[SystemExecutionDisabled]");
+        await Assert.That(bareStderr).Contains("--allow-system-execution");
+
+        // Pausing again on that flagless resume re-issues a token
+        // whose gt has dropped to empty, so MCP would accept it.
+        var (pausedExitCode, pausedStdout, _) = await Execute(
+            Step(source: null, state: token, advanceSteps: 1, json: true));
+        await Assert.That(pausedExitCode).IsEqualTo(0);
+        var (reissued, _) = Processor.FungeStateTokenCodec.Decode(
+            TokenFromJson(pausedStdout), default);
+        await Assert.That(reissued.Gates.AnyEnabled).IsFalse();
+        using var pausedDocument = JsonDocument.Parse(pausedStdout);
+        await Assert.That(pausedDocument.RootElement.GetProperty("warnings")
+            .GetArrayLength()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Gates_DefaultDisabledTokenCarriesNoGates()
+    {
+        // A token issued without --allow-* flags carries gt empty,
+        // so MCP accepts it on resume (covered in the MCP tests).
+        var (exitCode, stdout, _) = await Execute(
+            Step(source: "12+.@", steps: 2, json: true));
+        await Assert.That(exitCode).IsEqualTo(0);
+        var (decoded, _) = Processor.FungeStateTokenCodec.Decode(
+            TokenFromJson(stdout), default);
+        await Assert.That(decoded.Gates.AnyEnabled).IsFalse();
+        using var document = JsonDocument.Parse(stdout);
+        await Assert.That(document.RootElement.GetProperty("warnings")
+            .GetArrayLength()).IsEqualTo(0);
+
+        // Programs detect the gates through the y flags: /t only by
+        // default, /t+/i+/o+/= with every gate allowed.
+        var (_, bareY, _) = await Execute(Root(source: "1y.@", maxSteps: 10));
+        await Assert.That(bareY).IsEqualTo("1 ");
+        var (_, allowedY, _) = await Execute(Root(
+            source: "1y.@", maxSteps: 10,
+            gates: new Processor.FungeStateTokenGates(true, true, true)));
+        await Assert.That(allowedY).IsEqualTo("15 ");
+    }
+
+    [Test]
+    public async Task Gates_DisabledReflectsAndWarnsOncePerGate()
+    {
+        // k hits '=' three times; stderr warns once, naming the flag.
+        var (exitCode, stdout, stderr) = await Execute(
+            Root(source: "3k=@", maxSteps: 100));
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(stdout).IsEqualTo(string.Empty);
+        await Assert.That(stderr).Contains("warning: [SystemExecutionDisabled]");
+        await Assert.That(stderr).Contains("--allow-system-execution");
+        await Assert.That(stderr.Split("[SystemExecutionDisabled]").Length)
+            .IsEqualTo(2);
+
+        // The other gates warn with their own code and flag.
+        var (_, _, fileInputStderr) = await Execute(
+            Step(source: "i@", steps: 10));
+        await Assert.That(fileInputStderr).Contains("[FileInputDisabled]");
+        await Assert.That(fileInputStderr).Contains("--allow-file-input");
+        var (_, _, fileOutputStderr) = await Execute(
+            Step(source: "o@", steps: 10));
+        await Assert.That(fileOutputStderr).Contains("[FileOutputDisabled]");
+        await Assert.That(fileOutputStderr).Contains("--allow-file-output");
+
+        // Repeated hits through k still warn once per gate.
+        var (_, _, repeatedInputStderr) = await Execute(
+            Root(source: "3ki@", maxSteps: 100));
+        await Assert.That(repeatedInputStderr.Split("[FileInputDisabled]").Length)
+            .IsEqualTo(2);
+        var (_, _, repeatedOutputStderr) = await Execute(
+            Root(source: "3ko@", maxSteps: 100));
+        await Assert.That(repeatedOutputStderr.Split("[FileOutputDisabled]").Length)
+            .IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Gates_FileFlagsEnableOnlyTheirGate()
+    {
+        // i enabled: reading a missing file fails and reflects with
+        // no warning; '=' under the same gates still warns.
+        var fileInputOnly = new Processor.FungeStateTokenGates(false, true, false);
+        var (_, _, inputStderr) = await Execute(Root(
+            source: "00000\"epon\"i@", maxSteps: 100, gates: fileInputOnly));
+        await Assert.That(inputStderr).DoesNotContain("warning:");
+        var (_, _, systemStderr) = await Execute(
+            Step(source: "=@", steps: 10, gates: fileInputOnly));
+        await Assert.That(systemStderr).Contains("[SystemExecutionDisabled]");
+
+        // o enabled: writing into a missing directory fails and
+        // reflects with no warning.
+        var fileOutputOnly = new Processor.FungeStateTokenGates(false, false, true);
+        var path = "/nonexistent-dir-xyz/f";
+        var reversed = string.Concat(path.Reverse());
+        var (_, _, outputStderr) = await Execute(Root(
+            source: $"00000000\"{reversed}\"o@", maxSteps: 100,
+            gates: fileOutputOnly));
+        await Assert.That(outputStderr).DoesNotContain("warning:");
+    }
+
+    [Test]
+    public async Task Gates_JsonWarningsFieldAndCleanStderr()
+    {
+        var (exitCode, stdout, stderr) = await Execute(
+            Step(source: "3k=@", steps: 10, json: true));
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(stderr).IsEqualTo(string.Empty);
+        using var document = JsonDocument.Parse(stdout);
+        await Assert.That(document.RootElement.GetProperty("status").GetString())
+            .IsEqualTo("completed");
+        var warnings = document.RootElement.GetProperty("warnings");
+        await Assert.That(warnings.GetArrayLength()).IsEqualTo(1);
+        await Assert.That(warnings[0].GetProperty("code").GetString())
+            .IsEqualTo("SystemExecutionDisabled");
+        await Assert.That(warnings[0].GetProperty("message").GetString())
+            .Contains("--allow-system-execution");
+    }
+
+    [Test]
+    public async Task Gates_IndividualFlagEnablesOnlyItsGate()
+    {
+        // --allow-system-execution alone: '=' runs, 'i' still warns.
+        var systemOnly = new Processor.FungeStateTokenGates(true, false, false);
+        var (exitCode, stdout, stderr) = await Execute(
+            Root(source: "0\"eurt\"=.@", maxSteps: 100, gates: systemOnly));
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(stdout).IsEqualTo("0 ");
+        await Assert.That(stderr).DoesNotContain("warning:");
+        var (_, _, fileInputStderr) = await Execute(
+            Step(source: "i@", steps: 10, gates: systemOnly));
+        await Assert.That(fileInputStderr).Contains("[FileInputDisabled]");
+    }
+
+    [Test]
+    public async Task Gates_AllowFlagParsingRootAndStep()
+    {
+        // Each --allow-* flag enables only its gate, --allow-all
+        // enables every gate, and both commands accept them.
+        foreach (var stepMode in new[] { false, true })
+        {
+            await Assert.That(ParseGates(stepMode)).IsEqualTo(
+                Processor.FungeStateTokenGates.None);
+            await Assert.That(ParseGates(stepMode, "--allow-system-execution"))
+                .IsEqualTo(new Processor.FungeStateTokenGates(true, false, false));
+            await Assert.That(ParseGates(stepMode, "--allow-file-input"))
+                .IsEqualTo(new Processor.FungeStateTokenGates(false, true, false));
+            await Assert.That(ParseGates(stepMode, "--allow-file-output"))
+                .IsEqualTo(new Processor.FungeStateTokenGates(false, false, true));
+            await Assert.That(ParseGates(stepMode, "--allow-all"))
+                .IsEqualTo(new Processor.FungeStateTokenGates(true, true, true));
+            await Assert.That(ParseGates(stepMode,
+                    "--allow-file-input", "--allow-file-output"))
+                .IsEqualTo(new Processor.FungeStateTokenGates(false, true, true));
+        }
+
+        static Processor.FungeStateTokenGates ParseGates(
+            bool stepMode, params string[] flags)
+        {
+            var options = new CliOptionSet(stepMode);
+            var command = new System.CommandLine.Command("test");
+            options.AddTo(command);
+            return options.Read(command.Parse(
+                ["--source", "@", .. flags])).Gates;
+        }
+    }
+
+    [Test]
+    public async Task Gates_LegacyConsoleRunReflectsAndWarnsOnce()
+    {
+        var stderr = new StringWriter();
+        var exitCode = await FungeInterpreterExtensions.RunLegacyAsync(
+            Root(source: "3k=@"), stderr, CancellationToken.None);
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(stderr.ToString())
+            .Contains("warning: [SystemExecutionDisabled]");
+        await Assert.That(stderr.ToString().Split("[SystemExecutionDisabled]").Length)
+            .IsEqualTo(2);
+
+        // With the gate allowed the legacy run executes '=' (empty
+        // command) and warns about nothing.
+        var allowedStderr = new StringWriter();
+        var allowedExitCode = await FungeInterpreterExtensions.RunLegacyAsync(
+            Root(source: "=@",
+                gates: new Processor.FungeStateTokenGates(true, true, true)),
+            allowedStderr, CancellationToken.None);
+        await Assert.That(allowedExitCode).IsEqualTo(0);
+        await Assert.That(allowedStderr.ToString()).IsEqualTo(string.Empty);
     }
 
     [Test]
     public async Task GateToken_McpStyleDisabledGatesStayDisabledInCli()
     {
         // A token whose gates are disabled (as MCP issues) resumed in
-        // the CLI does not silently re-enable '='.
+        // the CLI without --allow-* flags does not enable '=': it
+        // reflects with a warning instead of executing.
         var state = new Processor.FungeExecutionState(
             Steps: 0,
             NextInstructionPointerId: 1,
@@ -395,9 +600,19 @@ public class StepCommandTests
         var token = Processor.FungeStateTokenCodec.Encode(data, includeSource: true, default);
         await Assert.That(token).IsNotNull();
 
-        var (exitCode, _, stderr) = await Execute(Root(source: null, state: token));
-        await Assert.That(exitCode).IsEqualTo(1);
-        await Assert.That(stderr).Contains("disabled");
+        var (exitCode, stdout, stderr) = await Execute(Root(source: null, state: token));
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(stdout).IsEqualTo(string.Empty);
+        await Assert.That(stderr).Contains("[SystemExecutionDisabled]");
+
+        // The same token resumed with --allow-* flags runs with the
+        // gates the flags allow, executing the system command.
+        var (allowedExitCode, allowedStdout, allowedStderr) = await Execute(
+            Root(source: null, state: token,
+                gates: new Processor.FungeStateTokenGates(true, true, true)));
+        await Assert.That(allowedExitCode).IsEqualTo(0);
+        await Assert.That(allowedStdout).IsEqualTo("0 ");
+        await Assert.That(allowedStderr).DoesNotContain("warning:");
     }
 
     [Test]

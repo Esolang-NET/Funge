@@ -66,7 +66,19 @@ public sealed record FungeRunResult(
     Dictionary<string, string> FingerprintState,
     [property: JsonPropertyName("fingerprintStateUnavailable")]
     [property: Description("Fingerprints whose internal state could not be captured into fingerprintState, each with the handprint name and the reason (for example FILE or SOCK holding open handles or sockets, which are never serialized). Empty when every enabled fingerprint's state was captured or empty. This is distinct from a missing fingerprintState key, which means the fingerprint has no state.")]
-    FungeFingerprintStateUnavailable[] FingerprintStateUnavailable);
+    FungeFingerprintStateUnavailable[] FingerprintStateUnavailable)
+{
+    /// <summary>
+    /// Warnings about the execution, in the same code/message shape
+    /// as the <c>funge_state</c> warnings: one entry per host-access
+    /// gate whose disabled instruction (<c>=</c>/<c>i</c>/<c>o</c>)
+    /// was executed and reflected instead of touching the host.
+    /// Empty when no disabled instruction was hit.
+    /// </summary>
+    [JsonPropertyName("warnings")]
+    [Description("Warnings about the execution: one entry per host-access gate whose disabled instruction (= system execution, i file input, o file output) was executed and reflected instead of touching the host, with a stable code (SystemExecutionDisabled, FileInputDisabled, or FileOutputDisabled) and a message naming the dotnet-funge CLI flag that enables the gate. Empty when no disabled instruction was hit. A program can also detect the gates itself through the y flags.")]
+    public FungeStateWarning[] Warnings { get; init; } = [];
+}
 
 
 /// <summary>
@@ -305,7 +317,19 @@ public sealed record FungeStepResult(
     Dictionary<string, string> FingerprintState,
     [property: JsonPropertyName("fingerprintStateUnavailable")]
     [property: Description("Fingerprints whose internal state could not be captured into fingerprintState, each with the handprint name and the reason (for example FILE or SOCK holding open handles or sockets, which are never serialized). Empty when every enabled fingerprint's state was captured or empty. This is distinct from a missing fingerprintState key, which means the fingerprint has no state.")]
-    FungeFingerprintStateUnavailable[] FingerprintStateUnavailable);
+    FungeFingerprintStateUnavailable[] FingerprintStateUnavailable)
+{
+    /// <summary>
+    /// Warnings about the execution, in the same code/message shape
+    /// as the <c>funge_state</c> warnings: one entry per host-access
+    /// gate whose disabled instruction (<c>=</c>/<c>i</c>/<c>o</c>)
+    /// was executed and reflected instead of touching the host.
+    /// Empty when no disabled instruction was hit.
+    /// </summary>
+    [JsonPropertyName("warnings")]
+    [Description("Warnings about the execution: one entry per host-access gate whose disabled instruction (= system execution, i file input, o file output) was executed and reflected instead of touching the host, with a stable code (SystemExecutionDisabled, FileInputDisabled, or FileOutputDisabled) and a message naming the dotnet-funge CLI flag that enables the gate. Empty when no disabled instruction was hit. A program can also detect the gates itself through the y flags.")]
+    public FungeStateWarning[] Warnings { get; init; } = [];
+}
 
 
 /// <summary>
@@ -326,14 +350,18 @@ public sealed record FungeFingerprintStateUnavailable(
 
 
 /// <summary>
-/// One warning carried by a <c>funge_state</c> result, outside the
-/// state JSON envelope itself: a stable code plus a message.
+/// One warning carried by a result's <c>warnings</c> field, outside
+/// the result payload itself: a stable code plus a message. Used by
+/// <c>funge_state</c> (for example FingerprintStateNotRestorable)
+/// and by <c>funge_run</c>/<c>funge_step</c> for disabled
+/// host-access instructions that reflected (SystemExecutionDisabled,
+/// FileInputDisabled, FileOutputDisabled).
 /// </summary>
 /// <param name="Code">Machine-readable warning code, for example FingerprintStateNotRestorable.</param>
 /// <param name="Message">Human-readable detail.</param>
 public sealed record FungeStateWarning(
     [property: JsonPropertyName("code")]
-    [property: Description("Machine-readable warning code, for example FingerprintStateNotRestorable.")]
+    [property: Description("Machine-readable warning code, for example FingerprintStateNotRestorable or SystemExecutionDisabled.")]
     string Code,
     [property: JsonPropertyName("message")]
     [property: Description("Human-readable warning detail.")]
