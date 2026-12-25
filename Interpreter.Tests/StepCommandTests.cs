@@ -284,6 +284,20 @@ public class StepCommandTests
     }
 
     [Test]
+    public async Task Root_MaxStepsInsideK_StateTokenUnavailable()
+    {
+        // The step limit stops inside nested k iteration, so no
+        // resumable token can be issued and the reason is printed.
+        var (exitCode, _, stderr) = await Execute(
+            Root(source: "31k1.@", maxSteps: 3));
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(stderr).Contains("status: step_limit");
+        await Assert.That(stderr).Contains("stateToken unavailable:");
+        await Assert.That(stderr).Contains("nested k");
+    }
+
+    [Test]
     public async Task Root_WaitingInput_Exit3()
     {
         var (exitCode, _, stderr) = await Execute(Root(source: "~,@", input: ""));
